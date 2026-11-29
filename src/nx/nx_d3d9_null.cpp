@@ -4879,6 +4879,26 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
             nxTraceBox(ib, idxSize, startIndex, count, baseVertexIndex, vb, stride, attrOffset,
                        fmt.size, box);
         nxTraceDraw(prog != nullptr, count, box);
+#ifdef T5_GL_ANDROID
+        {
+            // The colour this draw left at the middle of its viewport, and the shaders of the first draw that
+            // turns the target white: on the white screen, that is the one to read.
+            GLint drawFbo = 0;
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)drawFbo);
+            GLubyte c[4] = {};
+            glReadPixels((GLint)(s_vp.X + s_vp.Width / 2), (GLint)(s_vp.Y + s_vp.Height / 2), 1, 1, GL_RGBA,
+                         GL_UNSIGNED_BYTE, c);
+            printf("                pixel after: %02x%02x%02x%02x (viewport %ux%u)\n", c[0], c[1], c[2], c[3],
+                   (unsigned)s_vp.Width, (unsigned)s_vp.Height);
+            static bool s_dumpedWhite;
+            if (!s_dumpedWhite && c[0] == 0xff && c[1] == 0xff && c[2] == 0xff && prog && s_vs && s_ps) {
+                s_dumpedWhite = true;
+                printf("[t5-gl] first draw that leaves white: vertex shader\n%s\n[t5-gl] pixel shader\n%s\n",
+                       s_vs->glsl ? s_vs->glsl : "(none)", s_ps->glsl ? s_ps->glsl : "(none)");
+            }
+        }
+#endif
     }
 
     s_lastDrawMode = mode;
@@ -6418,6 +6438,14 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
     }
     ++s_nSwapPresent;
     bool report = nxGlFullReport() && (s_nSwapPresent % 60) == 1;
+#ifdef T5_GL_ANDROID
+    // The renderer is new on Android: one full report and one traced frame per run, once the menu is up.
+    const bool androidTrace = s_nSwapPresent == 661 && s_traceCount == 0;
+    if (s_nSwapPresent == 601 || s_nSwapPresent == 661)
+        report = true;
+#else
+    const bool androidTrace = false;
+#endif
     bool summary = report || (s_nSwapPresent % 600) == 1;
     if (report) nxDumpCallCensus();
     if (report) nxGlDumpGeometry();
@@ -6428,7 +6456,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
         printf("[nx-trace] ===== end of traced frame (%u entries) =====\n", s_traceIndex);
         fflush(stdout);
         s_traceThisFrame = false;
-    } else if (report && s_frame.usedUi3d && s_traceCount < 3
+    } else if (androidTrace || report && s_frame.usedUi3d && s_traceCount < 3
                && (!s_traceCount || s_nSwapPresent - s_traceLastPresent >= 600)) {
         s_traceThisFrame = true;
         s_traceIndex = 0;
