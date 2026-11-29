@@ -1692,6 +1692,18 @@ static const NxRingMode *s_ringMode;   // null: dynamic buffers upload per unloc
 // reference, and keeps the fastest mapping if it beats the upload.
 static void nxGlPickRingMode(void)
 {
+#ifdef T5_GL_ANDROID
+    // On Adreno the persistent-mapped rings hand the GPU other bytes than the ones written (a black fade
+    // quad drew white): until that is understood, dynamic buffers and constants go up with glBufferSubData.
+    // T5_GL_RING=1 brings the rings back, for testing.
+    {
+        const char *ring = getenv("T5_GL_RING");
+        if (!ring || ring[0] != '1') {
+            printf("[t5-gl] dynamic buffers: glBufferSubData (persistent mapping off)\n");
+            return;
+        }
+    }
+#endif
     enum { TOTAL = 4 << 20, CHUNK = 4096 };
     BYTE *src = (BYTE *)malloc(TOTAL);
     if (!src)
