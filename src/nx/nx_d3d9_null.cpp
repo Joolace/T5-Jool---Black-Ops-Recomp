@@ -4832,6 +4832,24 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
 
     // glGetError makes the driver wait for its queue: two per draw were ~630 ms
     // of a 690 ms frame. Only the frame the report describes checks.
+#ifdef T5_GL_ANDROID
+    if (s_traceThisFrame) {
+        GLint drawFbo = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)drawFbo);
+        GLubyte c[4] = {};
+        glReadPixels((GLint)(s_vp.X + s_vp.Width / 2), (GLint)(s_vp.Y + s_vp.Height / 2), 1, 1, GL_RGBA,
+                     GL_UNSIGNED_BYTE, c);
+        GLboolean mask[4] = {};
+        glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+        GLint src = 0, dst = 0;
+        glGetIntegerv(GL_BLEND_SRC_RGB, &src);
+        glGetIntegerv(GL_BLEND_DST_RGB, &dst);
+        printf("[nx-trace]      before the next draw: pixel %02x%02x%02x%02x, fbo %d, colour mask %d%d%d%d, "
+               "blend %s 0x%x/0x%x\n", c[0], c[1], c[2], c[3], drawFbo, mask[0], mask[1], mask[2], mask[3],
+               glIsEnabled(GL_BLEND) ? "on" : "off", src, dst);
+    }
+#endif
     bool checkErrors = nxGlFullReport() && (s_nSwapPresent % 60) == 0;
     if (checkErrors) { NxProfScope p(NXP_GETERROR); glGetError(); }   // clear anything stale
     {
@@ -4925,6 +4943,43 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
                         printf(" (no CPU copy of the stream)");
                     }
                     printf("\n");
+                    if (loc >= 0) {
+                        // What GL itself has for that attribute, and the bytes the GPU's copy holds there.
+                        GLint en = 0, buf = 0, size = 0, type = 0, norm = 0, stride = 0;
+                        void *ptr = nullptr;
+                        glGetVertexAttribiv((GLuint)loc, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &en);
+                        glGetVertexAttribiv((GLuint)loc, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &buf);
+                        glGetVertexAttribiv((GLuint)loc, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size);
+                        glGetVertexAttribiv((GLuint)loc, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type);
+                        glGetVertexAttribiv((GLuint)loc, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &norm);
+                        glGetVertexAttribiv((GLuint)loc, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride);
+                        glGetVertexAttribPointerv((GLuint)loc, GL_VERTEX_ATTRIB_ARRAY_POINTER, &ptr);
+                        const size_t first = (size_t)(uintptr_t)ptr
+                                           + (size_t)(baseVertexIndex > 0 ? baseVertexIndex : 0) * (size_t)stride;
+                        printf("                  GL: enabled %d buffer %d (stream's %u) size %d type 0x%x norm %d "
+                               "stride %d offset %zu", en, buf, sb ? sb->glName : 0u, size, type, norm, stride,
+                               (size_t)(uintptr_t)ptr);
+                        if (buf) {
+                            GLint bufSize = 0;
+                            glBindBuffer(GL_ARRAY_BUFFER, (GLuint)buf);
+                            glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &bufSize);
+                            if (first + 8 <= (size_t)bufSize) {
+                                const BYTE *g = (const BYTE *)glMapBufferRange(GL_ARRAY_BUFFER, (GLintptr)first, 8,
+                                                                               GL_MAP_READ_BIT);
+                                if (g) {
+                                    printf(" | GPU bytes %02x %02x %02x %02x %02x %02x %02x %02x", g[0], g[1], g[2],
+                                           g[3], g[4], g[5], g[6], g[7]);
+                                    glUnmapBuffer(GL_ARRAY_BUFFER);
+                                } else {
+                                    printf(" | GPU bytes: map failed 0x%x", (unsigned)glGetError());
+                                }
+                            } else {
+                                printf(" | first vertex at %zu is past the buffer (%d bytes)", first, bufSize);
+                            }
+                            glBindBuffer(GL_ARRAY_BUFFER, 0);
+                        }
+                        printf("\n");
+                    }
                 }
             static bool s_dumpedWhite;
             if (!s_dumpedWhite && c[0] == 0xff && c[1] == 0xff && c[2] == 0xff && prog && s_vs && s_ps) {
