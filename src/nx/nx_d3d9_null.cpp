@@ -3874,7 +3874,7 @@ static void nxProgramCachePath(uint64_t key, char *path, size_t size)
 
 static GLuint nxGlLoadProgramBinary(uint64_t key)
 {
-    char path[64];
+    char path[512];
     nxProgramCachePath(key, path, sizeof(path));
     FILE *f = fopen(path, "rb");
     if (!f)
@@ -3915,7 +3915,7 @@ static void nxGlStoreProgramBinary(GLuint prog, uint64_t key)
     GLenum format = 0;
     glGetProgramBinary(prog, length, &got, &format, data);
     if (got > 0) {
-        char path[64];
+        char path[512];
         nxProgramCachePath(key, path, sizeof(path));
         FILE *f = fopen(path, "wb");
         if (f) {
