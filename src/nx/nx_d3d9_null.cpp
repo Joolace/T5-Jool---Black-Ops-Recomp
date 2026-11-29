@@ -2183,7 +2183,17 @@ static bool nxGlEnsurePipeline(void)
 #else
         mkdir("shadercache", 0777);   // NX_PROGRAM_CACHE_DIR
 #endif
+#ifdef T5_GL_ANDROID
+        // Off while the renderer is being brought up: a binary saved by an earlier build keeps that build's
+        // attribute and uniform layout. T5_GL_PROGRAM_CACHE=1 turns it on.
+        {
+            const char *cache = getenv("T5_GL_PROGRAM_CACHE");
+            s_progCacheOn = cache && cache[0] == '1';
+        }
+        printf("[t5-gl] program binary cache %s\n", s_progCacheOn ? "on" : "off");
+#else
         s_progCacheOn = true;
+#endif
     }
 
     if (s_glBufferStorage)
@@ -4984,6 +4994,24 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
             static bool s_dumpedWhite;
             if (!s_dumpedWhite && c[0] == 0xff && c[1] == 0xff && c[2] == 0xff && prog && s_vs && s_ps) {
                 s_dumpedWhite = true;
+                GLint cur = 0;
+                glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
+                printf("[t5-gl] program %d (current %d) attribute locations:", (int)prog->name, cur);
+                static const char *names[] = { "aPos_in", "aBlendWeight_in", "aBlendIndices_in", "aNormal_in",
+                                               "aTangent_in", "aColor0_in", "aColor1_in", "aTexCoord0_in",
+                                               "aTexCoord1_in", "aTexCoord2_in", "aTexCoord3_in" };
+                for (const char *n : names) {
+                    GLint l = glGetAttribLocation((GLuint)cur, n);
+                    if (l >= 0)
+                        printf(" %s=%d", n, l);
+                }
+                GLint bm = glGetUniformLocation((GLuint)cur, "nxBgraMask"), bmv = -1;
+                if (bm >= 0)
+                    glGetUniformiv((GLuint)cur, bm, &bmv);
+                GLint at = glGetUniformLocation((GLuint)cur, "uAlphaTestFunc"), atv = -1;
+                if (at >= 0)
+                    glGetUniformiv((GLuint)cur, at, &atv);
+                printf(" | nxBgraMask %d, uAlphaTestFunc %d\n", bmv, atv);
                 printf("[t5-gl] first draw that leaves white: vertex shader\n%s\n[t5-gl] pixel shader\n%s\n",
                        s_vs->glsl ? s_vs->glsl : "(none)", s_ps->glsl ? s_ps->glsl : "(none)");
             }
