@@ -1693,12 +1693,11 @@ static const NxRingMode *s_ringMode;   // null: dynamic buffers upload per unloc
 static void nxGlPickRingMode(void)
 {
 #ifdef T5_GL_ANDROID
-    // On Adreno the persistent-mapped rings hand the GPU other bytes than the ones written (a black fade
-    // quad drew white): until that is understood, dynamic buffers and constants go up with glBufferSubData.
-    // T5_GL_RING=1 brings the rings back, for testing.
+    // The persistent-mapped rings were not what drew white (stale program binaries were), and without them
+    // every constant upload stalls the driver (~190 ms a frame on Adreno). T5_GL_RING=0 turns them off.
     {
         const char *ring = getenv("T5_GL_RING");
-        if (!ring || ring[0] != '1') {
+        if (ring && ring[0] == '0') {
             printf("[t5-gl] dynamic buffers: glBufferSubData (persistent mapping off)\n");
             return;
         }
@@ -2184,13 +2183,13 @@ static bool nxGlEnsurePipeline(void)
         mkdir("shadercache", 0777);   // NX_PROGRAM_CACHE_DIR
 #endif
 #ifdef T5_GL_ANDROID
-        // Off while the renderer is being brought up: a binary saved by an earlier build keeps that build's
-        // attribute and uniform layout. T5_GL_PROGRAM_CACHE=1 turns it on.
+        // A binary saved by another build keeps that build's attribute and uniform layout (they drew a white
+        // screen), so each build has its own cache folder (nxProgramCacheDir). T5_GL_PROGRAM_CACHE=0: off.
         {
             const char *cache = getenv("T5_GL_PROGRAM_CACHE");
-            s_progCacheOn = cache && cache[0] == '1';
+            s_progCacheOn = !(cache && cache[0] == '0');
         }
-        printf("[t5-gl] program binary cache %s\n", s_progCacheOn ? "on" : "off");
+        printf("[t5-gl] program binary cache %s: %s\n", s_progCacheOn ? "on" : "off", nxProgramCacheDir());
 #else
         s_progCacheOn = true;
 #endif
@@ -3820,7 +3819,11 @@ static const char *nxProgramCacheDir(void)
     static char dir[512];
     if (!dir[0]) {
         const char *base = getenv("DXVK_STATE_CACHE_PATH");
-        snprintf(dir, sizeof(dir), "%s/gl", base && base[0] ? base : ".");
+        // One folder per build: __DATE__ and __TIME__ change with every compile of this file.
+        unsigned h = 2166136261u;
+        for (const char *c = __DATE__ " " __TIME__; *c; ++c)
+            h = (h ^ (unsigned char)*c) * 16777619u;
+        snprintf(dir, sizeof(dir), "%s/gl-%08x", base && base[0] ? base : ".", h);
     }
     return dir;
 }
