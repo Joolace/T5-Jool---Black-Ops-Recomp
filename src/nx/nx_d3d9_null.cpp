@@ -6560,9 +6560,10 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
     ++s_nSwapPresent;
     bool report = nxGlFullReport() && (s_nSwapPresent % 60) == 1;
 #ifdef T5_GL_ANDROID
-    // The renderer is new on Android: one full report and one traced frame per run, once the menu is up.
-    const bool androidTrace = s_nSwapPresent == 661 && s_traceCount == 0;
-    if (s_nSwapPresent == 601 || s_nSwapPresent == 661)
+    // T5_GL_TRACE=1: one full report and one traced frame per run, once the menu is up (a ~0.5 s hitch).
+    static const bool s_traceEnv = [] { const char *t = getenv("T5_GL_TRACE"); return t && t[0] == '1'; }();
+    const bool androidTrace = s_traceEnv && s_nSwapPresent == 661 && s_traceCount == 0;
+    if (s_traceEnv && (s_nSwapPresent == 601 || s_nSwapPresent == 661))
         report = true;
 #else
     const bool androidTrace = false;
