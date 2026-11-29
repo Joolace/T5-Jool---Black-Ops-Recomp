@@ -7,7 +7,7 @@
 A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux and Android</p>
 
 <p align="center">
-  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.11--alpha-e2242a?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.12--alpha-e2242a?style=for-the-badge" alt="Download"></a>
   <a href="https://discord.gg/rcMeKZcShx"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge" alt="Discord"></a>
   <a href="https://joolace.github.io/T5Jool/"><img src="https://img.shields.io/badge/website-visit-111114?style=for-the-badge" alt="Website"></a>
 </p>
@@ -180,6 +180,7 @@ In the launcher use **Report a bug** (home screen) or Settings > Help and about 
 - [ ] Fuller solo saves (mystery box, Pack-a-Punch links, equipment)
 - [x] New engine (OpenBLOPS-NX), Campaign and source code release (v0.10)
 - [x] Lower resolutions for entry-level phones (v0.11)
+- [x] OpenGL ES renderer (experimental), Xclipse and PanVK fixes, mods load again (v0.12)
 - [ ] v0.8 features on the new engine: solo saves, Zombies co-op online
 
 ## Source code

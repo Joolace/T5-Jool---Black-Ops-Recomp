@@ -1,12 +1,43 @@
 # Changelog
 
+## v0.12-alpha
+*November 2026*
+
+> A second renderer, OpenGL ES, for GPUs whose Vulkan driver cannot run the game; more GPUs and drivers start with Vulkan; and a round of crash fixes, mods included.
+
+### Renderer
+- **OpenGL ES renderer (experimental)**, next to Vulkan (DXVK): **Settings > Renderer**. It is OpenBLOPS' Direct3D 9 over OpenGL backend from the Switch build, ported to EGL and OpenGL ES 3. Meant for GPUs whose Vulkan driver cannot run the game
+- On GPUs without S3TC (most Mali) the DXT textures are decoded on the CPU, so the renderer uses more memory: pair it with the Potato preset
+- The first start after an update builds the shaders (a few seconds of stutter); later starts load them from the cache
+- Upscaler, FXAA, frame generation and the DXVK HUD are Vulkan only; render resolution works with both
+
+### GPUs and drivers (Vulkan)
+- **Samsung Xclipse**: "Couldn't create a Direct3D device" at start. If the driver refuses the Vulkan device, DXVK retries with only the extensions it needs
+- **Mali with PanVK**: "Couldn't create a Direct3D device" because of geometry shaders. BO1 does not need them when the driver supports shaderOutputLayer, so they are no longer requested
+- **Mali with PanVK**: "CreateTexture failed" at start. Compressed textures the driver refuses as mutable images are created without sRGB views
+- **Turnip on a non-Adreno GPU** (vulkan.ad07xx.so, folders named Turnip) is recognised and the system driver is used instead
+
+### Mods
+- **Mods now load**: the game looked for the converted mod zone in the base game's folder instead of the mod's (mods failed with "Missing game file", or crashed on their weapons)
+- A mod whose zone could not be converted no longer stops the game: the launcher says so and starts the base game
+- Crash at the start with mods whose weapon files leave the flame tables empty
+- Script errors now name the missing function ("Script link: ... is called but not defined"), to find broken mods and game files
+
+### Settings
+- **Potato preset goes lower**: 360p, no impact marks on characters, lower-detail water, fewer ragdolls and dynamic lights. The model detail setting (r_lodScale) now really applies (it was reset as a cheat setting)
+
+### Fixes
+- **Multiplayer: crash when a vehicle (RC-XD) checked collisions**, for example on Nuketown
+- **Crash in Create a Class** when a list scrolled by itself
+- Crash when a bullet's spread was not a valid number (Kino der Toten)
+- Failed internal checks no longer stop the game: like the retail game, it logs them and goes on
+- Crash when the game stopped with an error while starting
+- Main menu: the in-game touch controls could show up over a menu; now only when Mason really walks
+
 ## v0.11-alpha
 *November 2026*
 
 > Lower resolutions for entry-level phones, and two crash fixes.
-
-### Renderer
-- **OpenGL ES renderer (experimental)**, next to Vulkan (DXVK): Settings > Renderer. It is OpenBLOPS' Direct3D 9 over OpenGL backend from the Switch build, ported to EGL and OpenGL ES 3. Meant for GPUs whose Vulkan driver cannot run the game. On GPUs without S3TC (Mali) the DXT textures are decoded on the CPU, so it uses more memory: pair it with the Potato preset
 
 ### Settings
 - **Lower render resolutions** for entry-level phones: down to 240p (about 20% of a 1080p screen), upscaled to the screen
@@ -14,20 +45,6 @@
 ### Fixes
 - Crash in game with the touch stick or a pad pushed to a diagonal (an engine check on the stick value, SIGTRAP)
 - Crash when the game went to the background with a custom Vulkan driver (Turnip, PanVK): the surface was recreated through the wrong Vulkan loader
-- Crash when a bullet's spread was not a valid number (Kino der Toten)
-- Crash at the start with mods whose weapon files leave the flame tables empty
-- Failed internal checks no longer stop the game: like the retail game, it logs them and goes on
-- Crash in Create a Class when a list scrolled by itself (a 32-bit offset read past the scroll data)
-- **Mods now load**: the game looked for the converted mod zone in the base game's folder instead of the mod's (mods failed with "Missing game file", or crashed on their weapons)
-- A mod whose zone could not be converted no longer stops the game: the launcher says so and starts the base game
-- Crash when the game stopped with an error while starting
-- Multiplayer: crash when a vehicle (RC-XD) checked collisions, for example on Nuketown; its collision cache was never constructed on the MP side
-- Mali with PanVK: "Couldn't create a Direct3D device" because of geometry shaders. BO1 does not need them when the driver supports shaderOutputLayer, so they are no longer requested
-- Turnip packages (vulkan.ad07xx.so, folders named Turnip) are now recognised on non-Adreno GPUs too, and the system driver is used instead
-- Potato preset goes lower: 360p, no impact marks on characters, lower-detail water, fewer ragdolls and dynamic lights, and the model detail setting (r_lodScale) now actually applies; it was reset as a cheat dvar
-- Mali with PanVK: "CreateTexture failed" at start. Compressed textures the driver refuses as mutable images are now created without sRGB views
-- Samsung Xclipse GPUs: "Couldn't create a Direct3D device" at start. If the driver refuses the Vulkan device, DXVK now retries with only the extensions it requires
-- Main menu: the in-game touch controls could show up over a menu (the 3D menus leave no key catcher); now only when Mason really walks
 
 ## v0.10-alpha
 *November 2026*
