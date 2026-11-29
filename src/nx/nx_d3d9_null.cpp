@@ -4891,6 +4891,29 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
                          GL_UNSIGNED_BYTE, c);
             printf("                pixel after: %02x%02x%02x%02x (viewport %ux%u)\n", c[0], c[1], c[2], c[3],
                    (unsigned)s_vp.Width, (unsigned)s_vp.Height);
+            // Every element of the declaration: where it is read from, whether its array is on, and the first
+            // vertex's bytes (a white quad with its colour attribute off reads the (1,1,1,1) default).
+            if (s_vdecl)
+                for (UINT i = 0; i < s_vdecl->count; ++i) {
+                    const D3DVERTEXELEMENT9 *e = &s_vdecl->elements[i];
+                    int loc = NX_ShaderAttribLocation(e->Usage, e->UsageIndex);
+                    const NxBuffer *sb = e->Stream < NX_MAX_STREAMS ? s_streamVB[e->Stream] : nullptr;
+                    printf("                elem usage %u/%u type %u stream %u off %u -> loc %d %s", e->Usage,
+                           e->UsageIndex, e->Type, e->Stream, e->Offset, loc,
+                           loc >= 0 && (s_attribEnabled & (1u << loc)) ? "on" : "OFF");
+                    if (sb && sb->bits) {
+                        size_t o = (size_t)(baseVertexIndex > 0 ? baseVertexIndex : 0) * s_streamStride[e->Stream]
+                                 + s_streamOffset[e->Stream] + e->Offset;
+                        if (o + 16 <= (size_t)sb->length) {
+                            const BYTE *b = (const BYTE *)sb->bits + o;
+                            printf(" bytes %02x %02x %02x %02x %02x %02x %02x %02x", b[0], b[1], b[2], b[3], b[4],
+                                   b[5], b[6], b[7]);
+                        }
+                    } else {
+                        printf(" (no CPU copy of the stream)");
+                    }
+                    printf("\n");
+                }
             static bool s_dumpedWhite;
             if (!s_dumpedWhite && c[0] == 0xff && c[1] == 0xff && c[2] == 0xff && prog && s_vs && s_ps) {
                 s_dumpedWhite = true;
