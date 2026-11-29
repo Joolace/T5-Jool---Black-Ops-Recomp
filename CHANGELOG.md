@@ -30,6 +30,7 @@
 - **Multiplayer: crash when a vehicle (RC-XD) checked collisions**, for example on Nuketown
 - **Crash in Create a Class** when a list scrolled by itself
 - Crash when a bullet's spread was not a valid number (Kino der Toten)
+- Campaign: crash at the end of Vorkuta, on the motorcycle (a vehicle with invalid physics was checked against glass)
 - Failed internal checks no longer stop the game: like the retail game, it logs them and goes on
 - Crash when the game stopped with an error while starting
 - Main menu: the in-game touch controls could show up over a menu; now only when Mason really walks
