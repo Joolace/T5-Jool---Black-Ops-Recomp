@@ -16,6 +16,9 @@
 - **Touch layout per mode**: Campaign, Zombies and Multiplayer each keep their own on-screen buttons layout. A mode without one starts from the layout of earlier versions
 - **Controller type** (Settings > Controls): Xbox / AYN Odin, PlayStation or Nintendo layout. Each has its own button mapping and shows the buttons by their own names; Nintendo layout swaps A/B and X/Y so Jump stays on the bottom button
 
+### Fixes
+- Crash while a match or map started (in the weapon setup, G_ParseWeaponAccurayGraphInternal): a weapon with no accuracy graph name was read through a null name. It is now skipped
+
 ### Updates and reports
 - Once a newer version is out, the launcher offers it at every start until it is installed, and the home shows it in the status feed
 - The game log starts with the version and the APK variant, and the BuildId is found for Multiplayer too (it was "?")

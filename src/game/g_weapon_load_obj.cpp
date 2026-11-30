@@ -88,6 +88,13 @@ char __cdecl G_ParseWeaponAccurayGraphInternal(
     }
     if ( weaponDef->weapType && weaponDef->weapType != WEAPTYPE_PROJECTILE && weaponDef->weapType != WEAPTYPE_GAS )
         return 1;
+#ifdef T5_POSIX
+    // T5Jool: a weapon without an accuracy graph (its name left null, seen loading the MP weapons at game start)
+    // went past the asserts above, which now log and continue, and read through the null name. No graph: none
+    // to parse.
+    if ( !graphName || !dirName )
+        return 1;
+#endif
     if ( !*graphName )
         return 1;
     sprintf(string, "accuracy/%s/%s", dirName, graphName);
