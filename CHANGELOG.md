@@ -27,6 +27,7 @@
 - **Potato preset goes lower**: 360p, no impact marks on characters, lower-detail water, fewer ragdolls and dynamic lights. The model detail setting (r_lodScale) now really applies (it was reset as a cheat setting)
 
 ### Fixes
+- **Zombies: Kino der Toten (and other maps) stopped at the start with "Server script compile error: unknown function"**: the co-op late-join script called a function this engine does not have
 - **Multiplayer: crash when a vehicle (RC-XD) checked collisions**, for example on Nuketown
 - **Crash in Create a Class** when a list scrolled by itself
 - Crash when a bullet's spread was not a valid number (Kino der Toten)

@@ -122,7 +122,8 @@ kisak_direct_wait_for_round()
     // first, kisak_direct_waiting_round excluded us from that iteration.
     self.sessionstate = "playing";
     self.kisak_direct_waiting_round = false;
-    self setSpectatePermissions( false );
+    // T5Jool: setSpectatePermissions is not a builtin of this engine; the call made the whole of
+    // _zombiemode.gsc fail to link ("unknown function"), so Kino der Toten and other maps never started.
     origin = check_for_valid_spawn_near_team( self );
     if ( !IsDefined( origin ) )
         origin = self.spectator_respawn.origin;
