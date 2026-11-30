@@ -63,6 +63,7 @@ list(APPEND T5_SOURCES
     "${NX_DIR}/nx_kbz_sys.cpp"
     "${NX_DIR}/nx_snd.cpp"
     "${T5_DIR}/t5_main.cpp"
+    "${T5_DIR}/t5_achievements.cpp"
     "${T5_DIR}/t5_platform.cpp"
     "${T5_DIR}/sdl/t5_user32.cpp"
     "${T5_DIR}/sdl/t5_xinput.cpp"

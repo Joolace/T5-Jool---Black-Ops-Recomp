@@ -692,9 +692,9 @@ public class LauncherActivity extends Activity {
     private int mFocusCategory = -1; // dopo aver cambiato categoria il fuoco resta sul suo pulsante
 
     private static final String[] CATEGORIES = { "Game", "Graphics", "Frame generation", "Controls", "Touch and gyro",
-        "Advanced", "Help and about" };
+        "Advanced", "Achievements", "Help and about" };
     private static final String[] CATEGORY_HINTS = { "Game files, name, driver", "Resolution, quality, FPS",
-        "Lossless Scaling", "Controller and vibration", "On-screen buttons, gyro", "Logs, command line", "Bugs, updates, info" };
+        "Lossless Scaling", "Controller and vibration", "On-screen buttons, gyro", "Logs, command line", "Unlocked in game", "Bugs, updates, info" };
 
     private void showSettings() {
         mInSettings = true;
@@ -975,9 +975,9 @@ public class LauncherActivity extends Activity {
             if (checked[i])
                 summary.append(summary.length() > 0 ? ", " : "").append(T5Settings.HUD_LABELS[i]);
         }
-        card("Overlay items", "What the DXVK overlay shows", summary.length() > 0 ? summary.toString() : "FPS", chevron(), v ->
+        card("Overlay items", "What the graphics overlay shows", summary.length() > 0 ? summary.toString() : "FPS", chevron(), v ->
             new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("DXVK overlay items")
+                .setTitle("Overlay items")
                 .setMultiChoiceItems(T5Settings.HUD_LABELS, checked, (d, which, isChecked) -> checked[which] = isChecked)
                 .setPositiveButton("OK", (d, w) -> {
                     StringBuilder sb = new StringBuilder();
@@ -1069,6 +1069,7 @@ public class LauncherActivity extends Activity {
             case 3: buildControls(); break;
             case 4: buildTouch(); break;
             case 5: buildAdvanced(); break;
+            case 6: buildAchievements(); break;
             default: buildAbout(); break;
         }
     }
@@ -1173,7 +1174,9 @@ public class LauncherActivity extends Activity {
 
         section("ON-SCREEN INFO");
         toggle("Show FPS", "Frame counter at the top left", mSettings.showFps, v -> mSettings.showFps = v != 0);
-        toggle("DXVK overlay", "Detailed graphics stats (GPU load, frame times...)", mSettings.dxvkHud,
+        toggle(mSettings.renderer == 1 ? "Graphics overlay" : "DXVK overlay",
+            mSettings.renderer == 1 ? "FPS, frame times, GPU time and driver (memory and the rest are Vulkan only)"
+                                    : "Detailed graphics stats (GPU load, frame times...)", mSettings.dxvkHud,
             v -> { mSettings.dxvkHud = v != 0; showSettings(); });
         if (mSettings.dxvkHud) {
             hudItemsCard();
@@ -1257,6 +1260,53 @@ public class LauncherActivity extends Activity {
             File f = dumpLogcat("logcat");
             toast(f != null ? "Saved " + f.getName() : "logcat failed");
         });
+    }
+
+    /** Black Ops' own achievements, as the game saved them (src/t5/t5_achievements.cpp): home/achievements.txt */
+    private void buildAchievements() {
+        java.util.List<String[]> got = new java.util.ArrayList<>();
+        File f = new File(new File(T5Settings.root(), "home"), "achievements.txt");
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f))) {
+            for (String line; (line = r.readLine()) != null;) {
+                String[] p = line.trim().split("\t");
+                if (p.length > 0 && !p[0].isEmpty())
+                    got.add(p);
+            }
+        } catch (Exception ignored) {
+        }
+        section("ACHIEVEMENTS", got.isEmpty()
+            ? "None yet. The game's own achievements unlock as you play: Easter Eggs, campaign and Zombies challenges, Zork. Mods earn none, as in the original game"
+            : got.size() + " unlocked. The game's own achievements, saved on this device; mods earn none, as in the original game");
+        java.text.DateFormat df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
+            java.text.DateFormat.SHORT);
+        for (int i = got.size() - 1; i >= 0; --i) {   // newest first
+            String[] p = got.get(i);
+            String when = null;
+            if (p.length > 1)
+                try {
+                    when = df.format(new java.util.Date(Long.parseLong(p[1]) * 1000L));
+                } catch (NumberFormatException ignored) {
+                }
+            card(achievementTitle(p[0]), p[0], when, null, null);
+        }
+    }
+
+    /** "SP_ZOM_SILVERBACK" -> "Zom Silverback": the IDs are what the game keeps (Steam had the titles) */
+    static String achievementTitle(String id) {
+        String s = id;
+        if (s.startsWith("SP_") || s.startsWith("MP_"))
+            s = s.substring(3);
+        if (s.startsWith("LVL_"))
+            s = s.substring(4);
+        StringBuilder b = new StringBuilder();
+        for (String w : s.split("_")) {
+            if (w.isEmpty())
+                continue;
+            if (b.length() > 0)
+                b.append(' ');
+            b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1).toLowerCase(java.util.Locale.ROOT));
+        }
+        return b.toString();
     }
 
     private void buildAbout() {

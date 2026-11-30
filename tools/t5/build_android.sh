@@ -8,9 +8,24 @@
 # Then: the engine twice (libmain.so Campaign/Zombies, libmain_mp.so Multiplayer), the zone converter
 # (libt5convert.so, libt5kbzpack.so), every library into build-android/jnilibs, and the APK with Gradle.
 #   tools/t5/build_android.sh            -> out/T5Jool-v<ver>-arm64-v8.2.apk
-#   T5_ARMV80=1 tools/t5/build_android.sh -> generic arm64 build
+#   T5_ARMV80=1 tools/t5/build_android.sh -> out/T5Jool-v<ver>-arm64.apk, generic ARMv8.0-A (older CPUs:
+#                                            Cortex-A53/A57/A72/A73, Snapdragon 835 and earlier, Helio, Exynos 9)
+#   tools/t5/build_android.sh both [install] -> both APKs (install puts the v8.2 one on the device)
+# Each variant has its own build folders, so building the other one later does not rebuild everything.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+if [ "${1:-}" = "both" ]; then
+    KEYSTORE=${T5_KEYSTORE:-$HOME/.t5jool/t5jool-release.jks}
+    if [ -f "$KEYSTORE" ] && [ -z "${T5_KEYSTORE_PASSWORD:-}" ]; then
+        printf "Release key password (%s): " "$KEYSTORE" > /dev/tty
+        read -r -s T5_KEYSTORE_PASSWORD < /dev/tty
+        echo > /dev/tty
+        export T5_KEYSTORE_PASSWORD
+    fi
+    T5_ARMV80=1 "$0"
+    env -u T5_ARMV80 "$0" "${@:2}"
+    exit 0
+fi
 DEPS=${T5_DEPS:-$HOME/t5jool-android}
 SDK=${ANDROID_HOME:-$DEPS/sdk}
 NDK_VER=27.2.12479018
@@ -67,10 +82,11 @@ fi
 
 # ------------------------------------------------------------------------------------------- engine
 V82=ON; [ -n "${T5_ARMV80:-}" ] && V82=OFF
+VARIANT=$( [ $V82 = ON ] && echo "" || echo "-generic" )
 for mode in sp mp; do
     SP=ON; [ $mode = mp ] && SP=OFF
     step "Engine: $( [ $mode = sp ] && echo 'Campaign and Zombies (libmain.so)' || echo 'Multiplayer (libmain_mp.so)' ), ARMv8.2 $V82"
-    B=$OUT/build-$mode
+    B=$OUT/build-$mode$VARIANT
     "$CMAKE" -S "$ROOT" -B "$B" "${ANDROID_CMAKE[@]}" -DT5_SP=$SP -DKISAK_DIRECT_CONNECT=ON -DKISAK_EXPERIMENTAL_SPLITSCREEN=OFF -DT5_ARMV82=$V82 \
         -DT5_ANDROID_DEPS="$PREFIX" -DT5_ANDROID_EXTRA="$EXTRA" -DT5_ANDROID_SOURCES="$SRC" > /dev/null
     LC_ALL=C "$NINJA" -k 0 -C "$B" KisakBlack main_hook hook_impl file_redirect_hook gsl_alloc_hook 2>&1 \
@@ -89,11 +105,11 @@ mkdir -p "$OUT/tools"
 step "APK"
 rm -rf "$OUT/jnilibs" && mkdir -p "$JNI"
 STRIP=$TC/bin/llvm-strip
-for f in "$OUT/build-sp/libmain.so" "$OUT/build-mp/libmain_mp.so"; do
-    cp "$f" "$OUT/$(basename "$f" .so)-symbols.so"   # with symbols, for crash reports
+for f in "$OUT/build-sp$VARIANT/libmain.so" "$OUT/build-mp$VARIANT/libmain_mp.so"; do
+    cp "$f" "$OUT/$(basename "$f" .so)$VARIANT-symbols.so"   # with symbols, for crash reports
     "$STRIP" --strip-debug -o "$JNI/$(basename "$f")" "$f"
 done
-find "$OUT/build-sp/libadrenotools" -name "lib*.so" -exec cp {} "$JNI/" \; 2>/dev/null || true
+find "$OUT/build-sp$VARIANT/libadrenotools" -name "lib*.so" -exec cp {} "$JNI/" \; 2>/dev/null || true
 cp "$OUT/tools/libt5convert.so" "$OUT/tools/libt5kbzpack.so" "$JNI/"
 cp -L "$PREFIX/lib/libSDL2.so" "$PREFIX/lib/libdxvk_d3d9.so" "$JNI/"
 [ -f "$PREFIX/lib/liblsfg-vk.so" ] && cp -L "$PREFIX/lib/liblsfg-vk.so" "$JNI/"

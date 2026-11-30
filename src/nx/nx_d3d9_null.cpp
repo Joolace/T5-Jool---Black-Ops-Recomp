@@ -535,8 +535,11 @@ enum {
     NX_CONV_NONE = 0,
     NX_CONV_A1R5G5B5, NX_CONV_X1R5G5B5, NX_CONV_A4R4G4B4, NX_CONV_X4R4G4B4,
     NX_CONV_DXT1, NX_CONV_DXT3, NX_CONV_DXT5,
+    // 16-bit unorm without EXT_texture_norm16 (Mali): to half floats, 1, 2 or 4 channels
+    NX_CONV_U16_F16_1, NX_CONV_U16_F16_2, NX_CONV_U16_F16_4,
 };
 static bool nxGlHasS3tc(void);
+static bool nxGlHasNorm16(void);
 
 #define NX_FMT_4(inter, fmt, ty, r, g, b, a)                    \
     do {                                                        \
@@ -568,6 +571,14 @@ static bool nxFormatToGl(D3DFORMAT fmt, NxTexFormat *out)
         out->convert = c;
         return true;
     };
+    auto half = [out](GLenum internal, GLenum format, unsigned char c, GLint r, GLint g, GLint b, GLint a) {
+        out->internalFormat = internal;
+        out->format = format;
+        out->type = GL_HALF_FLOAT;
+        out->swizzle[0] = r; out->swizzle[1] = g; out->swizzle[2] = b; out->swizzle[3] = a;
+        out->convert = c;
+        return true;
+    };
     switch ((DWORD)fmt) {
     case D3DFMT_DXT1: if (!nxGlHasS3tc()) return conv(NX_CONV_DXT1, GL_ALPHA); break;
     case D3DFMT_DXT2:
@@ -585,6 +596,20 @@ static bool nxFormatToGl(D3DFORMAT fmt, NxTexFormat *out)
     case D3DFMT_X1R5G5B5: return conv(NX_CONV_X1R5G5B5, GL_ONE);
     case D3DFMT_A4R4G4B4: return conv(NX_CONV_A4R4G4B4, GL_ALPHA);
     case D3DFMT_X4R4G4B4: return conv(NX_CONV_X4R4G4B4, GL_ONE);
+    // Without EXT_texture_norm16 a GL_R16/RG16/RGBA16 image is refused (GL_INVALID_VALUE on Mali): half floats
+    // hold every 16-bit unorm value closely enough for what the engine keeps in them.
+    case D3DFMT_L16:
+        if (!nxGlHasNorm16())
+            return half(GL_R16F, GL_RED, NX_CONV_U16_F16_1, GL_RED, GL_RED, GL_RED, GL_ONE);
+        break;
+    case D3DFMT_G16R16:
+        if (!nxGlHasNorm16())
+            return half(GL_RG16F, GL_RG, NX_CONV_U16_F16_2, GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA);
+        break;
+    case D3DFMT_A16B16G16R16:
+        if (!nxGlHasNorm16())
+            return half(GL_RGBA16F, GL_RGBA, NX_CONV_U16_F16_4, GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA);
+        break;
     default: break;
     }
 #endif
@@ -1661,6 +1686,9 @@ static GLint s_locTex = -1;
 static bool s_progFailed;
 static bool s_glHasS3tc;
 static bool nxGlHasS3tc(void) { return s_glHasS3tc; }
+static bool s_glHasNorm16 = true;   // desktop GL: core
+static bool nxGlHasNorm16(void) { return s_glHasNorm16; }
+static GLfloat s_glMaxAniso = 16.0f;
 static bool s_glHasAniso;
 static PFNGLBUFFERSTORAGEPROC s_glBufferStorage;   // null: no persistent-mapped buffers
 static bool s_progCacheOn;   // program binaries saved and loaded: see "Program binary cache"
@@ -2138,6 +2166,15 @@ static bool nxGlEnsurePipeline(void)
         if (ext && !strcmp(ext, "GL_EXT_texture_compression_s3tc"))
             s_glHasS3tc = true;
     }
+#ifdef T5_GL_ANDROID
+    s_glHasNorm16 = false;
+    for (GLint i = 0; i < extCount; ++i) {
+        const char *ext = (const char *)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+        if (ext && !strcmp(ext, "GL_EXT_texture_norm16"))
+            s_glHasNorm16 = true;
+    }
+    printf("[t5-gl] EXT_texture_norm16 %s\n", s_glHasNorm16 ? "present" : "missing: 16-bit images go up as half floats");
+#endif
     printf("[nx-gl] %d extensions, EXT_texture_compression_s3tc %s\n",
            (int)extCount, s_glHasS3tc ? "present" : "MISSING (DXT images "
            "cannot be uploaded and will draw white)");
@@ -2162,7 +2199,13 @@ static bool nxGlEnsurePipeline(void)
         const char *ext = (const char *)glGetStringi(GL_EXTENSIONS, (GLuint)i);
         if (ext && (!strcmp(ext, "GL_EXT_texture_filter_anisotropic")
                  || !strcmp(ext, "GL_ARB_texture_filter_anisotropic")))
+        {
             s_glHasAniso = true;
+            GLfloat maxAniso = 0.0f;
+            glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT */, &maxAniso);
+            if (maxAniso >= 1.0f)
+                s_glMaxAniso = maxAniso;
+        }
         if (ext && (!strcmp(ext, "GL_ARB_buffer_storage") || !strcmp(ext, "GL_EXT_buffer_storage")))
             s_glBufferStorage = (PFNGLBUFFERSTORAGEPROC)eglGetProcAddress(
 #ifdef T5_GL_ANDROID
@@ -2700,10 +2743,50 @@ static void nxDecodeDxtBlock(unsigned char conv, const BYTE *b, BYTE out[16][4])
         out[p][3] = (BYTE)pal[(bits >> (3 * p)) & 7];
 }
 
-// w x h pixels of one slice, src laid out as nxLevelLayout says, into a tight RGBA8 buffer.
+// Bytes per pixel of what nxGlConvertSlice writes.
+static UINT nxConvBytesPerPixel(unsigned char conv)
+{
+    switch (conv) {
+    case NX_CONV_U16_F16_1: return 2;
+    case NX_CONV_U16_F16_2: return 4;
+    case NX_CONV_U16_F16_4: return 8;
+    default: return 4;
+    }
+}
+
+// 16-bit unorm to IEEE half (exact enough: half has 11 significant bits).
+static uint16_t nxUnorm16ToHalf(uint16_t v)
+{
+    float f = v / 65535.0f;
+    if (f <= 0.0f)
+        return 0;
+    if (f >= 1.0f)
+        return 0x3C00;
+    int e;
+    float m = frexpf(f, &e);   // f = m * 2^e, m in [0.5, 1)
+    int he = e - 1 + 15;       // half exponent for 1.mmm * 2^(e-1)
+    if (he <= 0) {             // subnormal
+        return (uint16_t)lrintf(f * 16777216.0f);   // f / 2^-24
+    }
+    uint32_t mant = (uint32_t)lrintf((m * 2.0f - 1.0f) * 1024.0f);
+    if (mant == 1024) { mant = 0; ++he; }
+    return (uint16_t)((he << 10) | mant);
+}
+
+// w x h pixels of one slice, src laid out as nxLevelLayout says, into a tight buffer (nxConvBytesPerPixel).
 static void nxGlConvertSlice(unsigned char conv, const BYTE *src, UINT pitch, UINT w, UINT h, BYTE *dst)
 {
-    if (conv >= NX_CONV_DXT1) {
+    if (conv >= NX_CONV_U16_F16_1) {
+        const UINT ch = conv == NX_CONV_U16_F16_1 ? 1 : conv == NX_CONV_U16_F16_2 ? 2 : 4;
+        for (UINT y = 0; y < h; ++y) {
+            const uint16_t *row = (const uint16_t *)(src + y * pitch);
+            uint16_t *o = (uint16_t *)(dst + (size_t)y * w * ch * 2);
+            for (UINT i = 0; i < w * ch; ++i)
+                o[i] = nxUnorm16ToHalf(row[i]);
+        }
+        return;
+    }
+    if (conv >= NX_CONV_DXT1 && conv <= NX_CONV_DXT5) {
         const UINT blockBytes = conv == NX_CONV_DXT1 ? 8 : 16;
         for (UINT by = 0; by < (h + 3) / 4; ++by)
             for (UINT bx = 0; bx < (w + 3) / 4; ++bx) {
@@ -2760,10 +2843,11 @@ static void nxGlUploadLevel(const NxTexture *t, const NxTexFormat *f,
     std::vector<BYTE> converted;
     if (f->convert) {
         const UINT slices = d ? d : 1;
-        converted.resize((size_t)w * h * 4 * slices);
+        const size_t sliceBytes = (size_t)w * h * nxConvBytesPerPixel(f->convert);
+        converted.resize(sliceBytes * slices);
         for (UINT z = 0; z < slices; ++z)
             nxGlConvertSlice(f->convert, (const BYTE *)bits + (size_t)z * size, pitch, w, h,
-                             converted.data() + (size_t)z * w * h * 4);
+                             converted.data() + (size_t)z * sliceBytes);
         bits = converted.data();
     }
 #endif
@@ -2855,13 +2939,14 @@ static bool nxRenderFormatToGl(D3DFORMAT fmt, NxGlStorage *out)
 #ifdef T5_GL_ANDROID
     // The GPU writes a target in its own channel order: the BGRA read-back swizzle is for CPU bits only.
     // Converted formats (16-bit BGRA, DXT) are never targets; RGBA8 stands in for the 16-bit ones.
-    if (f.convert) {
-        if (f.convert >= NX_CONV_DXT1)
-            return false;
+    if (f.convert >= NX_CONV_DXT1 && f.convert <= NX_CONV_DXT5)
+        return false;
+    if (f.convert && f.convert < NX_CONV_DXT1) {
         out->internalFormat = GL_RGBA8;
         out->format = GL_RGBA;
         out->type = GL_UNSIGNED_BYTE;
     }
+    // a 16-bit unorm target without norm16 keeps its half-float storage: nothing to convert, the GPU draws it
     out->swizzle[0] = GL_RED;
     out->swizzle[1] = GL_GREEN;
     out->swizzle[2] = GL_BLUE;
@@ -3485,7 +3570,10 @@ static void nxGlApplySampler(unsigned stage, GLuint unit)
                       || ss[D3DSAMP_MAGFILTER] == D3DTEXF_ANISOTROPIC;
             DWORD level = ss[D3DSAMP_MAXANISOTROPY];
             level = level < 1 ? 1 : level > 16 ? 16 : level;
-            glSamplerParameterf(smp, GL_TEXTURE_MAX_ANISOTROPY_EXT, aniso ? (GLfloat)level : 1.0f);
+            GLfloat amount = aniso ? (GLfloat)level : 1.0f;
+            if (amount > s_glMaxAniso)
+                amount = s_glMaxAniso;   // above the driver's maximum is GL_INVALID_VALUE
+            glSamplerParameterf(smp, GL_TEXTURE_MAX_ANISOTROPY_EXT, amount);
         }
         s_sampDirty[stage] = false;
     }
@@ -6360,7 +6448,7 @@ static GLuint s_gpuQuery[NX_GPU_QUERIES];
 static bool s_gpuQueryPending[NX_GPU_QUERIES];
 static int s_gpuQueryOpen = -1;   // the slot between Begin and End, or -1
 static int s_gpuQueryNext;
-static u64 s_gpuNs, s_gpuNsMax;
+static u64 s_gpuNs, s_gpuNsMax, s_gpuLastNs;
 static unsigned s_gpuFrames;
 
 // GPU time by part of the frame: a GL_TIMESTAMP pair around each render scope
@@ -6509,6 +6597,7 @@ static void nxGlGpuTimerBegin(void)
         glGetQueryObjectuiv(s_gpuQuery[i], GL_QUERY_RESULT, &ns);
         s_gpuQueryPending[i] = false;
         s_gpuNs += ns;
+        s_gpuLastNs = ns;
         if (ns > s_gpuNsMax)
             s_gpuNsMax = ns;
         ++s_gpuFrames;
@@ -6520,6 +6609,10 @@ static void nxGlGpuTimerBegin(void)
     s_gpuQueryOpen = slot;
     s_gpuQueryNext = (slot + 1) % NX_GPU_QUERIES;
 }
+
+#ifdef T5_GL_ANDROID
+#include "nx_gl_hud.inc"
+#endif
 
 HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const void *, DWORD flags)
 {
@@ -6653,6 +6746,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
     }
     nxGlGpuTimerEnd();
 #ifdef T5_GL_ANDROID
+    nxHudDraw(sw, sh);   // T5_GL_HUD: after the timer, so the GPU figure is the game's own
     nxGlFlushDeferred();
     {
         // A desktop-only enum or call shows up here as an error the frame raised: say which frames do.

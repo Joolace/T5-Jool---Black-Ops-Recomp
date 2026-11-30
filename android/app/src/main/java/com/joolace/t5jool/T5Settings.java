@@ -270,9 +270,16 @@ final class T5Settings {
         if (dxvkHud) {
             String items = dxvkHudItems == null || dxvkHudItems.isEmpty() ? "fps" : dxvkHudItems;
             int sc = Math.max(0, Math.min(dxvkHudScale, HUD_SCALES.length - 1));
-            if (sc != 1)
-                items += ",scale=" + HUD_SCALES[sc];
-            a.add("--t5-env=DXVK_HUD=" + items);
+            if (renderer == 1) {
+                // the OpenGL ES backend draws its own HUD with the same items (fps, frametimes, gpuload, version)
+                a.add("--t5-env=T5_GL_HUD=" + items);
+                if (sc != 1)
+                    a.add("--t5-env=T5_GL_HUD_SCALE=" + HUD_SCALES[sc]);
+            } else {
+                if (sc != 1)
+                    items += ",scale=" + HUD_SCALES[sc];
+                a.add("--t5-env=DXVK_HUD=" + items);
+            }
         }
         float scale = renderScale(ctx);
         if (scale < 0.99f) {

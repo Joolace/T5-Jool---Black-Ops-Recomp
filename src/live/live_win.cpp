@@ -610,10 +610,19 @@ int __cdecl Live_GetControllerFromXUID(unsigned __int64 player)
     return -1;
 }
 
+#ifdef T5_POSIX
+#include <t5/t5_achievements.h>
+#endif
 void __cdecl Live_GiveAchievement(int localControllerIndex, const char *achievementName)
 {
+    // As in retail, a mod earns no achievements.
     if ( !fs_gameDirVar || !*(_BYTE *)fs_gameDirVar->current.string )
+    {
         LiveSteam_GiveAchievement(achievementName);
+#ifdef T5_POSIX
+        T5_AchievementUnlocked(achievementName);
+#endif
+    }
 }
 
 bool __cdecl Live_IsInLiveGame()
