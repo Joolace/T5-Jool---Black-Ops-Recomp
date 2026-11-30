@@ -22,7 +22,7 @@ ask_key_password() {
     while :; do
         if [ -z "${T5_KEYSTORE_PASSWORD:-}" ]; then
             printf "Release key password (%s): " "$KEYSTORE" > /dev/tty
-            read -r -s T5_KEYSTORE_PASSWORD < /dev/tty
+            IFS= read -r -s T5_KEYSTORE_PASSWORD < /dev/tty
             echo > /dev/tty
         fi
         if ! command -v keytool > /dev/null || keytool -list -keystore "$KEYSTORE" -storepass "$T5_KEYSTORE_PASSWORD" > /dev/null 2>&1; then
