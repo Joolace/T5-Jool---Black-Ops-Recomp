@@ -222,8 +222,8 @@ footer p{max-width:780px;margin-top:18px;line-height:1.7}
 .boot-bar{margin-top:18px;height:3px;background:rgba(255,255,255,.08);width:min(420px,80vw)}
 .boot-bar i{display:block;height:100%;width:0;background:var(--red);transition:width .25s}
 /* sezioni: entrata con taglio e intestazioni che si decifrano */
-.reveal{clip-path:inset(0 0 100% 0);transition:opacity .7s,transform .7s cubic-bezier(.2,.8,.2,1),clip-path .8s cubic-bezier(.2,.8,.2,1)}
-.reveal.in{clip-path:inset(0 0 -40px 0)}
+.reveal{transition:opacity .7s,transform .7s cubic-bezier(.2,.8,.2,1),filter .7s;filter:blur(6px)}
+.reveal.in{filter:none}
 .head-line::before{width:0;transition:width 1s .2s cubic-bezier(.2,.8,.2,1)}
 .reveal.in .head-line::before,.reveal.in.head-line::before{width:120px}
 /* schede: linea di scansione al passaggio */
@@ -235,7 +235,7 @@ footer p{max-width:780px;margin-top:18px;line-height:1.7}
 .card:hover .icon{transform:rotate(-8deg) scale(1.08);border-color:var(--red)}
 .item{transition:transform .25s,background .25s}
 .item:hover{transform:translateX(6px);background:rgba(255,255,255,.04)}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-delay:0s!important}.reveal{clip-path:none!important;opacity:1!important;transform:none!important}.head-line::before{width:120px}.floor,.sweep,.ticker-track,.radar i,.glitch::before,.glitch::after{animation:none!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-delay:0s!important}.reveal{filter:none!important;opacity:1!important;transform:none!important}.head-line::before{width:120px}.floor,.sweep,.ticker-track,.radar i,.glitch::before,.glitch::after{animation:none!important}}
 </style>
 </head>
 <body>
@@ -575,8 +575,13 @@ const io=new IntersectionObserver(es=>es.forEach(e=>{
     const tick=t=>{const p=Math.min(1,(t-t0)/1200);c.textContent=Math.round(end*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(tick)};
     requestAnimationFrame(tick);
   });
-}),{threshold:.12});
-document.querySelectorAll('.reveal').forEach((el,i)=>{el.style.transitionDelay=(i%4)*80+'ms';io.observe(el)});
+}),{threshold:0,rootMargin:'0px 0px -6% 0px'});
+const reveals=document.querySelectorAll('.reveal');
+reveals.forEach((el,i)=>{el.style.transitionDelay=(i%4)*80+'ms';io.observe(el)});
+// rete di sicurezza: tutto cio' che e' gia' passato sullo schermo resta visibile anche se l'osservatore non ha risposto
+const sweepIn=()=>reveals.forEach(el=>{if(!el.classList.contains('in')&&el.getBoundingClientRect().top<innerHeight)el.classList.add('in')});
+addEventListener('scroll',sweepIn,{passive:true});setInterval(sweepIn,1000);
+if(reduce||!('IntersectionObserver' in window))reveals.forEach(el=>el.classList.add('in'));
 
 // leggero parallasse del pavimento e del logo
 const floor=document.querySelector('.floor'),frame=document.querySelector('.frame');
