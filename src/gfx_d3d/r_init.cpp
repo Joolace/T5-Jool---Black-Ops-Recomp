@@ -717,6 +717,13 @@ void __cdecl R_StoreWindowSettings(const GfxWindowParms *wndParms)
             {
                 //vidConfig.aspectRatioWindow = FLOAT_1_7777778;
                 vidConfig.aspectRatioWindow = 1.7777778f;
+#ifdef T5_POSIX
+                // T5Jool: phones are wider than 16:9 (19.5:9, 20:9, 22:9). Held at 16:9, the scene's pixels were
+                // not square any more and the picture came out stretched sideways. Use the screen's own shape:
+                // the view gets wider instead (the field of view follows the aspect ratio).
+                if ( monitorHeight > 0 && (float)monitorWidth / (float)monitorHeight > 1.78f )
+                    vidConfig.aspectRatioWindow = (float)monitorWidth / (float)monitorHeight;
+#endif
             }
             break;
         case 1:
