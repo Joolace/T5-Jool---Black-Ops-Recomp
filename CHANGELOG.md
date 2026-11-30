@@ -1,6 +1,9 @@
 # Changelog
 
-## v0.14-alpha (in development)
+## v0.14-alpha
+*November 2026*
+
+> OpenGL ES offered when Vulkan fails, an Effects setting for weak GPUs, play statistics, touch layouts per mode, controller profiles, checkpoint fixes for the campaign, and the latest OpenBLOPS-NX fixes.
 
 ### GPUs and drivers
 - **OpenGL ES when Vulkan fails**: if the Vulkan driver cannot create the device ("Couldn't create a Direct3D device"), the launcher says so at its next start and offers to switch to the OpenGL ES renderer with the Potato preset and play again, instead of only a bug report
