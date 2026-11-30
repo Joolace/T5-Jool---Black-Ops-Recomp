@@ -35,6 +35,8 @@ final class T5Settings {
     int lsfgMultiplier;   // indice in LSFG_MULT_VALUES
     int lsfgFlow = 1;     // indice in LSFG_FLOW_VALUES
     boolean lsfgPerformance = true;
+    /** after conversion each zone .ff is emptied (0 bytes): the engine reads only the .kbz, but checks the .ff exists */
+    boolean shrinkZones = false;
     static final String[] LSFG_MULT_LABELS = { "2x", "3x", "4x" };
     static final int[] LSFG_MULT_VALUES = { 2, 3, 4 };
     static final String[] LSFG_FLOW_LABELS = { "100%", "75%", "50%" };
@@ -149,6 +151,7 @@ final class T5Settings {
         s.lsfgMultiplier = p.getInt("lsfgMultiplier", 0);
         s.lsfgFlow = p.getInt("lsfgFlow", 1);
         s.lsfgPerformance = p.getBoolean("lsfgPerformance", true);
+        s.shrinkZones = p.getBoolean("shrinkZones", false);
         s.sharpness = p.getInt("sharpness", 200);
         s.fps = p.getInt("fps", 60);
         s.showFps = p.getBoolean("showFps", false);
@@ -194,6 +197,7 @@ final class T5Settings {
             .putInt("lsfgMultiplier", lsfgMultiplier)
             .putInt("lsfgFlow", lsfgFlow)
             .putBoolean("lsfgPerformance", lsfgPerformance)
+            .putBoolean("shrinkZones", shrinkZones)
             .putInt("sharpness", sharpness)
             .putInt("fps", fps)
             .putBoolean("showFps", showFps)

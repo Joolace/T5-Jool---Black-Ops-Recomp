@@ -1087,6 +1087,19 @@ public class LauncherActivity extends Activity {
                 .show());
         if (!hasStorage())
             card("Storage access", "Needed to read the game files", "Not granted: tap to allow", chevron(), v -> requestStorage());
+        toggle("Shrink game files", "After conversion the original zone files (.ff) are emptied to 0 KB: the game only reads "
+            + "the converted .kbz. Frees several GB, but to convert again (a new T5Jool that asks for it, or kbz/ deleted) "
+            + "you have to copy zone/ from the PC again", mSettings.shrinkZones, v -> {
+            mSettings.shrinkZones = v != 0;
+            mSettings.save(this);
+            if (mSettings.shrinkZones)
+                new AlertDialog.Builder(this, dialogTheme())
+                    .setTitle("Shrink game files")
+                    .setMessage("Empty the zone files that are already converted now? Keep a copy of the game on your PC.")
+                    .setPositiveButton("Empty them", (d, w) -> shrinkZonesNow())
+                    .setNegativeButton("Later", null)
+                    .show();
+        });
         section("PLAYER");
         textField("Player name", "Shown to the other players in co-op", mSettings.playerName, "Player", false,
             v -> mSettings.playerName = v.trim());
@@ -1772,8 +1785,15 @@ public class LauncherActivity extends Activity {
         // the engine looks there, and every mod has its own "mod" zone
         List<File> todo = new ArrayList<>();
         List<File> targets = new ArrayList<>();
+        int emptied = 0;
         for (File ff : all) {
             File out = new File(kbz, zoneName(ff) + ".kbz");
+            if (ff.length() == 0) {
+                // emptied by "Shrink game files": its .kbz is the zone now (missing only if kbz/ was deleted)
+                if (!out.isFile())
+                    ++emptied;
+                continue;
+            }
             if (!out.isFile() || out.lastModified() < ff.lastModified()) {
                 todo.add(ff);
                 targets.add(out);
@@ -1784,12 +1804,16 @@ public class LauncherActivity extends Activity {
             if (ffs != null)
                 for (File ff : ffs) {
                     File out = new File(ff.getParentFile(), zoneName(ff) + ".kbz");
+                    if (ff.length() == 0)
+                        continue;
                     if (!out.isFile() || out.lastModified() < ff.lastModified()) {
                         todo.add(ff);
                         targets.add(out);
                     }
                 }
         }
+        if (emptied > 0)
+            toast(emptied + " zones were emptied to save space but their .kbz is gone: copy zone/ from the PC again");
         if (todo.isEmpty()) {
             then.run();
             return;
@@ -1828,6 +1852,8 @@ public class LauncherActivity extends Activity {
                 if (!ok) {
                     out.delete();
                     ++failed;
+                } else if (mSettings.shrinkZones) {
+                    shrinkZone(ff, out);
                 }
             }
             try (OutputStream o = new FileOutputStream(new File(kbz, "convert.log"))) {
@@ -1846,6 +1872,51 @@ public class LauncherActivity extends Activity {
                 then.run();
             });
         }, "T5ZoneConvert").start();
+    }
+
+    /** Empties a converted .ff (0 bytes, the file stays: the engine checks it exists). Returns the bytes freed. */
+    private static long shrinkZone(File ff, File kbz) {
+        long size = ff.length();
+        if (size == 0 || !kbz.isFile() || kbz.length() == 0 || kbz.lastModified() < ff.lastModified())
+            return 0;
+        try {
+            new FileOutputStream(ff).close();   // truncates
+            ff.setLastModified(kbz.lastModified());
+            return size - ff.length();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** The game's and the mods' .ff that already have their .kbz: what "Shrink game files" can empty. */
+    private List<File[]> shrinkableZones() {
+        List<File[]> out = new ArrayList<>();
+        File game = new File(mSettings.gameDir);
+        List<File> all = new ArrayList<>();
+        findZones(new File(game, "zone"), all);
+        for (File ff : all)
+            out.add(new File[] { ff, new File(new File(game, "kbz"), zoneName(ff) + ".kbz") });
+        for (String m : T5Settings.mods(mSettings.gameDir)) {
+            File[] ffs = new File(new File(game, "mods"), m).listFiles((d, n) -> n.toLowerCase(Locale.US).endsWith(".ff"));
+            if (ffs != null)
+                for (File ff : ffs)
+                    out.add(new File[] { ff, new File(ff.getParentFile(), zoneName(ff) + ".kbz") });
+        }
+        List<File[]> ready = new ArrayList<>();
+        for (File[] z : out)
+            if (z[0].length() > 0 && z[1].isFile() && z[1].length() > 0 && z[1].lastModified() >= z[0].lastModified())
+                ready.add(z);
+        return ready;
+    }
+
+    private void shrinkZonesNow() {
+        new Thread(() -> {
+            long freed = 0;
+            for (File[] z : shrinkableZones())
+                freed += shrinkZone(z[0], z[1]);
+            final long mb = freed / (1024 * 1024);
+            runOnUiThread(() -> { toast("Freed " + mb + " MB"); showSettings(); });
+        }, "T5ZoneShrink").start();
     }
 
     private static boolean runTool(StringBuilder log, String... cmd) {

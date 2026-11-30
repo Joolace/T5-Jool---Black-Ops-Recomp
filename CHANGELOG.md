@@ -5,6 +5,9 @@
 ### Achievements
 - Campaign and Zombies achievements are unlocked offline: a message in game when one is earned, and a new **Achievements** page in the launcher with the date of each. They are kept in `home/achievements.txt`. Mods do not unlock any, as in the original game
 
+### Game files
+- **Settings > Game files > Shrink game files** (off by default): once a zone is converted to .kbz, its original .ff is emptied to 0 KB. The game reads only the .kbz but checks that the .ff exists, so the file stays. Frees several GB; converting again later needs zone/ copied from the PC again. Suggested by the OpenBLOPS author
+
 ### Renderer
 - OpenGL ES: the graphics overlay now works with it too (**Settings > On-screen info**): FPS, frame time, a frame-time graph, GPU time per frame and the GPU and driver, with the same items and sizes as the DXVK one
 - OpenGL ES on Mali: 16-bit images (L16, G16R16, A16B16G16R16) go up as half floats when the driver has no EXT_texture_norm16, and anisotropic filtering stays within the driver's maximum (both raised GL_INVALID_VALUE)
