@@ -2192,6 +2192,12 @@ static void Com_RunStartupConnect()
 }
 #endif
 
+#if defined(T5_POSIX) && defined(KISAK_SP)
+// T5Jool: a "+map X" or "+devmap X" on the command line (the launcher's Extra command line, a test of one
+// mission). Run at startup it was lost: Com_Init then loaded the front end, whose own "map frontend" took
+// over. Kept here and run by Com_LoadFrontEnd in place of the front end, the first time only.
+static char s_t5StartupMap[256];
+#endif
 void Com_AddStartupCommands()
 {
     int ControllerIndex; // eax
@@ -2204,6 +2210,13 @@ void Com_AddStartupCommands()
         {
             if ( !Com_StartupProcessSetCommand(i, 0) )
             {
+#if defined(T5_POSIX) && defined(KISAK_SP)
+                if (!I_strnicmp(com_consoleLines[i], "map ", 4) || !I_strnicmp(com_consoleLines[i], "devmap ", 7))
+                {
+                    Com_sprintf(s_t5StartupMap, sizeof(s_t5StartupMap), "%s\n", com_consoleLines[i]);
+                    continue;
+                }
+#endif
 #if defined(OPENBLOPS_NO_STEAM_AUTH) && !defined(KISAK_DEDICATED)
                 if (Com_DeferStartupConnect(com_consoleLines[i]))
                     continue;
@@ -3415,6 +3428,17 @@ void __cdecl Com_LoadFrontEnd()
     // is enough to reach a menu but is NOT a byte-faithful reconstruction of SP retail's boot
     // sequence.
     Dvar_SetBool((dvar_s *)xblive_matchEndingSoon, 0);
+#ifdef T5_POSIX
+    if (s_t5StartupMap[0])
+    {
+        char cmd[256];
+        I_strncpyz(cmd, s_t5StartupMap, sizeof(cmd));
+        s_t5StartupMap[0] = 0;
+        Com_Printf(16, "T5Jool: starting with the command line's map: %s", cmd);
+        Cbuf_ExecuteBuffer(0, 0, cmd);
+        return;
+    }
+#endif
     Cbuf_ExecuteBuffer(0, 0, "map frontend\n");
 #endif
 }
