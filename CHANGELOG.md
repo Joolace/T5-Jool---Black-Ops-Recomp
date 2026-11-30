@@ -34,6 +34,7 @@
 - Failed internal checks no longer stop the game: like the retail game, it logs them and goes on
 - Crash when the game stopped with an error while starting
 - Main menu: the in-game touch controls could show up over a menu; now only when Mason really walks
+- The T5 "Starting" screen could stay over the game with Android animations turned off (battery saver, "Remove animations")
 
 ## v0.11-alpha
 *November 2026*

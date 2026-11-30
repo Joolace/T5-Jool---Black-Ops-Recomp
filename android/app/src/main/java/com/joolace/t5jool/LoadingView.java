@@ -60,6 +60,13 @@ public class LoadingView extends View {
         post(() -> {
             if (mFadeStart == 0)
                 mFadeStart = System.currentTimeMillis();
+            // The fade advances in onDraw, which only the animator asks for. With animations off (battery saver,
+            // "Remove animations", animator scale 0) the animator never ticks and the logo stayed over the game:
+            // keep drawing by hand, and remove the view on a timer whatever happens.
+            invalidate();
+            postDelayed(this::invalidate, 100);
+            postDelayed(this::invalidate, 250);
+            postDelayed(this::remove, 500);
         });
     }
 
