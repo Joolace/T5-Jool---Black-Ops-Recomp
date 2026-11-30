@@ -1,3 +1,8 @@
+#ifdef T5_POSIX
+// T5Jool: set by a checkpoint restore (g_checkpoint_client_sp.cpp), which empties the client's snapshots: until
+// a full snapshot arrives the client must not ask the server to delta against one it no longer has.
+int g_t5ForceNoDelta;
+#endif
 #include <universal/local_client_limits.h>
 #include "cl_input_mp.h"
 #ifdef KISAK_EXPERIMENTAL_SPLITSCREEN
@@ -332,7 +337,11 @@ void __cdecl CL_WritePacket(int localClientNum)
         }
         else if ( !cl_nodelta->current.enabled
                         && cl->snap.valid
-                        && clc->serverMessageSequence == cl->snap.messageNum )
+                        && clc->serverMessageSequence == cl->snap.messageNum
+#ifdef T5_POSIX
+                        && !g_t5ForceNoDelta
+#endif
+                        )
         {
             MSG_WriteBits(&buf, 0, 3u);
         }

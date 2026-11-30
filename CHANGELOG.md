@@ -17,6 +17,7 @@
 - **Controller type** (Settings > Controls): Xbox / AYN Odin, PlayStation or Nintendo layout. Each has its own button mapping and shows the buttons by their own names; Nintendo layout swaps A/B and X/Y so Jump stays on the bottom button
 
 ### Fixes
+- Campaign: after loading a checkpoint (dying and retrying), the client kept asking for snapshot updates based on ones the restore had thrown away, and threw away everything the server sent back ("Delta from invalid frame"). A restore now asks for full snapshots until one arrives. This is the likely cause of the river boat soft-lock and the black screen in Victor Charlie (creek_1) after a checkpoint
 - Crash while a match or map started (in the weapon setup, G_ParseWeaponAccurayGraphInternal): a weapon with no accuracy graph name was read through a null name. It is now skipped
 
 ### Updates and reports

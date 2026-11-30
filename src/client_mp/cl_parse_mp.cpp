@@ -857,6 +857,10 @@ void __cdecl CL_ParseSnapshot(int localClientNum, msg_t *msg)
     {
         newSnap.valid = 1;
         old = 0;
+#ifdef T5_POSIX
+        extern int g_t5ForceNoDelta;   // cl_input_mp.cpp: a full snapshot, deltas can resume
+        g_t5ForceNoDelta = 0;
+#endif
         clc->demowaiting = 0;
         clc->demoRequestUncompressedPacket = 0;
         clc->demoReceivedUncompressedPacket = 1;
