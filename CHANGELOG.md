@@ -12,7 +12,7 @@
 - Campaign and Zombies achievements are unlocked offline: a message in game when one is earned, and a new **Achievements** page in the launcher with the date of each. They are kept in `home/achievements.txt`. Mods do not unlock any, as in the original game
 
 ### Controls
-- Menus with a controller: on some devices A did nothing unless pressed together with a direction. The engine reads the pointer every frame, and an idle pointer brought the hidden cursor back and took the focus off the item chosen with the D-pad; now only a pointer that moves does
+- Menus with a controller: on some devices A did nothing unless pressed together with a direction. The engine reads the pointer every frame, and an idle pointer brought the hidden cursor back and took the focus off the item chosen with the D-pad; now only a pointer that moves does. Touch is unchanged, so the on-screen buttons and taps work the menus as before
 
 ### Game files
 - **Settings > Game files > Shrink game files** (off by default): once a zone is converted to .kbz, its original .ff is emptied to 0 KB. The game reads only the .kbz but checks that the .ff exists, so the file stays. Frees several GB; converting again later needs zone/ copied from the PC again. Suggested by the OpenBLOPS author

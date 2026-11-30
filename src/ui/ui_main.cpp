@@ -1811,7 +1811,10 @@ void __cdecl UI_MouseEvent(int localClientNum, int x, int y)
     // button has hidden the cursor (UI_KeyEvent), a pointer that did not move must not bring it back:
     // Display_MouseMove then took the focus away from the item the D-pad had picked (or gave it to the
     // item under the idle pointer), and A did nothing unless pressed together with a direction.
-    if ( !uiInfo->uiDC.isCursorVisible
+    // Touch is left as it was: a tap is a mouse move and a click in the same frame, and the click must
+    // find the cursor shown (the on-screen pad buttons hide it, as any controller button does).
+    bool T5_PointerIsTouch(); // t5_user32.cpp
+    if ( !uiInfo->uiDC.isCursorVisible && !T5_PointerIsTouch()
         && (float)((double)x / (ScrPlace_HiResGetScale() * scrPlaceFull.scaleVirtualToFull[0])) == uiInfo->uiDC.cursor.x
         && (float)((double)y / (ScrPlace_HiResGetScale() * scrPlaceFull.scaleVirtualToFull[1])) == uiInfo->uiDC.cursor.y )
         return;
