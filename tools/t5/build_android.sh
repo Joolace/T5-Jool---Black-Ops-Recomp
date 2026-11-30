@@ -146,7 +146,7 @@ echo "sdk.dir=$SDK" > "$ROOT/android/local.properties"
 chmod +x "$ROOT/android/gradlew"
 (cd "$ROOT/android" && ./gradlew --no-daemon -q assembleRelease)
 mkdir -p "$ROOT/out"
-NAME=T5Jool-v$VER-arm64$( [ $V82 = ON ] && echo -v8.2 ).apk
+NAME=T5Jool-v$VER-arm64$( [ $V82 = ON ] && echo -v8.2 || true ).apk
 cp "$ROOT/android/app/build/outputs/apk/release/app-release.apk" "$ROOT/out/$NAME"
 echo
 echo "APK: out/$NAME"
