@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.15-alpha (in development)
+
+### Multiplayer
+- **"The host rejected the custom classes"** no longer ends the connection. When the host's stats layout differs from yours (other game files, a mod, another version), you join with the default classes instead, and the host lets you in
+
 ## v0.14-alpha
 *November 2026*
 

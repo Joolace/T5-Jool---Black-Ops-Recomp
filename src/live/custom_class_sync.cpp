@@ -84,7 +84,19 @@ bool CL_CustomClassSyncAck(int localClientNum, netadr_t from, msg_t *msg)
     if (CL_GetLocalClientConnectionState(localClientNum) != CA_SENDINGSTATS
         || !NET_CompareAdr(from, connection->serverAddress) || !customclasses::Same(sender.header, h)) return true;
     if (h.index == customclasses::Rejected)
+    {
+#ifdef T5_POSIX
+        // T5Jool: a host whose stats layout differs (other game files, a mod, another build) used to end the
+        // connection here. Join anyway with the default classes; the host does the same on its side.
+        Com_Printf(14, "^3The host could not take your custom classes (stats layout mismatch): playing with the default classes\n");
+        CL_SetLocalClientConnectionState(localClientNum, CA_CONNECTED);
+        connection->lastPacketSentTime = -9999;
+        sender.data.clear();
+        return true;
+#else
         Com_Error(ERR_DROP, "The host rejected the custom classes (schema or transfer mismatch)");
+#endif
+    }
     if (sender.Acknowledge(h))
     {
         connection->lastPacketTime = cls.realtime;
@@ -145,6 +157,11 @@ bool SV_CustomClassSyncPacket(netadr_t from, msg_t *msg)
             h.index = customclasses::Rejected;
             auto ack = customclasses::Encode(true, h);
             NET_OutOfBandData(NS_SERVER, from, ack.data(), int(ack.size()));
+#ifdef T5_POSIX
+            // T5Jool: let this player in with the default classes instead of holding the gamestate forever
+            classes.required = false;
+            Com_Printf(15, "Custom classes from client %u do not match this host's stats layout: default classes\n", slot);
+#endif
             return true;
         }
         auto &receiver = classes.receiver;
@@ -169,6 +186,10 @@ bool SV_CustomClassSyncPacket(netadr_t from, msg_t *msg)
             }
         }
         client.lastPacketTime = svs.time;
+#ifdef T5_POSIX
+        if (receiver.failed)
+            classes.required = false;   // T5Jool: a failed transfer falls back to the default classes too
+#endif
         auto ack = customclasses::Encode(true, receiver.Ack());
         NET_OutOfBandData(NS_SERVER, from, ack.data(), int(ack.size()));
         return true;
