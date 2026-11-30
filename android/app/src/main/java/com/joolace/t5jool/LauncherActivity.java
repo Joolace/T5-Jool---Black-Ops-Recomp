@@ -1344,7 +1344,13 @@ public class LauncherActivity extends Activity {
                     mSettings.resolution = which == 0 ? 100 : Math.round(heights[which] * 100f / screen[1]);
                 });
         }
-        if (mSettings.renderScale(this) < 0.99f) {
+        if (mSettings.renderScale(this) < 0.99f && mSettings.renderer == 1) {
+            // OpenGL ES (0.15): one upscaler, bilinear plus adaptive sharpening; stored as GSR so the setting
+            // carries over if the renderer is switched back to Vulkan
+            choice("Upscaler", "How the lower resolution is enlarged to the screen",
+                new String[] { "Sharpened (recommended)", "Bilinear" }, mSettings.upscaler == 2 ? 1 : 0,
+                which -> mSettings.upscaler = which == 1 ? 2 : 0);
+        } else if (mSettings.renderScale(this) < 0.99f) {
             choice("Upscaler", "How the lower resolution is enlarged to the screen", T5Settings.UPSCALER_LABELS,
                 mSettings.upscaler, which -> mSettings.upscaler = which);
             if (mSettings.upscaler == 0)

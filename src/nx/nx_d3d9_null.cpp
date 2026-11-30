@@ -6612,6 +6612,7 @@ static void nxGlGpuTimerBegin(void)
 
 #ifdef T5_GL_ANDROID
 #include "nx_gl_hud.inc"
+#include "nx_gl_upscale.inc"
 #endif
 
 HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const void *, DWORD flags)
@@ -6712,6 +6713,10 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
             glDisable(GL_SCISSOR_TEST);
             bool sameSize = (EGLint)bb->width == sw && (EGLint)bb->height == sh;
+#ifdef T5_GL_ANDROID
+            // T5_UPSCALER: a sharpened upscale in place of the bilinear blit (nx_gl_upscale.inc)
+            if (!nxUpscaleDraw(bb, sw, sh))
+#endif
             glBlitFramebuffer(0, 0, (GLint)bb->width, (GLint)bb->height, 0, sh, sw, 0,
                               GL_COLOR_BUFFER_BIT, sameSize ? GL_NEAREST : GL_LINEAR);
             blitted = true;

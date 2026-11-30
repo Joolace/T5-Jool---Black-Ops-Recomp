@@ -2,6 +2,9 @@
 
 ## v0.15-alpha (in development)
 
+### Renderer
+- **Upscaler for OpenGL ES**: with a render resolution below the screen's, the image can now be enlarged with adaptive sharpening (Settings > Graphics > Upscaler: Sharpened, with the usual sharpness setting) instead of a plain bilinear stretch. Sharper at the low resolutions weak phones use, for one extra full-screen pass
+
 ### Multiplayer
 - **"The host rejected the custom classes"** no longer ends the connection. When the host's stats layout differs from yours (other game files, a mod, another version), you join with the default classes instead, and the host lets you in
 
