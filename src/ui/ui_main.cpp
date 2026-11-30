@@ -15,6 +15,9 @@
 #include <ui_mp/ui_main_mp.h>
 #include "ui_server.h"
 #include <win32/win_shared.h>
+#ifdef T5_POSIX
+#include <win32/win_wndproc.h>   // g_wv: the pointer for a click (UI_KeyEvent)
+#endif
 #include <client_mp/cl_scrn_mp.h>
 #include "ui_utils.h"
 #include "ui_main_pc.h"
@@ -1794,6 +1797,10 @@ void __cdecl UI_Pause(int localClientNum, int b)
     }
 }
 
+#ifdef T5_POSIX
+// T5Jool 0.15: set while a click puts the hidden cursor back where the pointer is (UI_KeyEvent)
+static bool s_t5ForcePointer;
+#endif
 void __cdecl UI_MouseEvent(int localClientNum, int x, int y)
 {
 #if !defined(KISAK_NX) || defined(KISAK_NX2) || defined(T5_POSIX)
@@ -1811,10 +1818,8 @@ void __cdecl UI_MouseEvent(int localClientNum, int x, int y)
     // button has hidden the cursor (UI_KeyEvent), a pointer that did not move must not bring it back:
     // Display_MouseMove then took the focus away from the item the D-pad had picked (or gave it to the
     // item under the idle pointer), and A did nothing unless pressed together with a direction.
-    // Touch is left as it was: a tap is a mouse move and a click in the same frame, and the click must
-    // find the cursor shown (the on-screen pad buttons hide it, as any controller button does).
-    bool T5_PointerIsTouch(); // t5_user32.cpp
-    if ( !uiInfo->uiDC.isCursorVisible && !T5_PointerIsTouch()
+    // (A tap or click that brings the cursor back is handled in UI_KeyEvent: T5_UiShowPointerForClick.)
+    if ( !s_t5ForcePointer && !uiInfo->uiDC.isCursorVisible
         && (float)((double)x / (ScrPlace_HiResGetScale() * scrPlaceFull.scaleVirtualToFull[0])) == uiInfo->uiDC.cursor.x
         && (float)((double)y / (ScrPlace_HiResGetScale() * scrPlaceFull.scaleVirtualToFull[1])) == uiInfo->uiDC.cursor.y )
         return;
@@ -3885,6 +3890,20 @@ void __cdecl UI_KeyEvent(int localClientNum, int key, int down)
     // T5Jool: keyboard, mouse and pads all work the menus; the controller hides the cursor.
     if (controller && down)
         uiInfo->uiDC.isCursorVisible = 0;
+    // T5Jool 0.15: a click (a tap) while a pad button had hidden the cursor: the cursor comes back where the
+    // pointer is now, before the click is handled. A tap moves the pointer and clicks in the same frame, and the
+    // click used to arrive while the cursor was still hidden, so it selected nothing. The pointer otherwise
+    // only shows the cursor again when it moves (UI_MouseEvent).
+    if (!controller && down && key == K_MOUSE1 && !uiInfo->uiDC.isCursorVisible && g_wv.hWnd)
+    {
+        POINT p;
+        if (GetCursorPos(&p) && ScreenToClient(g_wv.hWnd, &p))
+        {
+            s_t5ForcePointer = true;
+            UI_MouseEvent(localClientNum, p.x, p.y);
+            s_t5ForcePointer = false;
+        }
+    }
 #elif defined(KISAK_NX2)
     // The Joy-Con mouse's clicks and wheel (win_input.cpp) work the menus as on
     // PC; the controller hides its cursor.

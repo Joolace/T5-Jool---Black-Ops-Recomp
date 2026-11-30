@@ -2,6 +2,9 @@
 
 ## v0.15-alpha (in development)
 
+### Controls
+- **On-screen buttons in the menus**: the D-pad moved the selection but A did not confirm it, in the Campaign & Zombies main menu among others. The 0.14 fix for taps had brought back, for touch players, the idle pointer that took the selection away from the D-pad. Now a pad button (on screen or real) keeps the selection until the pointer really moves, and a tap shows the cursor where the finger is before it clicks
+
 ### Renderer
 - **Upscaler for OpenGL ES**: with a render resolution below the screen's, the image can now be enlarged with adaptive sharpening (Settings > Graphics > Upscaler: Sharpened, with the usual sharpness setting) instead of a plain bilinear stretch. Sharper at the low resolutions weak phones use, for one extra full-screen pass
 
