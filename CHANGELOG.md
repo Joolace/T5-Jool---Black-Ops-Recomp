@@ -16,6 +16,14 @@
 - **Touch layout per mode**: Campaign, Zombies and Multiplayer each keep their own on-screen buttons layout. A mode without one starts from the layout of earlier versions
 - **Controller type** (Settings > Controls): Xbox / AYN Odin, PlayStation or Nintendo layout. Each has its own button mapping and shows the buttons by their own names; Nintendo layout swaps A/B and X/Y so Jump stays on the bottom button
 
+### From OpenBLOPS-NX (upstream, up to f162a0c)
+- Executive Order: an undriven jeep no longer crushes a base guard and blows your cover
+- Redemption: the Valkyrie Rockets drop even if their carrier dies before firing
+- SOG: the choke prompt still shows the button to press when a language pack lacks its text
+- Campaign: no crash when quitting while a map loads
+- Animated bones with non-finite values (ragdolls, IK) are reset instead of stopping the game
+- The zone converter handles fastfiles that use asset pointer slots (needed by mods like Animated Camos V3.0). A mod converted before must be converted again: delete its mod.kbz
+
 ### Fixes
 - Campaign: after loading a checkpoint (dying and retrying), the client kept asking for snapshot updates based on ones the restore had thrown away, and threw away everything the server sent back ("Delta from invalid frame"). A restore now asks for full snapshots until one arrives. This is the likely cause of the river boat soft-lock and the black screen in Victor Charlie (creek_1) after a checkpoint
 - Crash while a match or map started (in the weapon setup, G_ParseWeaponAccurayGraphInternal): a weapon with no accuracy graph name was read through a null name. It is now skipped

@@ -581,6 +581,10 @@ void __cdecl Assert_SetMonkeyCallbackHandler(void (__cdecl *AssertCallbackFunc)(
     MonkeyAssertCallback = AssertCallbackFunc;
 }
 
+#if defined(KISAK_NX) && !defined(T5_POSIX)
+extern "C" void NX_LogAssertStack(void); // nx_main.cpp (Switch only: T5Jool has its own crash handler)
+#endif
+
 bool Assert_MyHandler(const char *filename, int line, int type, const char *fmt, ...)
 {
 #if defined(OPENBLOPS_NO_STEAM_AUTH) && !defined(KISAK_NX)
@@ -666,6 +670,9 @@ bool Assert_MyHandler(const char *filename, int line, int type, const char *fmt,
         type,
         (unsigned)type < 3 ? assertTypeName[type] : "UNKNOWN");
     fflush(stdout);
+#ifndef T5_POSIX
+    NX_LogAssertStack();
+#endif
 
     va_start(va, fmt);
     vsnprintf(message, sizeof(message), fmt, va);
