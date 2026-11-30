@@ -1,6 +1,9 @@
 # Changelog
 
-## v0.13-alpha (in development)
+## v0.13-alpha
+*November 2026*
+
+> Achievements, a graphics overlay for the OpenGL ES renderer, an APK for older CPUs, menus that work with every controller, and an option that frees several GB of game files.
 
 ### Achievements
 - Campaign and Zombies achievements are unlocked offline: a message in game when one is earned, and a new **Achievements** page in the launcher with the date of each. They are kept in `home/achievements.txt`. Mods do not unlock any, as in the original game
@@ -16,7 +19,7 @@
 - OpenGL ES on Mali: 16-bit images (L16, G16R16, A16B16G16R16) go up as half floats when the driver has no EXT_texture_norm16, and anisotropic filtering stays within the driver's maximum (both raised GL_INVALID_VALUE)
 
 ### Older CPUs
-- A second APK, **T5Jool-v0.13-arm64.apk**, built for plain ARMv8.0-A, for phones whose CPU predates ARMv8.2 (Cortex-A53, A57, A72, A73: Snapdragon 835 and earlier, older Helio and Exynos). The usual APK, `-arm64-v8.2`, stays the faster choice for everything newer. The updater keeps each install on its own variant
+- A second APK, **T5Jool-v0.13-alpha-arm64.apk**, built for plain ARMv8.0-A, for phones whose CPU predates ARMv8.2 (Cortex-A53, A57, A72, A73: Snapdragon 835 and earlier, older Helio and Exynos). The usual APK, `-arm64-v8.2`, stays the faster choice for everything newer. The updater keeps each install on its own variant
 - Building: `tools/t5/build_android.sh both` makes both APKs, each in its own build folders
 
 ## v0.12-alpha

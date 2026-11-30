@@ -7,7 +7,7 @@
 A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux and Android</p>
 
 <p align="center">
-  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.12--alpha-e2242a?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.13--alpha-e2242a?style=for-the-badge" alt="Download"></a>
   <a href="https://discord.gg/rcMeKZcShx"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge" alt="Discord"></a>
   <a href="https://joolace.github.io/T5Jool/"><img src="https://img.shields.io/badge/website-visit-111114?style=for-the-badge" alt="Website"></a>
 </p>
@@ -74,7 +74,7 @@ Other devices may work but have not been tested yet: reports are welcome.
 1. Copy your PC installation of Black Ops (the folder with `zone` and `main`) to the device.
 2. Download the latest APK from [Releases](https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases) and install it:
    - `T5Jool-vX-arm64-v8.2.apk`: **recommended**, optimized for Snapdragon 845 and newer
-   - `T5Jool-vX-arm64.apk`: generic, for older 64-bit devices
+   - `T5Jool-vX-arm64.apk`: generic ARMv8.0, for older 64-bit devices (Cortex-A53/A73, Snapdragon 835 and earlier)
 3. **Install a Turnip driver** (recommended on Adreno): the first time you press Play the launcher offers to download one. Pick a driver from Mr Purple or StevenMXZ and it is installed automatically. You can change it later in Settings > Game, or import your own `.zip`. Or choose **Try system driver** to use the stock Qualcomm driver.
 4. In Settings > Game choose the game folder.
 5. Tap **Zombies** or **Multiplayer**. The first start converts the game's zones once to the 64-bit format (a few minutes, with a progress bar).
@@ -181,6 +181,7 @@ In the launcher use **Report a bug** (home screen) or Settings > Help and about 
 - [x] New engine (OpenBLOPS-NX), Campaign and source code release (v0.10)
 - [x] Lower resolutions for entry-level phones (v0.11)
 - [x] OpenGL ES renderer (experimental), Xclipse and PanVK fixes, mods load again (v0.12)
+- [x] Achievements, OpenGL ES overlay, APK for older CPUs, smaller game files (v0.13)
 - [ ] v0.8 features on the new engine: solo saves, Zombies co-op online
 
 ## Source code
