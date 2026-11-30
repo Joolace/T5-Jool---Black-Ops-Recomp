@@ -1806,6 +1806,16 @@ void __cdecl UI_MouseEvent(int localClientNum, int x, int y)
     uiInfo_s *uiInfo; // [esp+4h] [ebp-4h]
 
     uiInfo = UI_GetInfo(localClientNum);
+#ifdef T5_POSIX
+    // IN_MouseMove calls this every frame with the pointer's position, moved or not. Once a controller
+    // button has hidden the cursor (UI_KeyEvent), a pointer that did not move must not bring it back:
+    // Display_MouseMove then took the focus away from the item the D-pad had picked (or gave it to the
+    // item under the idle pointer), and A did nothing unless pressed together with a direction.
+    if ( !uiInfo->uiDC.isCursorVisible
+        && (float)((double)x / (ScrPlace_HiResGetScale() * scrPlaceFull.scaleVirtualToFull[0])) == uiInfo->uiDC.cursor.x
+        && (float)((double)y / (ScrPlace_HiResGetScale() * scrPlaceFull.scaleVirtualToFull[1])) == uiInfo->uiDC.cursor.y )
+        return;
+#endif
     v3 = uiInfo->uiDC.cursor.y;
     uiInfo->uiDC.prevCursor.x = uiInfo->uiDC.cursor.x;
     uiInfo->uiDC.prevCursor.y = v3;
