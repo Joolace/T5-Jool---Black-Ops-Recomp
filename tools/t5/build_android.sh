@@ -14,14 +14,30 @@
 # Each variant has its own build folders, so building the other one later does not rebuild everything.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# The release key password, asked once and checked with keytool before anything is built: a wrong one used to
+# fail only at the end, in Gradle's packageRelease, after the whole engine build.
+ask_key_password() {
+    [ -f "$KEYSTORE" ] || return 0
+    local tries=0
+    while :; do
+        if [ -z "${T5_KEYSTORE_PASSWORD:-}" ]; then
+            printf "Release key password (%s): " "$KEYSTORE" > /dev/tty
+            read -r -s T5_KEYSTORE_PASSWORD < /dev/tty
+            echo > /dev/tty
+        fi
+        if ! command -v keytool > /dev/null || keytool -list -keystore "$KEYSTORE" -storepass "$T5_KEYSTORE_PASSWORD" > /dev/null 2>&1; then
+            export T5_KEYSTORE_PASSWORD
+            return 0
+        fi
+        echo "Wrong password for $KEYSTORE" > /dev/tty
+        unset T5_KEYSTORE_PASSWORD
+        tries=$((tries + 1))
+        [ $tries -lt 3 ] || { echo "Release key password not accepted three times: stopping"; exit 1; }
+    done
+}
+KEYSTORE=${T5_KEYSTORE:-$HOME/.t5jool/t5jool-release.jks}
+ask_key_password
 if [ "${1:-}" = "both" ]; then
-    KEYSTORE=${T5_KEYSTORE:-$HOME/.t5jool/t5jool-release.jks}
-    if [ -f "$KEYSTORE" ] && [ -z "${T5_KEYSTORE_PASSWORD:-}" ]; then
-        printf "Release key password (%s): " "$KEYSTORE" > /dev/tty
-        read -r -s T5_KEYSTORE_PASSWORD < /dev/tty
-        echo > /dev/tty
-        export T5_KEYSTORE_PASSWORD
-    fi
     T5_ARMV80=1 "$0"
     env -u T5_ARMV80 "$0" "${@:2}"
     exit 0
@@ -124,13 +140,6 @@ if [ -z "${JAVA_HOME:-}" ]; then
             [ -x "$j/bin/java" ] && { export JAVA_HOME="$j"; break; }
         done
     fi
-fi
-KEYSTORE=${T5_KEYSTORE:-$HOME/.t5jool/t5jool-release.jks}
-if [ -f "$KEYSTORE" ] && [ -z "${T5_KEYSTORE_PASSWORD:-}" ]; then
-    printf "Release key password (%s): " "$KEYSTORE" > /dev/tty
-    read -r -s T5_KEYSTORE_PASSWORD < /dev/tty
-    echo > /dev/tty
-    export T5_KEYSTORE_PASSWORD
 fi
 export T5_DEPS=$DEPS ANDROID_HOME=$SDK
 echo "sdk.dir=$SDK" > "$ROOT/android/local.properties"
