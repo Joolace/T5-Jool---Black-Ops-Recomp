@@ -112,7 +112,8 @@ h2{font:700 clamp(32px,4.6vw,50px)/1.05 "Chakra Petch",system-ui,sans-serif;lett
 
 /* passi */
 .steps{counter-reset:s;display:grid;gap:12px;margin-top:40px}
-.step{counter-increment:s;display:grid;grid-template-columns:70px 1fr;gap:18px;align-items:start;padding:22px}
+.step{counter-increment:s;position:relative;display:grid;grid-template-columns:70px 1fr;gap:18px;align-items:start;padding:22px;background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--red);transition:transform .25s,border-color .25s}
+.step:hover{transform:translateX(6px);border-color:var(--line2);border-left-color:var(--red2)}
 .step::before{content:counter(s,decimal-leading-zero);font:700 30px/1 "Chakra Petch",system-ui,sans-serif;color:var(--red2)}
 .step h4{font:700 17px "Chakra Petch",system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
 .step p{color:var(--dim);font-size:15px}
@@ -431,11 +432,11 @@ footer p{max-width:780px;margin-top:18px;line-height:1.7}
       <p class="lead">T5Jool does not include any game files. You need your own legal copy of Call of Duty: Black Ops for PC.</p>
     </div>
     <div class="steps">
-      <div class="hud step reveal"><div><h4>Get the game files</h4><p>Copy the folder of your PC installation of Black Ops (with <code>zone</code> and <code>main</code>) to your device.</p></div></div>
-      <div class="hud step reveal"><div><h4>Install T5Jool</h4><p>Download the latest APK from the Releases page: <code>arm64-v8.2</code> for Snapdragon 845 and newer (recommended), <code>arm64</code> for older devices.</p></div></div>
-      <div class="hud step reveal"><div><h4>Install a Turnip driver (recommended)</h4><p>The first time you press Play the launcher offers to download a Turnip driver from Mr Purple or StevenMXZ and installs it for you. The stock Qualcomm driver also works, but it is slower and stutters for the first games.</p></div></div>
-      <div class="hud step reveal"><div><h4>Point the launcher to the game</h4><p>Open Settings in the launcher and choose the game folder.</p></div></div>
-      <div class="hud step reveal"><div><h4>Play</h4><p>Tap Zombies or Multiplayer. The first start converts the game's zones once (a few minutes, with a progress bar), then builds the shader cache, so the first minutes can stutter a little.</p></div></div>
+      <div class="step reveal"><div><h4>Get the game files</h4><p>Copy the folder of your PC installation of Black Ops (with <code>zone</code> and <code>main</code>) to your device.</p></div></div>
+      <div class="step reveal"><div><h4>Install T5Jool</h4><p>Download the latest APK from the Releases page: <code>arm64-v8.2</code> for Snapdragon 845 and newer (recommended), <code>arm64</code> for older devices.</p></div></div>
+      <div class="step reveal"><div><h4>Install a Turnip driver (recommended)</h4><p>The first time you press Play the launcher offers to download a Turnip driver from Mr Purple or StevenMXZ and installs it for you. The stock Qualcomm driver also works, but it is slower and stutters for the first games.</p></div></div>
+      <div class="step reveal"><div><h4>Point the launcher to the game</h4><p>Open Settings in the launcher and choose the game folder.</p></div></div>
+      <div class="step reveal"><div><h4>Play</h4><p>Tap Zombies or Multiplayer. The first start converts the game's zones once (a few minutes, with a progress bar), then builds the shader cache, so the first minutes can stutter a little.</p></div></div>
     </div>
   </div>
 </section>
