@@ -5,6 +5,9 @@
 
 > Achievements, a graphics overlay for the OpenGL ES renderer, an APK for older CPUs, menus that work with every controller, and an option that frees several GB of game files.
 
+### Launcher
+- **New look**: a "tactical HUD" style across the whole launcher. Squared panels on a dark grid, red corner brackets on the selected item (easy to follow with a controller), monospace status labels. The home has a large Campaign and Zombies card with Deploy, Multiplayer beside it, and a status feed (game files, graphics, achievements, version). Settings, dialogs and the button mapping page use the same style. The T5Jool logo stays
+
 ### Achievements
 - Campaign and Zombies achievements are unlocked offline: a message in game when one is earned, and a new **Achievements** page in the launcher with the date of each. They are kept in `home/achievements.txt`. Mods do not unlock any, as in the original game
 

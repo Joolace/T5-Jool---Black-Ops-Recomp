@@ -75,13 +75,19 @@ public class LauncherActivity extends Activity {
     private static final int REQ_FOLDER = 2;
     private static final int REQ_LSFG_DLL = 3;
 
-    // tema: nero e rosso
-    private static final int BG = Color.rgb(10, 10, 12);
-    private static final int CARD = Color.rgb(28, 20, 20);
-    private static final int ACCENT = Color.rgb(222, 52, 40);
-    private static final int ACCENT_DIM = Color.argb(150, 222, 52, 40);
-    private static final int TEXT = Color.WHITE;
-    private static final int TEXT_DIM = Color.rgb(170, 160, 160);
+    // tema (0.13, "tactical HUD"): quasi nero con una griglia tenue, pannelli squadrati, rosso per selezione e azioni
+    private static final int BG = Color.rgb(7, 8, 10);
+    private static final int CARD = Color.rgb(13, 15, 17);
+    private static final int CARD_HI = Color.rgb(24, 20, 21);
+    private static final int LINE = Color.argb(40, 255, 255, 255);
+    private static final int ACCENT = Color.rgb(226, 36, 30);
+    private static final int ACCENT_DIM = Color.argb(150, 226, 36, 30);
+    private static final int TEXT = Color.rgb(233, 230, 226);
+    private static final int TEXT_DIM = Color.rgb(169, 162, 156);
+    private static final int MUTED = Color.rgb(140, 132, 126);
+    private static final int OK_GREEN = Color.rgb(87, 217, 119);
+    private static final int INFO_BLUE = Color.rgb(74, 168, 255);
+    private static final int WARN_AMBER = Color.rgb(242, 184, 75);
 
     private T5Settings mSettings;
     private boolean mInSettings;
@@ -190,7 +196,7 @@ public class LauncherActivity extends Activity {
     private GradientDrawable box(int fill, int stroke, int strokeDp, int radiusDp) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
-        d.setCornerRadius(dp(radiusDp));
+        d.setCornerRadius(dp(Math.min(radiusDp, 2)));   // 0.13: squared panels
         if (strokeDp > 0)
             d.setStroke(dp(strokeDp), stroke);
         return d;
@@ -198,11 +204,34 @@ public class LauncherActivity extends Activity {
 
     /** sfondo di un elemento selezionabile: bordo che si accende con il focus (controller) o il tocco */
     private StateListDrawable selectable(int fill, int radiusDp) {
+        return hud(fill, 0);
+    }
+
+    /** pannello HUD: bordo sottile; selezionato (controller) o premuto, angoli rossi e bordo piu' chiaro */
+    private StateListDrawable hud(int fill, int bar) {
+        float d = getResources().getDisplayMetrics().density;
+        int hi = fill == Color.TRANSPARENT ? Color.argb(40, 226, 36, 30) : CARD_HI;
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[] { android.R.attr.state_pressed }, box(fill, Color.WHITE, 2, radiusDp));
-        s.addState(new int[] { android.R.attr.state_focused }, box(fill, Color.WHITE, 3, radiusDp));
-        s.addState(new int[] {}, box(fill, ACCENT_DIM, 1, radiusDp));
+        s.addState(new int[] { android.R.attr.state_pressed }, new HudDrawable(d, hi, Color.argb(120, 255, 255, 255), ACCENT, bar));
+        s.addState(new int[] { android.R.attr.state_focused }, new HudDrawable(d, hi, Color.argb(150, 255, 255, 255), ACCENT, bar));
+        s.addState(new int[] {}, new HudDrawable(d, fill, LINE, 0, bar));
         return s;
+    }
+
+    /** sfondo delle pagine: griglia tenue con il bagliore rosso in basso a destra */
+    private android.graphics.drawable.Drawable gridBackground() {
+        return new HudDrawable.Grid(getResources().getDisplayMetrics().density, BG, Color.argb(70, 226, 36, 30));
+    }
+
+    /** etichette tecniche (stato, numeri, suggerimenti dei tasti): monospace spaziato */
+    private TextView mono(String s, float sp, int color) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setLetterSpacing(0.12f);
+        return t;
     }
 
     private TextView text(String s, float sp, int color, boolean bold) {
@@ -300,7 +329,7 @@ public class LauncherActivity extends Activity {
         b.setLetterSpacing(0.08f);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(18), dp(10), dp(18), dp(10));
-        b.setBackground(selectable(Color.TRANSPARENT, 8));
+        b.setBackground(hud(Color.TRANSPARENT, 0));
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(l);
@@ -308,121 +337,157 @@ public class LauncherActivity extends Activity {
     }
 
     // ------------------------------------------------------------------------------------- home
+    /** larghezza dello schermo in dp: la home si adatta da 640 dp (console 16:9) a 900+ (telefoni 20:9) */
+    private int homeWidthDp() {
+        return getResources().getConfiguration().screenWidthDp;
+    }
+
     private void showHome() {
         mInSettings = false;
+        final int w = homeWidthDp();
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(BG);
+        root.setBackground(gridBackground());
 
-        // sfondo: l'immagine dello sfondo personale (o di Zombies) a tutto schermo, scurita verso sinistra
+        // lo sfondo personale (o l'immagine di Zombies), molto scurito: la griglia resta il fondo della pagina
         Bitmap bgImage = customBackground();
-        if (bgImage == null)
-            bgImage = drawable("card_zombies");
         if (bgImage != null) {
             ImageView iv = new ImageView(this);
             iv.setImageBitmap(bgImage);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setAlpha(0.55f);
+            iv.setAlpha(0.22f);
             root.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         }
-        View shade = new View(this);
-        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[] { Color.argb(250, 8, 8, 10), Color.argb(215, 8, 8, 10), Color.argb(120, 8, 8, 10) }));
-        root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
-        View redGlow = new View(this);
-        redGlow.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-            new int[] { Color.argb(90, 150, 20, 16), Color.TRANSPARENT }));
-        root.addView(redGlow, new FrameLayout.LayoutParams(-1, dp(160), Gravity.BOTTOM));
 
         LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.HORIZONTAL);
-        content.setPadding(dp(32), dp(24), dp(32), dp(20));
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(32), dp(20), dp(32), dp(14));
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
-        // ---- colonna sinistra: marchio, Gioca, Dead Ops, pulsanti piccoli
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        content.addView(left, new LinearLayout.LayoutParams(0, -1, 11));
-
-        LinearLayout brand = new LinearLayout(this);
-        brand.setGravity(Gravity.CENTER_VERTICAL);
+        // ---- intestazione: logo, nome, versione; a destra lo stato in breve
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         Bitmap logo = drawable("logo_t5");
         if (logo != null) {
             ImageView lv = new ImageView(this);
             lv.setImageBitmap(logo);
             lv.setAdjustViewBounds(true);
-            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, dp(58));
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, dp(52));
             llp.rightMargin = dp(16);
-            brand.addView(lv, llp);
+            header.addView(lv, llp);
         }
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("T5JOOL", 34, TEXT, true);
-        title.setLetterSpacing(0.08f);
+        TextView title = text("T5JOOL", 30, TEXT, true);
+        title.setLetterSpacing(0.18f);
         titleRow.addView(title);
-        TextView pill = text(("ALPHA " + versionName().replace("-alpha", "")).toUpperCase(Locale.US), 10, TEXT, true);
-        pill.setLetterSpacing(0.08f);
-        pill.setPadding(dp(9), dp(3), dp(9), dp(3));
-        pill.setBackground(box(ACCENT, ACCENT, 0, 20));
+        TextView pill = mono(("ALPHA " + versionName().replace("-alpha", "")).toUpperCase(Locale.US), 10, Color.rgb(11, 11, 12));
+        pill.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        pill.setPadding(dp(8), dp(3), dp(8), dp(3));
+        pill.setBackgroundColor(ACCENT);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
         plp.leftMargin = dp(12);
         titleRow.addView(pill, plp);
         titles.addView(titleRow);
-        titles.addView(text("Black Ops Recomp", 14, Color.rgb(225, 200, 196), false));
-        brand.addView(titles);
-        left.addView(brand);
+        titles.addView(mono("BLACK OPS RECOMP // NATIVE ARM64", 10, TEXT_DIM));
+        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        String problem = gameFilesProblem();
+        LinearLayout chips = new LinearLayout(this);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(problem == null ? OK_GREEN : WARN_AMBER);
+        dot.setBackground(dotBg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dlp.rightMargin = dp(8);
+        chips.addView(dot, dlp);
+        chips.addView(mono(problem == null ? "SYSTEM READY" : "CHECK GAME FILES", 10, TEXT_DIM));
+        TextView api = mono(mSettings.renderer == 1 ? "OPENGL ES" : "VULKAN / DXVK", 10, TEXT_DIM);
+        api.setPadding(dp(20), 0, 0, 0);
+        chips.addView(api);
+        header.addView(chips);
+        content.addView(header);
 
-        // modalita': due schede grandi affiancate (riempiono lo spazio libero), Dead Ops sotto in piccolo
-        LinearLayout modes = new LinearLayout(this);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, 0, 1);
-        mlp.topMargin = dp(20);
-        mlp.bottomMargin = dp(12);
-        left.addView(modes, mlp);
+        // ---- corpo: Campaign e Zombies grande, Multiplayer e i tre pulsanti al centro, lo stato a destra
+        LinearLayout body = new LinearLayout(this);
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        bodyLp.topMargin = dp(18);
+        bodyLp.bottomMargin = dp(12);
+        content.addView(body, bodyLp);
+
         Bitmap zmImage = userImage("card_zombies");
-        View playBtn = modeCard("CAMPAIGN & ZOMBIES", "The story missions and every Zombies map you own", zmImage != null ? zmImage : drawable("card_zombies"),
-            Color.rgb(90, 24, 20), IconView.PLAY, v -> { mPlayMp = false; play(null, null); });
-        LinearLayout.LayoutParams zlp = new LinearLayout.LayoutParams(0, -1, 1);
-        zlp.rightMargin = dp(12);
-        modes.addView(playBtn, zlp);
+        View playBtn = modeCard("OP-01", "CAMPAIGN\n& ZOMBIES", "The story missions and every Zombies map you own",
+            zmImage != null ? zmImage : drawable("card_zombies"), Color.rgb(42, 15, 13), true,
+            v -> { mPlayMp = false; play(null, null); });
+        LinearLayout.LayoutParams zlp = new LinearLayout.LayoutParams(0, -1, 1.35f);
+        zlp.rightMargin = dp(16);
+        body.addView(playBtn, zlp);
+
+        LinearLayout middle = new LinearLayout(this);
+        middle.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, -1, 1);
+        mlp.rightMargin = dp(16);
+        body.addView(middle, mlp);
         // il gioco si apre sulla pagina Multiplayer del menu (bo1_menu_start, ui/bo1_menu.cpp)
         Bitmap mpImage = userImage("card_mp");
-        modes.addView(modeCard("MULTIPLAYER", "Matches with bots, Host Match and the server browser", mpImage != null ? mpImage : drawable("card_mp"), Color.rgb(70, 26, 22), IconView.PLAY,
-            v -> { mPlayMp = true; play(null, null); }), new LinearLayout.LayoutParams(0, -1, 1));
-
+        LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        mpLp.bottomMargin = dp(12);
+        middle.addView(modeCard("OP-02", "MULTIPLAYER", "Bots, Host Match and the server browser",
+            mpImage != null ? mpImage : drawable("card_mp"), Color.rgb(22, 26, 29), false,
+            v -> { mPlayMp = true; play(null, null); }), mpLp);
         LinearLayout small = new LinearLayout(this);
-        small.addView(smallButton(IconView.DRIVER, "Settings", v -> showSettings()), smallLp(true));
-        small.addView(smallButton(IconView.BUG, "Report bug", v -> reportBug(false)), smallLp(true));
-        small.addView(smallButton(IconView.DISCORD, "Discord", v -> openDiscord()), smallLp(false));
-        left.addView(small, buttonLp(dp(12)));
-        TextView foot = text("Fan project, not affiliated with Activision or Treyarch. Uses your own copy of the game.", 11,
-            Color.rgb(130, 120, 120), false);
-        left.addView(foot);
+        small.addView(smallButton(IconView.DRIVER, "SETTINGS", v -> showSettings()), smallLp(true));
+        small.addView(smallButton(IconView.BUG, "REPORT BUG", v -> reportBug(false)), smallLp(true));
+        small.addView(smallButton(IconView.DISCORD, "DISCORD", v -> openDiscord()), smallLp(false));
+        middle.addView(small, new LinearLayout.LayoutParams(-1, dp(66)));
 
-        // ---- colonna destra: stato e scorciatoie
         ScrollView rightScroll = new ScrollView(this);
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.BOTTOM);
         rightScroll.addView(right);
-        rightScroll.setFillViewport(true);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, -1, 6);
-        rlp.leftMargin = dp(32);
-        content.addView(rightScroll, rlp);
-        right.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-
+        body.addView(rightScroll, new LinearLayout.LayoutParams(dp(w >= 820 ? 250 : w >= 700 ? 210 : 180), -1));
+        TextView feed = mono("STATUS FEED", 10, MUTED);
+        feed.setPadding(0, 0, 0, dp(8));
+        right.addView(feed);
         if (mCrashNotice != null)
-            right.addView(infoCard(IconView.BUG, "LAST GAME CRASHED", mCrashNotice, Color.rgb(255, 130, 100),
-                v -> reportBug(true)), infoLp());
-        String problem = gameFilesProblem();
-        right.addView(infoCard(IconView.STORAGE, "GAME FILES", problem != null ? problem : "Ready to play",
-            problem != null ? Color.rgb(255, 200, 90) : Color.rgb(120, 220, 120), v -> openSettings(0)), infoLp());
-        // grafica e driver in una sola scheda, per lasciare spazio fra le schede
-        right.addView(infoCard(IconView.SCREEN, "GRAPHICS", graphicsSummary() + "\nDriver: "
-            + (mSettings.driver.isEmpty() ? "system" : mSettings.driver), TEXT, v -> openSettings(1)), infoLp());
+            right.addView(infoCard(0, "LAST GAME CRASHED", mCrashNotice, Color.rgb(255, 110, 90), v -> reportBug(true)), infoLp());
+        right.addView(infoCard(0, "GAME FILES", problem != null ? problem : "Ready to play",
+            problem != null ? WARN_AMBER : OK_GREEN, v -> openSettings(0)), infoLp());
+        right.addView(infoCard(0, "GRAPHICS", graphicsSummary() + "\nDriver: "
+            + (mSettings.renderer == 1 ? "OpenGL ES (system)" : mSettings.driver.isEmpty() ? "system" : mSettings.driver),
+            INFO_BLUE, v -> openSettings(1)), infoLp());
+        int achievements = achievementCount();
+        right.addView(infoCard(0, "ACHIEVEMENTS", achievements == 0 ? "None yet: they unlock as you play"
+            : achievements + " unlocked", WARN_AMBER, v -> openSettings(6)), infoLp());
+        right.addView(infoCard(0, "VERSION", versionName() + " · " + BuildConfig.CPU_VARIANT.toUpperCase(Locale.US),
+            ACCENT, v -> openSettings(CATEGORIES.length - 1)), infoLp());
+
+        // ---- piede: nota legale e i tasti del controller
+        LinearLayout foot = new LinearLayout(this);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        TextView legal = mono("Fan project, not affiliated with Activision or Treyarch. Uses your own copy of the game.", 9, MUTED);
+        legal.setLetterSpacing(0.04f);
+        foot.addView(legal, new LinearLayout.LayoutParams(0, -2, 1));
+        foot.addView(mono("(A) SELECT   (B) BACK", 9, MUTED));
+        content.addView(foot);
 
         setContentView(root);
         playBtn.requestFocus();
+    }
+
+    /** achievement sbloccati (home/achievements.txt, una riga ciascuno) */
+    private int achievementCount() {
+        int n = 0;
+        File f = new File(new File(T5Settings.root(), "home"), "achievements.txt");
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f))) {
+            for (String line; (line = r.readLine()) != null;)
+                if (!line.trim().isEmpty())
+                    ++n;
+        } catch (Exception ignored) {
+        }
+        return n;
     }
 
     private void openSettings(int category) {
@@ -497,94 +562,108 @@ public class LauncherActivity extends Activity {
         return b;
     }
 
+    /** pulsante quadrato: icona sopra, etichetta monospace sotto */
     private View smallButton(int icon, String label, View.OnClickListener l) {
         LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(10), dp(10), dp(10), dp(10));
-        b.setBackground(selectable(Color.argb(200, 28, 20, 20), 12));
+        b.setPadding(dp(6), dp(8), dp(6), dp(8));
+        b.setBackground(hud(CARD, 0));
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(l);
-        boolean discord = icon == IconView.DISCORD;
-        IconView iv = new IconView(this, icon, discord ? Color.rgb(88, 101, 242) : ACCENT);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(22), dp(22));
-        ilp.rightMargin = dp(8);
+        IconView iv = new IconView(this, icon, icon == IconView.DISCORD ? Color.rgb(120, 132, 255) : TEXT);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        ilp.bottomMargin = dp(5);
         b.addView(iv, ilp);
-        TextView lt = text(label, 13, TEXT, true);
-        lt.setSingleLine(true); // su schermi stretti si accorcia con "..." invece di andare a capo
-        lt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        b.addView(lt);
+        b.setContentDescription(label);
+        if (homeWidthDp() >= 760) {   // stretti: solo l'icona
+            TextView lt = mono(label, 9, TEXT);
+            lt.setSingleLine(true);
+            lt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            b.addView(lt);
+        }
         return b;
     }
 
-    /** scheda di stato a destra: icona, etichetta, valore; si tocca per andare alla voce giusta */
-    private View infoCard(int icon, String label, String value, int valueColor, View.OnClickListener l) {
+    /** voce dello "status feed": barra colorata a sinistra, etichetta del colore della barra, valore; si tocca per la voce giusta */
+    private View infoCard(int icon, String label, String value, int color, View.OnClickListener l) {
         LinearLayout c = new LinearLayout(this);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(dp(18), dp(14), dp(16), dp(14));
-        c.setBackground(selectable(Color.argb(190, 20, 14, 14), 12));
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(10), dp(12), dp(10));
+        c.setBackground(hud(Color.argb(10, 255, 255, 255), color));
         c.setFocusable(true);
         c.setClickable(true);
         c.setOnClickListener(l);
-        IconView iv = new IconView(this, icon, ACCENT);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(26), dp(26));
-        ilp.rightMargin = dp(14);
-        c.addView(iv, ilp);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        TextView lt = text(label, 10, TEXT_DIM, true);
-        lt.setLetterSpacing(0.12f);
-        col.addView(lt);
-        TextView vt = text(value, 13, valueColor, false);
-        vt.setPadding(0, dp(2), 0, 0);
-        col.addView(vt);
-        c.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(text("›", 22, ACCENT, true));
+        c.addView(mono(label, 9, color));
+        TextView vt = text(value, 12, TEXT, false);
+        vt.setPadding(0, dp(3), 0, 0);
+        c.addView(vt);
         return c;
     }
 
-    private View modeCard(String title, String subtitle, Bitmap image, int tint, int icon, View.OnClickListener l) {
+    /**
+     * scheda di una modalita': immagine scurita, codice ("OP-01"), titolo grande, descrizione; la principale ha anche
+     * il pulsante "DEPLOY". Selezionata (controller) ha gli angoli rossi.
+     */
+    private View modeCard(String code, String title, String subtitle, Bitmap image, int tint, boolean primary,
+                          View.OnClickListener l) {
         FrameLayout card = new FrameLayout(this);
         card.setFocusable(true);
         card.setClickable(true);
         card.setOnClickListener(l);
-        card.setClipToOutline(true);
+        float d = getResources().getDisplayMetrics().density;
         StateListDrawable fg = new StateListDrawable();
-        fg.addState(new int[] { android.R.attr.state_focused }, box(Color.TRANSPARENT, Color.WHITE, 3, 14));
-        fg.addState(new int[] { android.R.attr.state_pressed }, box(Color.argb(50, 255, 255, 255), Color.WHITE, 2, 14));
-        fg.addState(new int[] {}, box(Color.TRANSPARENT, ACCENT_DIM, 1, 14));
+        fg.addState(new int[] { android.R.attr.state_focused }, new HudDrawable(d, Color.TRANSPARENT, Color.argb(150, 255, 255, 255), ACCENT, 0));
+        fg.addState(new int[] { android.R.attr.state_pressed }, new HudDrawable(d, Color.argb(40, 255, 255, 255), Color.WHITE, ACCENT, 0));
+        fg.addState(new int[] {}, new HudDrawable(d, Color.TRANSPARENT, LINE, primary ? ACCENT_DIM : 0, 0));
         card.setForeground(fg);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { tint, Color.rgb(12, 10, 12) });
-        bg.setCornerRadius(dp(14));
-        card.setBackground(bg);
+        card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { tint, Color.rgb(10, 6, 7) }));
         if (image != null) {
             ImageView iv = new ImageView(this);
             iv.setImageBitmap(image);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setAlpha(0.75f);
             card.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        } else {
-            // senza immagine: icona grande e tenue al centro
-            IconView big = new IconView(this, icon, Color.argb(70, 255, 255, 255));
-            card.addView(big, new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER));
         }
-        // sfumatura in basso per leggere il titolo
         View shade = new View(this);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] { Color.TRANSPARENT, Color.argb(220, 0, 0, 0) }));
-        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, -1);
-        card.addView(shade, slp);
+            new int[] { Color.argb(60, 0, 0, 0), Color.argb(140, 0, 0, 0), Color.argb(235, 5, 5, 6) }));
+        card.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+
+        TextView codeView = mono(code + (primary ? " · PRIMARY" : ""), 10, primary ? ACCENT : MUTED);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        clp.leftMargin = dp(20);
+        clp.topMargin = dp(16);
+        card.addView(codeView, clp);
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.setPadding(dp(18), 0, dp(16), dp(16));
-        TextView t = text(title, 22, TEXT, true);
+        labels.setPadding(dp(20), 0, dp(18), dp(primary ? 20 : 16));
+        final int w = homeWidthDp();
+        TextView t = text(title, primary ? (w >= 820 ? 38 : w >= 700 ? 30 : 24) : (w >= 820 ? 24 : 19), TEXT, true);
         t.setLetterSpacing(0.06f);
-        t.setShadowLayer(8, 0, 2, Color.BLACK);
+        t.setLineSpacing(0, 0.9f);
+        t.setShadowLayer(10, 0, 2, Color.BLACK);
         labels.addView(t);
-        TextView st = text(subtitle, 12, TEXT_DIM, false);
+        TextView st = text(subtitle, 12, Color.rgb(201, 193, 187), false);
+        st.setPadding(0, dp(4), 0, 0);
         labels.addView(st);
-        FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        card.addView(labels, llp);
+        if (primary) {
+            LinearLayout deploy = new LinearLayout(this);
+            deploy.setGravity(Gravity.CENTER_VERTICAL);
+            deploy.setPadding(0, dp(14), 0, 0);
+            TextView go = text("▶  DEPLOY", 15, Color.rgb(11, 11, 12), true);
+            go.setLetterSpacing(0.16f);
+            go.setPadding(dp(18), dp(9), dp(18), dp(9));
+            go.setBackgroundColor(ACCENT);
+            deploy.addView(go);
+            TextView hint = mono("PRESS (A)", 10, TEXT_DIM);
+            hint.setPadding(dp(14), 0, 0, 0);
+            deploy.addView(hint);
+            labels.addView(deploy);
+        }
+        card.addView(labels, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         return card;
     }
 
@@ -700,24 +779,42 @@ public class LauncherActivity extends Activity {
         mInSettings = true;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
-        root.setPadding(dp(24), dp(14), dp(24), 0);
+        root.setBackground(gridBackground());
+        root.setPadding(dp(28), dp(16), dp(28), 0);
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        View back = outlinedButton("Back", v -> { mSettings.save(this); showHome(); });
+        View back = outlinedButton("◂ Back", v -> { mSettings.save(this); showHome(); });
         top.addView(back);
+        Bitmap logo = drawable("logo_t5");
+        if (logo != null) {
+            ImageView lv = new ImageView(this);
+            lv.setImageBitmap(logo);
+            lv.setAdjustViewBounds(true);
+            LinearLayout.LayoutParams llp0 = new LinearLayout.LayoutParams(-2, dp(34));
+            llp0.leftMargin = dp(18);
+            top.addView(lv, llp0);
+        }
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        heading.setPadding(dp(14), 0, 0, 0);
         TextView title = text("SETTINGS", 24, TEXT, true);
-        title.setPadding(dp(18), 0, 0, 0);
-        top.addView(title);
-        TextView saved = text("Changes are saved automatically", 12, TEXT_DIM, false);
+        title.setLetterSpacing(0.16f);
+        heading.addView(title);
+        heading.addView(mono("T5JOOL // " + CATEGORIES[mCategory].toUpperCase(Locale.US), 10, TEXT_DIM));
+        top.addView(heading);
+        TextView saved = mono("AUTO-SAVED", 10, MUTED);
         saved.setGravity(Gravity.END);
         top.addView(saved, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(top);
-        View line = new View(this);
-        line.setBackgroundColor(ACCENT);
+        // riga sotto l'intestazione: grigia, con un tratto rosso a sinistra
+        LinearLayout line = new LinearLayout(this);
+        line.setBackgroundColor(LINE);
+        View mark = new View(this);
+        mark.setBackgroundColor(ACCENT);
+        line.addView(mark, new LinearLayout.LayoutParams(dp(120), -1));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, dp(2));
-        llp.topMargin = dp(10);
+        llp.topMargin = dp(12);
         root.addView(line, llp);
 
         LinearLayout body = new LinearLayout(this);
@@ -737,13 +834,20 @@ public class LauncherActivity extends Activity {
             final boolean sel = i == mCategory;
             LinearLayout b = new LinearLayout(this);
             b.setOrientation(LinearLayout.VERTICAL);
-            b.setPadding(dp(16), dp(10), dp(12), dp(10));
-            b.setBackground(selectable(sel ? Color.rgb(60, 22, 20) : BG, 10));
+            b.setPadding(dp(16), dp(9), dp(12), dp(9));
+            b.setBackground(hud(sel ? CARD_HI : Color.TRANSPARENT, sel ? ACCENT : 0));
             b.setFocusable(true);
             b.setClickable(true);
-            TextView name = text(CATEGORIES[i], 16, sel ? TEXT : TEXT_DIM, true);
-            b.addView(name);
-            b.addView(text(CATEGORY_HINTS[i], 11, sel ? Color.rgb(230, 170, 165) : Color.rgb(120, 112, 112), false));
+            LinearLayout nameRow = new LinearLayout(this);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView num = mono(String.format(Locale.US, "%02d", i + 1), 10, sel ? ACCENT : MUTED);
+            num.setPadding(0, 0, dp(10), 0);
+            nameRow.addView(num);
+            nameRow.addView(text(CATEGORIES[i], 15, sel ? TEXT : TEXT_DIM, true));
+            b.addView(nameRow);
+            TextView hint = text(CATEGORY_HINTS[i], 11, sel ? TEXT_DIM : MUTED, false);
+            hint.setPadding(dp(30), 0, 0, 0);
+            b.addView(hint);
             b.setOnClickListener(v -> {
                 if (mCategory != index) {
                     mCategory = index;
@@ -780,9 +884,8 @@ public class LauncherActivity extends Activity {
     }
 
     private void section(String name, String desc) {
-        TextView t = text(name, 13, ACCENT, true);
-        t.setLetterSpacing(0.1f);
-        t.setPadding(dp(4), dp(16), 0, desc != null ? dp(2) : dp(6));
+        TextView t = mono("// " + name, 12, ACCENT);
+        t.setPadding(dp(4), dp(18), 0, desc != null ? dp(2) : dp(8));
         mList.addView(t);
         if (desc != null) {
             TextView d = text(desc, 12, TEXT_DIM, false);
@@ -811,7 +914,7 @@ public class LauncherActivity extends Activity {
             labels.addView(d);
         }
         if (value != null) {
-            TextView v = text(value, 14, Color.rgb(255, 120, 105), false);
+            TextView v = mono(value, 12, Color.rgb(255, 120, 105));
             v.setPadding(0, dp(4), 0, 0);
             labels.addView(v);
         }
@@ -833,14 +936,16 @@ public class LauncherActivity extends Activity {
     private void note(String s) {
         TextView t = text(s, 12, TEXT_DIM, false);
         t.setPadding(dp(16), dp(10), dp(16), dp(10));
-        t.setBackground(box(Color.rgb(20, 16, 16), Color.argb(70, 255, 255, 255), 1, 10));
+        t.setBackground(new HudDrawable(getResources().getDisplayMetrics().density, Color.argb(10, 255, 255, 255), 0, 0, WARN_AMBER));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(8);
         mList.addView(t, lp);
     }
 
     private TextView chevron() {
-        return text("›", 26, ACCENT, true);
+        TextView t = mono("▸", 18, ACCENT);
+        t.setLetterSpacing(0);
+        return t;
     }
 
     private interface IntSetter { void set(int v); }
@@ -857,7 +962,7 @@ public class LauncherActivity extends Activity {
         sw.setThumbTintList(new android.content.res.ColorStateList(states,
             new int[] { ACCENT, Color.rgb(150, 140, 140) }));
         sw.setTrackTintList(new android.content.res.ColorStateList(states,
-            new int[] { Color.argb(140, 222, 52, 40), Color.argb(90, 255, 255, 255) }));
+            new int[] { Color.argb(140, 226, 36, 30), Color.argb(90, 255, 255, 255) }));
     }
 
     private void toggle(String title, boolean value, IntSetter setter) {
@@ -904,7 +1009,7 @@ public class LauncherActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(18), dp(12), dp(16), dp(12));
-        c.setBackground(box(CARD, ACCENT_DIM, 1, 12));
+        c.setBackground(new HudDrawable(getResources().getDisplayMetrics().density, CARD, LINE, 0, 0));
         c.addView(text(title, 15, TEXT, true));
         if (desc != null) {
             TextView d = text(desc, 12, TEXT_DIM, false);
@@ -915,14 +1020,15 @@ public class LauncherActivity extends Activity {
         row.setPadding(0, dp(10), 0, 0);
         for (int i = 0; i < labels.length; ++i) {
             final int which = i;
-            TextView b = text(labels[i], 14, i == sel ? TEXT : TEXT_DIM, i == sel);
+            TextView b = text(labels[i], 14, i == sel ? Color.rgb(11, 11, 12) : TEXT_DIM, true);
             b.setGravity(Gravity.CENTER);
             b.setPadding(dp(14), dp(9), dp(14), dp(9));
             StateListDrawable bg = new StateListDrawable();
-            int fill = i == sel ? ACCENT : Color.rgb(40, 30, 30);
-            bg.addState(new int[] { android.R.attr.state_focused }, box(fill, Color.WHITE, 3, 8));
-            bg.addState(new int[] { android.R.attr.state_pressed }, box(fill, Color.WHITE, 2, 8));
-            bg.addState(new int[] {}, box(fill, Color.argb(60, 255, 255, 255), 1, 8));
+            int fill = i == sel ? ACCENT : Color.rgb(22, 24, 27);
+            float dn = getResources().getDisplayMetrics().density;
+            bg.addState(new int[] { android.R.attr.state_focused }, new HudDrawable(dn, fill, Color.WHITE, i == sel ? Color.WHITE : ACCENT, 0));
+            bg.addState(new int[] { android.R.attr.state_pressed }, new HudDrawable(dn, fill, Color.WHITE, ACCENT, 0));
+            bg.addState(new int[] {}, new HudDrawable(dn, fill, LINE, 0, 0));
             b.setBackground(bg);
             b.setFocusable(true);
             b.setClickable(true);
@@ -1492,7 +1598,7 @@ public class LauncherActivity extends Activity {
         mInMapping = true;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(gridBackground());
         root.setPadding(dp(28), dp(16), dp(28), 0);
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
