@@ -1,3 +1,6 @@
+#ifdef T5_POSIX
+#include <t5/t5_stats.h>
+#endif
 #include "g_combat_mp.h"
 #include "g_main_mp.h"
 #include <clientscript/cscr_stringlist.h>
@@ -227,6 +230,10 @@ void __cdecl player_die(
     int savedregs; // [esp+30h] [ebp+0h] BYREF
 
     SV_CheckThread();
+#ifdef T5_POSIX
+    if ( attacker && attacker != self && attacker->client && attacker->s.number == 0 )
+        T5_StatsKill();   // T5Jool: kills for the launcher's statistics (t5_stats.cpp)
+#endif
     if ( !self->client
         && !Assert_MyHandler("C:\\projects_pc\\cod\\codsrc\\src\\game_mp\\g_combat_mp.cpp", 348, 0, "%s", "self->client") )
     {

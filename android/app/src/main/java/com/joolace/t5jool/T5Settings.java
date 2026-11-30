@@ -35,6 +35,10 @@ final class T5Settings {
     int lsfgMultiplier;   // indice in LSFG_MULT_VALUES
     int lsfgFlow = 1;     // indice in LSFG_FLOW_VALUES
     boolean lsfgPerformance = true;
+    /** 0.14: particles of the effects: 0 full, 1 reduced, 2 minimal (engine dvar fx_density) */
+    int effects;
+    static final String[] EFFECTS_LABELS = { "Full", "Reduced", "Minimal" };
+    static final String[] EFFECTS_DENSITY = { "1", "0.6", "0.35" };
     /** after conversion each zone .ff is emptied (0 bytes): the engine reads only the .kbz, but checks the .ff exists */
     boolean shrinkZones = false;
     static final String[] LSFG_MULT_LABELS = { "2x", "3x", "4x" };
@@ -81,7 +85,15 @@ final class T5Settings {
     String mod = "";    // cartella in <gioco>/mods, "" = gioco base
     String envVars;     // righe NOME=valore
     int virtualControls; // 0 automatico (nascosti con un controller), 1 sempre, 2 mai
-    String padMap;       // "azione=tasto,..." (sdl_xinput.cpp), solo le voci cambiate
+    String padMap;       // "azione=tasto,..." (sdl_xinput.cpp), solo le voci cambiate: quella del profilo attivo
+    /** 0.14: controller profiles, each with its own mapping and its own button names */
+    int padProfile;
+    final String[] padMaps = new String[3];
+    static final String[] PAD_PROFILES = { "Xbox / AYN Odin", "PlayStation", "Nintendo layout" };
+    static final String[] PAD_PROFILE_HINTS = { "A at the bottom: Xbox, AYN Odin, most Android controllers",
+        "Cross at the bottom: DualShock, DualSense", "A on the right: Switch-style pads; Jump stays on the bottom button" };
+    /** Nintendo layout: the pad reports A on the right, so A and B (and X and Y) swap to keep the actions in place */
+    static final String[] PAD_PROFILE_DEFAULT_MAPS = { "", "", "a=b,b=a,x=y,y=x" };
     boolean padSwap;     // levette scambiate
 
     /** comandi del pad che il gioco vede (uscite) e nomi mostrati; l'ordine e' quello della pagina di mappatura */
@@ -93,11 +105,28 @@ final class T5Settings {
     static final String[] PAD_BUTTON_LABELS = { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "L3", "R3", "Start", "Select",
         "D-pad up", "D-pad down", "D-pad left", "D-pad right" };
 
+    static final String[] PAD_BUTTON_LABELS_PS = { "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3",
+        "Options", "Share", "D-pad up", "D-pad down", "D-pad left", "D-pad right" };
+    static final String[] PAD_BUTTON_LABELS_NINTENDO = { "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "L-stick", "R-stick",
+        "+", "-", "D-pad up", "D-pad down", "D-pad left", "D-pad right" };
+
     static String buttonLabel(String b) {
+        return buttonLabel(b, 0);
+    }
+
+    /** the button's name as printed on a pad of this profile */
+    static String buttonLabel(String b, int profile) {
+        String[] labels = profile == 1 ? PAD_BUTTON_LABELS_PS : profile == 2 ? PAD_BUTTON_LABELS_NINTENDO : PAD_BUTTON_LABELS;
         for (int i = 0; i < PAD_BUTTONS.length; ++i)
             if (PAD_BUTTONS[i].equals(b))
-                return PAD_BUTTON_LABELS[i];
+                return labels[i];
         return b;
+    }
+
+    void setPadProfile(int profile) {
+        padMaps[padProfile] = padMap;
+        padProfile = Math.max(0, Math.min(PAD_PROFILES.length - 1, profile));
+        padMap = padMaps[padProfile];
     }
 
     /** tasto fisico assegnato a un'azione (predefinito: lo stesso nome) */
@@ -136,6 +165,11 @@ final class T5Settings {
         return new File(ctx.getFilesDir(), "game_running");
     }
 
+    /** written by the game when Vulkan (DXVK) could not create its device: the launcher then offers OpenGL ES */
+    static File vulkanFailed(Context ctx) {
+        return new File(ctx.getFilesDir(), "vulkan_failed");
+    }
+
     static T5Settings load(Context ctx) {
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         T5Settings s = new T5Settings();
@@ -151,6 +185,7 @@ final class T5Settings {
         s.lsfgMultiplier = p.getInt("lsfgMultiplier", 0);
         s.lsfgFlow = p.getInt("lsfgFlow", 1);
         s.lsfgPerformance = p.getBoolean("lsfgPerformance", true);
+        s.effects = p.getInt("effects", 0);
         s.shrinkZones = p.getBoolean("shrinkZones", false);
         s.sharpness = p.getInt("sharpness", 200);
         s.fps = p.getInt("fps", 60);
@@ -178,7 +213,10 @@ final class T5Settings {
         s.mod = p.getString("mod", "");
         s.envVars = p.getString("envVars", "");
         s.virtualControls = p.getInt("virtualControls", 0);
-        s.padMap = p.getString("padMap", "");
+        for (int i = 0; i < s.padMaps.length; ++i)
+            s.padMaps[i] = p.getString("padMap_" + i, i == 0 ? p.getString("padMap", "") : PAD_PROFILE_DEFAULT_MAPS[i]);
+        s.padProfile = Math.max(0, Math.min(s.padMaps.length - 1, p.getInt("padProfile", 0)));
+        s.padMap = s.padMaps[s.padProfile];
         s.padSwap = p.getBoolean("padSwap", false);
         return s;
     }
@@ -197,6 +235,7 @@ final class T5Settings {
             .putInt("lsfgMultiplier", lsfgMultiplier)
             .putInt("lsfgFlow", lsfgFlow)
             .putBoolean("lsfgPerformance", lsfgPerformance)
+            .putInt("effects", effects)
             .putBoolean("shrinkZones", shrinkZones)
             .putInt("sharpness", sharpness)
             .putInt("fps", fps)
@@ -225,6 +264,10 @@ final class T5Settings {
             .putString("envVars", envVars)
             .putInt("virtualControls", virtualControls)
             .putString("padMap", padMap)
+            .putInt("padProfile", padProfile)
+            .putString("padMap_0", padProfile == 0 ? padMap : padMaps[0])
+            .putString("padMap_1", padProfile == 1 ? padMap : padMaps[1])
+            .putString("padMap_2", padProfile == 2 ? padMap : padMaps[2])
             .putBoolean("padSwap", padSwap)
             .commit();
     }
@@ -266,6 +309,7 @@ final class T5Settings {
         a.add("--t5-cache=" + new File(ctx.getFilesDir(), "shadercache").getAbsolutePath());
         a.add("--t5-marker=" + marker(ctx).getAbsolutePath());
         a.add("--t5-env=BO1_GAME_DIR=" + gameDir);
+        a.add("--t5-env=T5_VK_FAIL_FILE=" + vulkanFailed(ctx).getAbsolutePath());
         if (renderer == 1)
             // OpenGL ES: the D3D9 calls go to the GL backend, no Vulkan driver and none of DXVK's extras
             a.add("--t5-env=T5_RENDERER=gl");
@@ -374,6 +418,7 @@ final class T5Settings {
                 set(a, "r_glow", "1"); set(a, "r_distortion", "1"); set(a, "fx_marks", "1"); set(a, "r_aaSamples", "1");
                 break;
         }
+        set(a, "fx_density", EFFECTS_DENSITY[Math.max(0, Math.min(2, effects))]);
         if (map != null && !map.isEmpty()) {
             a.add("+devmap");
             a.add(map);

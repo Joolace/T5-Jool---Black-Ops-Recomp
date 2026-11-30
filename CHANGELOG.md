@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.14-alpha (in development)
+
+### GPUs and drivers
+- **OpenGL ES when Vulkan fails**: if the Vulkan driver cannot create the device ("Couldn't create a Direct3D device"), the launcher says so at its next start and offers to switch to the OpenGL ES renderer with the Potato preset and play again, instead of only a bug report
+
+### Performance
+- **Settings > Graphics > Effects** (Full, Reduced, Minimal): fewer particles in fire, smoke and light beams, through a new engine setting (fx_density). Helps weak GPUs when an effect fills the screen, like the open Mystery Box or the hellhounds up close. The Potato and Battery presets use Minimal and Reduced
+- **Fewer first-time stutters**: the shaders of every material are built while the map loads. Some were made only the first time an object appeared on screen
+
+### Statistics
+- **Play time, kills and best Zombies round** per map, counted by the game in `home/stats.txt`. They show on the home's status feed and on the **Stats and achievements** page
+
+### Controls
+- **Touch layout per mode**: Campaign, Zombies and Multiplayer each keep their own on-screen buttons layout. A mode without one starts from the layout of earlier versions
+- **Controller type** (Settings > Controls): Xbox / AYN Odin, PlayStation or Nintendo layout. Each has its own button mapping and shows the buttons by their own names; Nintendo layout swaps A/B and X/Y so Jump stays on the bottom button
+
+### Updates and reports
+- Once a newer version is out, the launcher offers it at every start until it is installed, and the home shows it in the status feed
+- The game log starts with the version and the APK variant, and the BuildId is found for Multiplayer too (it was "?")
+
 ## v0.13-alpha
 *November 2026*
 

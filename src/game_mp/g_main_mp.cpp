@@ -1,3 +1,6 @@
+#ifdef T5_POSIX
+#include <t5/t5_stats.h>
+#endif
 #include <bit>
 #ifdef KISAK_SP
 #include <game/actor_badplace.h>
@@ -3748,6 +3751,9 @@ static void G_LogCubaProgress_SP()
 
 void    G_RunFrame(int levelTime)
 {
+#ifdef T5_POSIX
+    T5_StatsServerFrame(levelTime);   // T5Jool: play time and best Zombies round (t5_stats.cpp)
+#endif
     int Time; // eax
     int v3; // eax
     trigger_info_t *v4; // eax

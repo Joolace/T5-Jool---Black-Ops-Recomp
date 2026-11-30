@@ -451,8 +451,22 @@ static unsigned buildGfxWorld(XAssetHeader h, KbzBuildCtx &)
     return built;
 }
 
+// T5Jool 0.14: a material can point to a technique set this zone did not register (one already loaded by an
+// earlier zone, or reached only through the material). Its shaders were then made at first use, during play
+// (R_NxCreateShaderLate: a stutter the first time a box, a dog or a light is seen). Build them with the zone.
+static unsigned buildMaterialTechniques(XAssetHeader h, KbzBuildCtx &ctx)
+{
+    Material *material = h.material;
+    if (!material || !material->techniqueSet)
+        return 0;
+    XAssetHeader set;
+    set.techniqueSet = material->techniqueSet;
+    return buildTechniqueSet(set, ctx);
+}
+
 static const KbzBuildStep kBuildSteps[] = {
     { ASSET_TYPE_TECHNIQUE_SET, buildTechniqueSet, "shader/vertex-decl objects" },
+    { ASSET_TYPE_MATERIAL,      buildMaterialTechniques, "shader/vertex-decl objects of materials' technique sets" },
     { ASSET_TYPE_GFXWORLD,      buildGfxWorld,     "world vertex buffers" },
 };
 static void buildRuntimeObjects(const char *path,

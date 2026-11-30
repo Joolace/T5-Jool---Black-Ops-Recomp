@@ -178,6 +178,12 @@ void __cdecl FX_SpawnLoopingElems(
             intervalMsec = (int)(float)((float)((float)(1.0 - v9) * (float)intervalMsec)
                                                                 + (float)((float)elemDef->spawnIntervalAtMaxWind * v9));
         }
+#ifdef T5_POSIX
+        if ( fx_density && fx_density->current.value < 0.999f )   // fewer particles: a longer interval
+            intervalMsec = (int)((float)intervalMsec / fx_density->current.value);
+        if ( intervalMsec < 1 )
+            intervalMsec = 1;
+#endif
         spawnedCount = (msecUpdateBegin - msecWhenPlayed) / intervalMsec + 1;
         msecNextSpawn = msecWhenPlayed + intervalMsec * spawnedCount;
         memcpy(&frameWhenPlayed, frameBegin, sizeof(frameWhenPlayed));
@@ -655,6 +661,14 @@ void __cdecl FX_SpawnOneShotElems(
             spawnCount = elemDef->spawn.looping.intervalMsec;
             if ( elemDef->spawn.looping.count )
                 spawnCount += ((elemDef->spawn.looping.count + 1) * LOWORD(fx_randomTable[effect->randomSeed + 19])) >> 16;
+#ifdef T5_POSIX
+            if ( fx_density && fx_density->current.value < 0.999f && spawnCount > 1 )
+            {
+                spawnCount = (int)((float)spawnCount * fx_density->current.value + 0.5f);
+                if ( spawnCount < 1 )
+                    spawnCount = 1;
+            }
+#endif
             for ( spawnIndex = 0; spawnIndex < spawnCount; ++spawnIndex )
                 FX_SpawnElem(system, effect, remoteEffect, elemDefIndex, frameWhenPlayed, msecWhenPlayed, 0.0, spawnIndex);
         }

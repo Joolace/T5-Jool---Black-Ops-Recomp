@@ -355,6 +355,22 @@ char __cdecl R_CreateDevice(const GfxWindowParms *wndParms)
     {
         v1 = R_ErrorDescription(hr);
         Com_Printf(8, "Couldn't create a Direct3D device: %s\n", v1);
+#ifdef __ANDROID__
+        // T5Jool: with Vulkan (DXVK) the launcher reads this file at its next start and offers the OpenGL ES
+        // renderer, instead of the player finding out from DirectX's error box alone.
+        {
+            const char *renderer = getenv("T5_RENDERER");
+            const char *failFile = getenv("T5_VK_FAIL_FILE");
+            if ( failFile && *failFile && !(renderer && !strcmp(renderer, "gl")) )
+            {
+                if ( FILE *f = fopen(failFile, "w") )
+                {
+                    fprintf(f, "%s\n", v1);
+                    fclose(f);
+                }
+            }
+        }
+#endif
         return 0;
     }
 }

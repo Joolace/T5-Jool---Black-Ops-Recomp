@@ -13,6 +13,7 @@
 #if defined(__ANDROID__)
 
 #include "t5_android.h"
+#include "t5jool_version.h"
 
 #include <android/log.h>
 #include <jni.h>
@@ -184,9 +185,11 @@ const char *SignalName(int sig)
 // T5Jool: BuildId di libmain.so (nota GNU del file ELF), scritto nel log e nei crash: tools/android/symbolize.sh
 // sceglie cosi' i simboli della build giusta (out/symbols/libmain-<BuildId>.so)
 char g_buildId[48] = "?";
-int FindBuildId(struct dl_phdr_info *info, size_t, void *)
+int FindBuildId(struct dl_phdr_info *info, size_t, void *self)
 {
-    if (!info->dlpi_name || !strstr(info->dlpi_name, "libmain.so"))
+    // T5Jool 0.14: the library this code is in, found by its load address: by name it missed libmain_mp.so
+    // (Multiplayer), and the logs said "BuildId: ?"
+    if (info->dlpi_addr != (ElfW(Addr))self)
         return 0;
     for (int i = 0; i < info->dlpi_phnum; ++i)
     {
@@ -630,7 +633,17 @@ void bo1_android_init(int *argc, char **argv)
     MakeDirs(g_home);
     RedirectOutput();
     InstallCrashHandler();
-    dl_iterate_phdr(FindBuildId, nullptr);
+    {
+        Dl_info self = {};
+        if (dladdr((void *)&FindBuildId, &self) && self.dli_fbase)
+            dl_iterate_phdr(FindBuildId, self.dli_fbase);
+    }
+#if defined(__ARM_FEATURE_DOTPROD)
+    const char *cpuVariant = "arm64-v8.2";
+#else
+    const char *cpuVariant = "arm64 (generic)";
+#endif
+    fprintf(stderr, "T5Jool: version %s, %s\n", T5JOOL_VERSION, cpuVariant);
     fprintf(stderr, "T5Jool: libmain.so BuildId: %s\n", g_buildId);
     for (int i = 1; i < *argc; ++i)
         fprintf(stderr, "argv[%d] = %s\n", i, argv[i]);

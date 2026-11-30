@@ -1,3 +1,6 @@
+#ifdef T5_POSIX
+#include <t5/t5_stats.h>
+#endif
 #include "actor_mp.h"
 #ifdef KISAK_SP
 #include "g_scr_main_mp.h"
@@ -2383,6 +2386,10 @@ void __cdecl Actor_Die(
     actor = self->actor;
     if ( !actor && !Assert_MyHandler("C:\\projects_pc\\cod\\codsrc\\src\\game_mp\\actor_mp.cpp", 1848, 0, "%s", "actor") )
         __debugbreak();
+#ifdef T5_POSIX
+    if ( pAttacker && pAttacker->client && pAttacker->s.number == 0 && pAttacker != self )
+        T5_StatsKill();   // T5Jool: kills for the launcher's statistics (t5_stats.cpp)
+#endif
     if ( !actor->inuse
         && !Assert_MyHandler("C:\\projects_pc\\cod\\codsrc\\src\\game_mp\\actor_mp.cpp", 1849, 0, "%s", "actor->inuse") )
     {

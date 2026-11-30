@@ -16,6 +16,9 @@ const dvar_t *fx_visMinTraceDist;
 const dvar_t *fx_profile;
 const dvar_t *fx_mark_profile;
 const dvar_t *fx_drawClouds;
+#ifdef T5_POSIX
+const dvar_t *fx_density;
+#endif
 const dvar_t *fx_priority_debug;
 const dvar_t *fx_seethru_parallax;
 const dvar_t *fx_priority_enable;
@@ -68,6 +71,11 @@ void __cdecl FX_RegisterDvars()
                                             0x80u,
                                             "Turn on FX profiling for marks (specify which local client, with '1' being the first.)");
     fx_drawClouds = _Dvar_RegisterBool("fx_drawClouds", 1, 0x80u, "Toggles the drawing of particle clouds");
+#ifdef T5_POSIX
+    // T5Jool 0.14: fewer particles on weak GPUs (launcher: Graphics > Effects). 1 = as designed; 0.5 spawns half
+    // the elements of every effect, so a fire or a beam that fills the screen costs less to draw.
+    fx_density = _Dvar_RegisterFloat("fx_density", 1.0f, 0.25f, 1.0f, 1u, "Share of effect particles spawned (T5Jool)");
+#endif
     fx_priority_debug = _Dvar_RegisterInt(
                                                 "fx_priority_debug",
                                                 0,

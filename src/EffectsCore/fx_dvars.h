@@ -20,6 +20,9 @@ extern const dvar_t *fx_visMinTraceDist;
 extern const dvar_t *fx_profile;
 extern const dvar_t *fx_mark_profile;
 extern const dvar_t *fx_drawClouds;
+#ifdef T5_POSIX
+extern const dvar_t *fx_density;
+#endif
 extern const dvar_t *fx_priority_debug;
 extern const dvar_t *fx_seethru_parallax;
 extern const dvar_t *fx_priority_enable;

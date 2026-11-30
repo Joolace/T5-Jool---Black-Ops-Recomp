@@ -175,10 +175,27 @@ SDL_FingerID s_pinchFinger = -1; // secondo dito: pizzico per la dimensione
 float s_pinchDist0, s_pinchScale0;
 float s_dragX, s_dragY;          // ultima posizione del dito che trascina
 
-void LayoutPath(char *out, size_t size)
+// T5Jool 0.14: one layout per mode (Campaign, Zombies, Multiplayer), since each needs other buttons where the
+// thumbs are. A mode without its own file starts from the shared touch_layout.txt of earlier versions.
+const char *s_layoutMode = "";   // mode of the layout in memory
+
+const char *CurrentLayoutMode()
+{
+#ifdef KISAK_SP
+    const char *map = Dvar_FindVar("mapname") ? Dvar_GetString("mapname") : nullptr;
+    return map && !strncmp(map, "zombie_", 7) ? "zm" : "sp";
+#else
+    return "mp";
+#endif
+}
+
+void LayoutPath(char *out, size_t size, const char *mode = nullptr)
 {
     const char *home = Dvar_FindVar("fs_h") ? Dvar_GetString("fs_h") : nullptr;
-    snprintf(out, size, "%s/t5jool/touch_layout.txt", home && *home ? home : ".");
+    if (mode)
+        snprintf(out, size, "%s/t5jool/touch_layout_%s.txt", home && *home ? home : ".", mode);
+    else
+        snprintf(out, size, "%s/t5jool/touch_layout.txt", home && *home ? home : ".");
 }
 
 // nel file la levetta resta all'indice 11 (le disposizioni salvate prima dei pulsanti nuovi restano valide);
@@ -204,10 +221,17 @@ void LoadLayout()
     if (s_layoutLoaded || !Dvar_FindVar("fs_h"))
         return;
     s_layoutLoaded = true;
+    s_layoutMode = CurrentLayoutMode();
     ResetLayout();
     char path[512];
-    LayoutPath(path, sizeof(path));
-    if (FILE *f = fopen(path, "r"))
+    LayoutPath(path, sizeof(path), s_layoutMode);
+    FILE *f = fopen(path, "r");
+    if (!f)
+    {
+        LayoutPath(path, sizeof(path));
+        f = fopen(path, "r");
+    }
+    if (f)
     {
         int i;
         float x, y, sc;
@@ -224,7 +248,7 @@ void LoadLayout()
 void SaveLayout()
 {
     char path[512];
-    LayoutPath(path, sizeof(path));
+    LayoutPath(path, sizeof(path), s_layoutMode && *s_layoutMode ? s_layoutMode : CurrentLayoutMode());
     char dir[512];
     snprintf(dir, sizeof(dir), "%s", path);
     if (char *slash = strrchr(dir, '/'))
@@ -1058,6 +1082,8 @@ void BO1Touch_Draw(int localClientNum)
         s_inGame = inGame;
         s_fingerCount = 0;
     }
+    if (s_layoutLoaded && !s_editing && strcmp(s_layoutMode, CurrentLayoutMode()) != 0)
+        s_layoutLoaded = false;   // another mode: its own layout
     if (!s_layoutLoaded)
     {
         std::lock_guard<std::mutex> l(s_lock);

@@ -36,6 +36,8 @@ final class TouchLayoutView extends View {
 
     private final float mTouchScale;
     private final File mFile;
+    /** 0.14: the layout shared by every mode in earlier versions, read when a mode has no file of its own yet */
+    private final File mSharedFile;
     private final Listener mListener;
     private final boolean[] mMoved = new boolean[COUNT];
     private final float[] mNx = new float[COUNT], mNy = new float[COUNT], mScale = new float[COUNT];
@@ -45,11 +47,13 @@ final class TouchLayoutView extends View {
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF[] mToolRects = new RectF[TOOLS.length];
 
-    TouchLayoutView(Context ctx, float touchScale, Listener l) {
+    /** mode: "sp" Campaign, "zm" Zombies, "mp" Multiplayer: each has its own file (src/t5/t5_touch.cpp) */
+    TouchLayoutView(Context ctx, float touchScale, String mode, Listener l) {
         super(ctx);
         mTouchScale = touchScale;
         mListener = l;
-        mFile = new File(T5Settings.root(), "home/t5jool/touch_layout.txt");
+        mFile = new File(T5Settings.root(), "home/t5jool/touch_layout_" + mode + ".txt");
+        mSharedFile = new File(T5Settings.root(), "home/t5jool/touch_layout.txt");
         reset();
         load();
         setBackgroundColor(Color.rgb(16, 14, 15));
@@ -65,9 +69,10 @@ final class TouchLayoutView extends View {
     }
 
     private void load() {
-        if (!mFile.isFile())
+        File src = mFile.isFile() ? mFile : mSharedFile;
+        if (!src.isFile())
             return;
-        try (BufferedReader r = new BufferedReader(new FileReader(mFile))) {
+        try (BufferedReader r = new BufferedReader(new FileReader(src))) {
             String line;
             while ((line = r.readLine()) != null) {
                 String[] p = line.trim().split("\\s+");

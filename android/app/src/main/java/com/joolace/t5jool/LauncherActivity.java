@@ -295,9 +295,9 @@ public class LauncherActivity extends Activity {
     private TouchLayoutView mTouchLayout;
 
     /** editor della disposizione dei comandi touch, a tutto schermo come in partita */
-    private void showTouchLayout() {
+    private void showTouchLayout(String mode) {
         mSettings.save(this);
-        mTouchLayout = new TouchLayoutView(this, mSettings.touchScale / 100.0f, () -> {
+        mTouchLayout = new TouchLayoutView(this, mSettings.touchScale / 100.0f, mode, () -> {
             toast("Touch layout saved");
             leaveTouchLayout();
         });
@@ -458,11 +458,28 @@ public class LauncherActivity extends Activity {
         right.addView(infoCard(0, "GRAPHICS", graphicsSummary() + "\nDriver: "
             + (mSettings.renderer == 1 ? "OpenGL ES (system)" : mSettings.driver.isEmpty() ? "system" : mSettings.driver),
             INFO_BLUE, v -> openSettings(1)), infoLp());
+        Stats stats = readStats();
+        if (stats.playSeconds > 0) {
+            String best = null;
+            int bestRound = 0;
+            for (String[] m : stats.maps) {
+                int r = 0;
+                try { r = Integer.parseInt(m[2]); } catch (NumberFormatException ignored) { }
+                if (r > bestRound) { bestRound = r; best = mapTitle(m[0]); }
+            }
+            right.addView(infoCard(0, "STATS", duration(stats.playSeconds) + " played · " + stats.kills + " kills"
+                + (best != null ? "\nBest round " + bestRound + " · " + best : ""), INFO_BLUE, v -> openSettings(6)), infoLp());
+        }
         int achievements = achievementCount();
         right.addView(infoCard(0, "ACHIEVEMENTS", achievements == 0 ? "None yet: they unlock as you play"
             : achievements + " unlocked", WARN_AMBER, v -> openSettings(6)), infoLp());
-        right.addView(infoCard(0, "VERSION", versionName() + " · " + BuildConfig.CPU_VARIANT.toUpperCase(Locale.US),
-            ACCENT, v -> openSettings(CATEGORIES.length - 1)), infoLp());
+        String latest = updatePrefs().getString("latestTag", "0");
+        boolean updateReady = compareVersions(latest, versionName()) > 0;
+        right.addView(infoCard(0, updateReady ? "UPDATE AVAILABLE" : "VERSION",
+            updateReady ? latest.replaceFirst("^v", "") + " is out: tap to update"
+                        : versionName() + " · " + BuildConfig.CPU_VARIANT.toUpperCase(Locale.US),
+            updateReady ? WARN_AMBER : ACCENT, v -> { if (updateReady) checkUpdates(true); else openSettings(CATEGORIES.length - 1); }),
+            infoLp());
 
         // ---- piede: nota legale e i tasti del controller
         LinearLayout foot = new LinearLayout(this);
@@ -475,6 +492,59 @@ public class LauncherActivity extends Activity {
 
         setContentView(root);
         playBtn.requestFocus();
+    }
+
+    /** statistiche del gioco (home/stats.txt, t5_stats.cpp): tempo totale, uccisioni, e per mappa tempo e round migliore */
+    private static final class Stats {
+        long playSeconds, kills;
+        final List<String[]> maps = new ArrayList<>();   // { map, seconds, best round }
+    }
+
+    private Stats readStats() {
+        Stats st = new Stats();
+        File f = new File(new File(T5Settings.root(), "home"), "stats.txt");
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f))) {
+            for (String line; (line = r.readLine()) != null;) {
+                String[] p = line.split("\t");
+                try {
+                    if (p.length >= 2 && p[0].equals("playtime"))
+                        st.playSeconds = Long.parseLong(p[1].trim());
+                    else if (p.length >= 2 && p[0].equals("kills"))
+                        st.kills = Long.parseLong(p[1].trim());
+                    else if (p.length >= 4 && p[0].equals("map"))
+                        st.maps.add(new String[] { p[1], p[2].trim(), p[3].trim() });
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return st;
+    }
+
+    /** "12h 05m", "34m" */
+    private static String duration(long seconds) {
+        long h = seconds / 3600, m = (seconds / 60) % 60;
+        return h > 0 ? String.format(Locale.US, "%dh %02dm", h, m) : m + "m";
+    }
+
+    /** "zombie_theater" -> "Kino der Toten" for the Zombies maps; otherwise the file name, tidied */
+    private static String mapTitle(String map) {
+        switch (map) {
+            case "zombie_theater": return "Kino der Toten";
+            case "zombie_pentagon": return "\"Five\"";
+            case "zombie_cod5_prototype": return "Nacht der Untoten";
+            case "zombie_cod5_asylum": return "Verruckt";
+            case "zombie_cod5_sumpf": return "Shi No Numa";
+            case "zombie_cod5_factory": return "Der Riese";
+            case "zombie_cosmodrome": return "Ascension";
+            case "zombie_coast": return "Call of the Dead";
+            case "zombie_temple": return "Shangri-La";
+            case "zombie_moon": return "Moon";
+            default: {
+                String n = map.replace('_', ' ');
+                return n.isEmpty() ? map : Character.toUpperCase(n.charAt(0)) + n.substring(1);
+            }
+        }
     }
 
     /** achievement sbloccati (home/achievements.txt, una riga ciascuno) */
@@ -771,9 +841,9 @@ public class LauncherActivity extends Activity {
     private int mFocusCategory = -1; // dopo aver cambiato categoria il fuoco resta sul suo pulsante
 
     private static final String[] CATEGORIES = { "Game", "Graphics", "Frame generation", "Controls", "Touch and gyro",
-        "Advanced", "Achievements", "Help and about" };
+        "Advanced", "Stats and achievements", "Help and about" };
     private static final String[] CATEGORY_HINTS = { "Game files, name, driver", "Resolution, quality, FPS",
-        "Lossless Scaling", "Controller and vibration", "On-screen buttons, gyro", "Logs, command line", "Unlocked in game", "Bugs, updates, info" };
+        "Lossless Scaling", "Controller and vibration", "On-screen buttons, gyro", "Logs, command line", "Play time, best rounds, unlocked", "Bugs, updates, info" };
 
     private void showSettings() {
         mInSettings = true;
@@ -1148,11 +1218,11 @@ public class LauncherActivity extends Activity {
         int[] screen = T5Settings.screenSize(this);
         int h;
         switch (p) {
-            case 0: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; break;
-            case 1: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; break;
-            case 2: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; break;
-            case 3: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; break;
-            default: h = nearestHeight(720); mSettings.quality = 1; mSettings.fps = 120; mSettings.postAa = 1; break;
+            case 0: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; break;
+            case 1: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 1; break;
+            case 2: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; break;
+            case 3: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; break;
+            default: h = nearestHeight(720); mSettings.quality = 1; mSettings.fps = 120; mSettings.postAa = 1; mSettings.effects = 1; break;
         }
         mSettings.renderHeight = h;
         mSettings.resolution = h == 0 || screen[1] <= 0 ? 100 : Math.round(h * 100f / screen[1]);
@@ -1285,6 +1355,8 @@ public class LauncherActivity extends Activity {
             new String[] { "Off", "FXAA" }, mSettings.postAa, which -> mSettings.postAa = which);
         choice("Graphics quality", "Texture detail, shadows and effects", T5Settings.QUALITY_LABELS, mSettings.quality,
             which -> mSettings.quality = which);
+        choice("Effects", "Fewer particles in fire, smoke and light beams: helps weak GPUs when an effect fills the screen",
+            T5Settings.EFFECTS_LABELS, mSettings.effects, which -> mSettings.effects = which);
 
         section("SMOOTHNESS");
         choice("FPS limit", "A lower limit keeps the device cooler and the frame rate steadier", T5Settings.FPS_LABELS,
@@ -1333,8 +1405,12 @@ public class LauncherActivity extends Activity {
     private void buildControls() {
         section("CONTROLLER");
         card("Connected controller", null, connectedController(), null, null);
-        card("Button mapping", "Choose which button does what", mSettings.padMap == null || mSettings.padMap.isEmpty()
-            ? "Default" : "Custom", chevron(), v -> showMapping());
+        choice("Controller type", T5Settings.PAD_PROFILE_HINTS[mSettings.padProfile], T5Settings.PAD_PROFILES,
+            mSettings.padProfile, which -> mSettings.setPadProfile(which));
+        boolean defaultMap = mSettings.padMap == null
+            || mSettings.padMap.equals(T5Settings.PAD_PROFILE_DEFAULT_MAPS[mSettings.padProfile]);
+        card("Button mapping", "Choose which button does what. Each controller type keeps its own",
+            (defaultMap ? "Default" : "Custom") + " · " + T5Settings.PAD_PROFILES[mSettings.padProfile], chevron(), v -> showMapping());
         toggle("Swap sticks", "Left-handed: move with the right stick, look with the left", mSettings.padSwap,
             v -> mSettings.padSwap = v != 0);
         section("VIBRATION");
@@ -1348,8 +1424,13 @@ public class LauncherActivity extends Activity {
         choice("Virtual controls", "When the touch buttons are shown",
             new String[] { "Automatic (hidden with a controller)", "Always visible", "Off" },
             mSettings.virtualControls, which -> mSettings.virtualControls = which);
-        card("Edit layout", "Move and resize the on-screen buttons (also in game: Pause > Touch controls layout)", null,
-            chevron(), v -> showTouchLayout());
+        card("Edit layout", "Move and resize the on-screen buttons. Campaign, Zombies and Multiplayer each keep their own "
+            + "layout (also in game: Pause > Touch controls layout)", null, chevron(), v ->
+            new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Edit the layout for")
+                .setItems(new String[] { "Campaign", "Zombies", "Multiplayer" },
+                    (d, which) -> showTouchLayout(new String[] { "sp", "zm", "mp" }[which]))
+                .show());
         slider("Opacity", null, 10, 100, mSettings.touchOpacity, "%", v -> mSettings.touchOpacity = v);
         slider("Size", null, 60, 160, mSettings.touchScale, "%", v -> mSettings.touchScale = v);
         slider("Look speed", "How fast the camera turns when you drag", 20, 400, mSettings.touchLook, "%",
@@ -1383,6 +1464,19 @@ public class LauncherActivity extends Activity {
 
     /** Black Ops' own achievements, as the game saved them (src/t5/t5_achievements.cpp): home/achievements.txt */
     private void buildAchievements() {
+        Stats stats = readStats();
+        section("STATISTICS", stats.playSeconds == 0 ? "Counted from 0.14 on: play a map and they show up here"
+            : "Counted on this device from 0.14 on");
+        if (stats.playSeconds > 0) {
+            card("Time played", null, duration(stats.playSeconds), null, null);
+            card("Kills", "Enemies you killed, in every mode", String.valueOf(stats.kills), null, null);
+            java.util.Collections.sort(stats.maps, (a, b) -> Long.compare(Long.parseLong(b[1]), Long.parseLong(a[1])));
+            for (String[] m : stats.maps) {
+                boolean zm = m[0].startsWith("zombie_");
+                card(mapTitle(m[0]), zm ? "Zombies" : null, duration(Long.parseLong(m[1]))
+                    + (zm && !m[2].equals("0") ? "  ·  best round " + m[2] : ""), null, null);
+            }
+        }
         java.util.List<String[]> got = new java.util.ArrayList<>();
         File f = new File(new File(T5Settings.root(), "home"), "achievements.txt");
         try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f))) {
@@ -1607,7 +1701,11 @@ public class LauncherActivity extends Activity {
         TextView title = text("CONTROLLER MAPPING", 24, TEXT, true);
         title.setPadding(dp(18), 0, 0, 0);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(outlinedButton("Reset", v -> { mSettings.padMap = ""; mSettings.save(this); showMapping(); }));
+        top.addView(outlinedButton("Reset", v -> {
+            mSettings.padMap = T5Settings.PAD_PROFILE_DEFAULT_MAPS[mSettings.padProfile];
+            mSettings.save(this);
+            showMapping();
+        }));
         root.addView(top);
         View line = new View(this);
         line.setBackgroundColor(ACCENT);
@@ -1620,14 +1718,15 @@ public class LauncherActivity extends Activity {
         mList.setPadding(0, dp(10), 0, dp(28));
         scroll.addView(mList);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        TextView hint = text("Select an action, then press the controller button you want for it.", 13, TEXT_DIM, false);
+        TextView hint = text("Profile: " + T5Settings.PAD_PROFILES[mSettings.padProfile]
+            + ". Select an action, then press the controller button you want for it.", 13, TEXT_DIM, false);
         hint.setPadding(dp(4), 0, 0, dp(8));
         mList.addView(hint);
         for (int i = 0; i < T5Settings.PAD_ACTIONS.length; ++i) {
             final String action = T5Settings.PAD_ACTIONS[i];
             final String label = T5Settings.PAD_ACTION_LABELS[i];
             String button = mSettings.padButtonFor(action);
-            TextView b = text(T5Settings.buttonLabel(button), 18, action.equals(button) ? TEXT : ACCENT, true);
+            TextView b = text(T5Settings.buttonLabel(button, mSettings.padProfile), 18, action.equals(button) ? TEXT : ACCENT, true);
             card(label, null, b, v -> captureButton(action, label));
         }
         setContentView(root);
@@ -2079,6 +2178,35 @@ public class LauncherActivity extends Activity {
 
     private void checkPreviousCrash() {
         File marker = T5Settings.marker(this);
+        File vkFailed = T5Settings.vulkanFailed(this);
+        if (vkFailed.exists() && mSettings.renderer == 0) {
+            // Vulkan could not start on this GPU: offer OpenGL ES rather than a bug report
+            vkFailed.delete();
+            marker.delete();
+            dumpLogcat("logcat-crash");
+            getWindow().getDecorView().postDelayed(() -> {
+                if (isFinishing())
+                    return;
+                new AlertDialog.Builder(this, dialogTheme())
+                    .setTitle("Vulkan could not start")
+                    .setMessage("This GPU's Vulkan driver could not run the game (\"Couldn't create a Direct3D device\"). "
+                        + "The OpenGL ES renderer usually works on these devices: switch to it, with the light Potato preset, and start again?\n\n"
+                        + "You can change it back in Settings > Graphics > Renderer.")
+                    .setPositiveButton("Use OpenGL ES", (d, w) -> {
+                        mSettings.renderer = 1;
+                        if (mSettings.quality != 3)
+                            applyPreset(0);   // Potato: the GL renderer decodes textures on the CPU on most Mali
+                        mSettings.save(this);
+                        showHome();
+                        play(null, null);
+                    })
+                    .setNeutralButton("Report a problem", (d, w) -> reportBug(true))
+                    .setNegativeButton("Not now", null)
+                    .show();
+            }, 3600);
+            return;
+        }
+        vkFailed.delete();
         if (!marker.exists())
             return;
         marker.delete();
@@ -2431,7 +2559,9 @@ public class LauncherActivity extends Activity {
     private void checkUpdates(boolean manual) {
         SharedPreferences up = updatePrefs();
         long now = System.currentTimeMillis();
-        if (!manual && now - up.getLong("lastCheck", 0) < UPDATE_INTERVAL)
+        // 0.14: once a newer release has been seen, it is offered at every start until it is installed
+        boolean pending = compareVersions(up.getString("latestTag", "0"), versionName()) > 0;
+        if (!manual && !pending && now - up.getLong("lastCheck", 0) < UPDATE_INTERVAL)
             return;
         if (manual)
             toast("Checking for updates...");
@@ -2472,7 +2602,12 @@ public class LauncherActivity extends Activity {
                         error = e.getMessage();
                 }
             }
-            up.edit().putLong("lastCheck", now).apply();
+            SharedPreferences.Editor ed = up.edit().putLong("lastCheck", now);
+            if (appRelease != null)
+                ed.putString("latestTag", appRelease.optString("tag_name"));
+            else if (error == null)
+                ed.remove("latestTag");
+            ed.apply();
             final JSONObject rel = appRelease;
             final DriverAsset drv = newDriver;
             final String err = error;
