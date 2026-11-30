@@ -2,6 +2,9 @@
 
 ## v0.15-alpha (in development)
 
+### Launcher
+- **New splash and loading screens** in the launcher's and website's style: dark grid with a scan line, the T5 logo in red corner brackets with a radar sweep, a glitching title and typed subtitle, boot lines with OK, corner readouts. The loading screen (next map, loaded save, restart with free memory) shows the map's name, what is happening and a scanning bar
+
 ### Testing
 - **Extra command line `+devmap <map>`** (or `+map <map>`) now starts Campaign & Zombies straight on that map, for example `+devmap river` for Crash Site. It was run before the main menu loaded and then lost
 

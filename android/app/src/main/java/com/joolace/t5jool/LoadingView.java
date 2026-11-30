@@ -7,9 +7,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
@@ -17,27 +15,29 @@ import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
 
 /**
- * Schermata di caricamento: copre il nero mentre il gioco riparte in un processo nuovo (nuova mappa, salvataggio
- * caricato: memoria pulita) e mentre il motore si avvia. Logo T5 che pulsa, un arco che gira, il nome della mappa e
- * una riga che spiega cosa succede. Sparisce con una dissolvenza quando il gioco disegna i primi frame (hide()).
+ * Loading screen (0.15, the launcher's "tactical HUD" look): covers the black while the game restarts in a new
+ * process (next map, a loaded save: memory freed) and while the engine starts. The T5 logo in its corner brackets
+ * with a radar sweep, the map's name, a line saying what is happening, a scanning bar and corner readouts. Fades
+ * out when the game draws its first frames (hide()).
  */
 public class LoadingView extends View {
-    private static final int ACCENT = Color.rgb(222, 52, 40);
-
     private final Bitmap mLogo;
     private final String mTitle;
     private final String mSubtitle;
+    private final String mCode;
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint mText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Typeface mHead = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private final ValueAnimator mAnim;
     private final long mStart = System.currentTimeMillis();
     private long mFadeStart = 0;
 
-    public LoadingView(Context ctx, String title, String subtitle) {
+    public LoadingView(Context ctx, String title, String subtitle, String code) {
         super(ctx);
         mLogo = BitmapFactory.decodeResource(ctx.getResources(), R.drawable.logo_t5);
         mTitle = title;
         mSubtitle = subtitle;
+        mCode = code;
         setBackgroundColor(Color.TRANSPARENT);
         mAnim = ValueAnimator.ofFloat(0f, 1f);
         mAnim.setDuration(1000);
@@ -46,16 +46,16 @@ public class LoadingView extends View {
         mAnim.addUpdateListener(a -> invalidate());
     }
 
-    /** Sopra tutto il contenuto dell'attivita'. */
+    /** Over all of the activity's content. */
     public static LoadingView show(android.app.Activity a, String cmd, boolean relaunch) {
-        LoadingView v = new LoadingView(a, titleFor(cmd), subtitleFor(cmd, relaunch));
+        LoadingView v = new LoadingView(a, titleFor(cmd), subtitleFor(cmd, relaunch), codeFor(cmd, relaunch));
         ViewGroup root = (ViewGroup) a.getWindow().getDecorView();
         root.addView(v, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         v.mAnim.start();
         return v;
     }
 
-    /** Dissolvenza e via (si puo' chiamare da qualunque thread). */
+    /** Fade out and go (from any thread). */
     public void hide() {
         post(() -> {
             if (mFadeStart == 0)
@@ -77,7 +77,7 @@ public class LoadingView extends View {
             parent.removeView(this);
     }
 
-    // i tocchi passano al gioco solo dopo che la schermata e' sparita
+    // touches reach the game only once the screen is gone
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         return mFadeStart == 0;
@@ -103,6 +103,17 @@ public class LoadingView extends View {
         if (relaunch)
             return "Restarting with free memory for the next map";
         return "Starting";
+    }
+
+    /** the top-left code: what kind of start this is */
+    static String codeFor(String cmd, boolean relaunch) {
+        if (cmd != null && cmd.contains("t5save_continue 1"))
+            return "OP // RESUME";
+        if (cmd != null && cmd.contains("connect "))
+            return "OP // LINK";
+        if (relaunch)
+            return "OP // MEMORY FLUSH";
+        return "OP // BOOT";
     }
 
     private static String argAfter(String cmd, String word) {
@@ -137,7 +148,7 @@ public class LoadingView extends View {
     protected void onDraw(Canvas c) {
         final long now = System.currentTimeMillis();
         final float t = (now - mStart) / 1000f;
-        float alpha = Math.min(1f, (now - mStart) / 250f); // entra in fretta: copre subito il nero
+        float alpha = Math.min(1f, (now - mStart) / 250f); // comes in fast: covers the black at once
         if (mFadeStart != 0) {
             float f = (now - mFadeStart) / 400f;
             if (f >= 1f) {
@@ -148,49 +159,66 @@ public class LoadingView extends View {
         }
         final int w = getWidth(), h = getHeight();
         final float u = Math.min(w, h) / 720f;
-        final int a = (int) (255 * alpha);
 
-        mPaint.setShader(null);
-        mPaint.setColor(Color.argb(a, 8, 8, 10));
-        c.drawRect(0, 0, w, h, mPaint);
-        float pulse = 0.8f + 0.2f * (float) Math.sin(t * 2.6);
-        mPaint.setShader(new RadialGradient(w / 2f, h * 0.42f, Math.max(w, h) * 0.5f,
-            Color.argb((int) (80 * pulse * alpha), 150, 20, 16), Color.TRANSPARENT, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, w, h, mPaint);
-        mPaint.setShader(null);
+        HudFx.background(c, mPaint, w, h, u, t, alpha);
 
-        // logo che respira, dentro un arco che gira
-        final float cx = w / 2f, cy = h * 0.42f;
-        final float r = 110 * u;
+        // logo in brackets, radar behind, brackets "breathing" a little
+        final float cx = w / 2f, cy = h * 0.40f;
+        final float half = 105 * u * (1f + 0.02f * (float) Math.sin(t * 3));
+        RectF frame = new RectF(cx - half, cy - half, cx + half, cy + half);
+        HudFx.radar(c, mPaint, cx, cy, 82 * u, t, alpha);
+        HudFx.brackets(c, mPaint, frame, 40 * u, 5 * u, 1f, HudFx.alpha(HudFx.ACCENT, alpha));
         if (mLogo != null) {
-            float s = (r * 1.25f) / Math.max(mLogo.getWidth(), mLogo.getHeight()) * (0.96f + 0.04f * pulse);
-            float lw = mLogo.getWidth() * s, lh = mLogo.getHeight() * s;
-            mPaint.setAlpha(a);
+            float lh = 120 * u, lw = lh * mLogo.getWidth() / mLogo.getHeight();
+            mPaint.setShader(null);
+            mPaint.setAlpha((int) (255 * alpha));
             c.drawBitmap(mLogo, null, new RectF(cx - lw / 2, cy - lh / 2, cx + lw / 2, cy + lh / 2), mPaint);
             mPaint.setAlpha(255);
         }
-        Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
-        arc.setStyle(Paint.Style.STROKE);
-        arc.setStrokeCap(Paint.Cap.ROUND);
-        arc.setStrokeWidth(6 * u);
-        arc.setColor(Color.argb((int) (60 * alpha), 255, 255, 255));
-        RectF ring = new RectF(cx - r, cy - r, cx + r, cy + r);
-        c.drawOval(ring, arc);
-        arc.setColor(Color.argb(a, Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT)));
-        float start = (t * 300f) % 360f;
-        float sweep = 70f + 50f * (float) Math.sin(t * 3.1);
-        c.drawArc(ring, start, sweep, false, arc);
 
-        // testi
+        // map name, then what is happening, with typing dots
         mText.setTextAlign(Paint.Align.CENTER);
-        mText.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        mText.setTextSize(40 * u);
-        mText.setColor(Color.argb(a, 240, 240, 240));
-        c.drawText(mTitle, cx, cy + r + 80 * u, mText);
-        mText.setTypeface(Typeface.DEFAULT);
-        mText.setTextSize(21 * u);
-        mText.setColor(Color.argb((int) (a * 0.7f), 220, 220, 220));
+        mText.setTypeface(mHead);
+        mText.setTextSize(46 * u);
+        mText.setLetterSpacing(0.10f);
+        mText.setColor(HudFx.alpha(HudFx.TEXT, alpha));
+        float ty = cy + half + 76 * u;
+        c.drawText(mTitle.toUpperCase(java.util.Locale.US), cx, ty, mText);
+        mText.setTypeface(Typeface.MONOSPACE);
+        mText.setTextSize(16 * u);
+        mText.setLetterSpacing(0.14f);
+        mText.setColor(HudFx.alpha(HudFx.DIM, alpha));
         int dots = (int) (t * 2.5f) % 4;
-        c.drawText(mSubtitle + "...".substring(0, dots) + "   ".substring(0, 3 - dots), cx, cy + r + 118 * u, mText);
+        c.drawText(mSubtitle.toUpperCase(java.util.Locale.US) + "...".substring(0, dots) + "   ".substring(0, 3 - dots),
+            cx, ty + 36 * u, mText);
+
+        // scanning bar: a red segment sweeping a grey track
+        float bw = Math.min(w * 0.5f, 420 * u), bx = cx - bw / 2, byy = ty + 64 * u;
+        mPaint.setShader(null);
+        mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setColor(Color.argb((int) (40 * alpha), 255, 255, 255));
+        c.drawRect(bx, byy, bx + bw, byy + 3 * u, mPaint);
+        float pos = (float) (0.5 - 0.5 * Math.cos(t * 2.2));
+        float seg = bw * 0.28f;
+        mPaint.setColor(HudFx.alpha(HudFx.ACCENT, alpha));
+        c.drawRect(bx + (bw - seg) * pos, byy, bx + (bw - seg) * pos + seg, byy + 3 * u, mPaint);
+
+        // corner readouts
+        mText.setTextSize(13 * u);
+        mText.setLetterSpacing(0.18f);
+        mText.setColor(HudFx.alpha(HudFx.MUTED, alpha));
+        mText.setTextAlign(Paint.Align.LEFT);
+        c.drawText(mCode, 36 * u, 46 * u, mText);
+        mText.setTextAlign(Paint.Align.RIGHT);
+        c.drawText("T5JOOL", w - 36 * u, 46 * u, mText);
+        mText.setTextAlign(Paint.Align.LEFT);
+        c.drawText(String.format(java.util.Locale.US, "T+%05.1fs", t), 36 * u, h - 34 * u, mText);
+        // a status dot that blinks, bottom right
+        mText.setTextAlign(Paint.Align.RIGHT);
+        mText.setColor(HudFx.alpha(HudFx.MUTED, alpha));
+        c.drawText("WORKING", w - 36 * u, h - 34 * u, mText);
+        float dotX = w - 36 * u - mText.measureText("WORKING") - 14 * u;
+        mPaint.setColor(HudFx.alpha(HudFx.GREEN, alpha * (((int) (t * 2)) % 2 == 0 ? 1f : 0.3f)));
+        c.drawCircle(dotX, h - 39 * u, 4 * u, mPaint);
     }
 }
