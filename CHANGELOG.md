@@ -22,6 +22,9 @@
 - **No more stretched picture on wide phones**: the game capped the aspect ratio at 16:9, so on 19.5:9, 20:9 and wider screens the image was stretched sideways. It now uses the screen's own shape, with a wider view
 - **Upscaler for OpenGL ES**: with a render resolution below the screen's, the image can now be enlarged with adaptive sharpening (Settings > Graphics > Upscaler: Sharpened, with the usual sharpness setting) instead of a plain bilinear stretch. Sharper at the low resolutions weak phones use, for one extra full-screen pass
 
+### Mods
+- **Mods with their own weapon files no longer crash at start** (DarkColorTower, Renaissance and others with custom weapons): the weapon and flame table text files a mod ships were read with the original 32-bit field positions, so on the 64-bit engine most values landed in the wrong place. Their names, ammo, models and animations now go where the game expects them
+
 ### Multiplayer
 - **"The host rejected the custom classes"** no longer ends the connection. When the host's stats layout differs from yours (other game files, a mod, another version), you join with the default classes instead, and the host lets you in
 

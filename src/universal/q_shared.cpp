@@ -1246,6 +1246,7 @@ bool __cdecl KeyValueToField(
                 {
                     *(FxEffectDef **)&pStruct[pField->iOffset] = (FxEffectDef*)FX_Register(pszKeyValue);
                 }
+                return 1; // T5Jool: falling through overwrote the effect with a material
             case 0xB:
             case 0xC:
                 if (!IsDedicatedServer())
@@ -1256,14 +1257,14 @@ bool __cdecl KeyValueToField(
             case 0xA:
                 I_strncpyz(dest, pszKeyValue, 0x2000);
                 v12 = R_RegisterModel(dest);
-                *(unsigned int *)&pStruct[pField->iOffset] = (unsigned int)(uintptr_t)v12;
+                *(XModel **)&pStruct[pField->iOffset] = v12; // T5Jool: full pointer on 64-bit
                 if ( v12 )
                     return 1;
                 result = 0;
                 break;
             case 0xD:
                 I_strncpyz(name, pszKeyValue, 245);
-                *(unsigned int *)&pStruct[pField->iOffset] = (unsigned int)(uintptr_t)PhysPreset_Register(name);
+                *(PhysPreset **)&pStruct[pField->iOffset] = PhysPreset_Register(name); // T5Jool: full pointer
                 return 1;
             case 0xE:
                 *(_WORD *)&pStruct[pField->iOffset] = SL_GetLowercaseString(pszKeyValue, 0, SCRIPTINSTANCE_SERVER);

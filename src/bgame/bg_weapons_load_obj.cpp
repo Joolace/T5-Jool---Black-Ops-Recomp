@@ -1213,7 +1213,7 @@ void __cdecl InitFlameTable(flameTable *fTable)
     while ( iField < 119 )
     {
         if ( !pField->iFieldType )
-            *(unsigned int *)((char *)&fTable->flameVar_streamChunkGravityStart + pField->iOffset) = (unsigned int)(uintptr_t)"";
+            *(const char **)((char *)&fTable->flameVar_streamChunkGravityStart + pField->iOffset) = ""; // T5Jool: full pointer
         ++iField;
         ++pField;
     }
@@ -2255,7 +2255,7 @@ char __cdecl BG_WeaponUpdateField(const char *weaponName, char *keyValue)
     if ( w )
     {
         weapVariantDef = (WeaponVariantDef *)BG_GetWeaponVariantDef(w);
-        memcpy(&weapFullDef, weapVariantDef, 0xE4u);
+        memcpy(&weapFullDef, weapVariantDef, sizeof(WeaponVariantDef)); // T5Jool: was the x86 size
         memcpy(&weapFullDef.weapDef, weapVariantDef->weapDef, sizeof(weapFullDef.weapDef));
         if ( !ParseConfigStringToStruct(
                         (unsigned __int8 *)&weapFullDef,
@@ -2320,3 +2320,87 @@ WeaponVariantDef *__cdecl BG_LoadDefaultWeaponVariantDef_FastFile()
     return DB_FindXAssetHeader(ASSET_TYPE_WEAPON, (char*)"none", 1, -1).weapon;
 }
 
+
+#ifdef KISAK_64BIT
+// T5Jool: weapon and flame table text files (WEAPONFILE in a mod's iwd or raw
+// folder) are parsed through weaponDefFields/flameTableFields, whose offsets
+// are the retail x86 ones. On LP64 every field past the first pointer landed
+// in the wrong place (a pointer read back 4 bytes off: crash in
+// BG_SetupWeaponDefAmmoIndexes, missing graphs, ...). The tables are remapped
+// once, before anything parses, with the converter's x86 -> LP64 layout.
+#include <flame/flame_system.h>
+#include "bg_weapons_layout64.h"
+#include <cstddef>
+namespace
+{
+using namespace bgLayout64;
+template <size_t NF, size_t NP>
+int MapStruct(int x86, const uint32_t (&flat)[NF][3], const uint32_t (&ptrs)[NP][2])
+{
+    for (const auto &r : flat)
+        if ((uint32_t)x86 >= r[0] && (uint32_t)x86 < r[0] + r[2])
+            return int(r[1] + (x86 - r[0]));
+    for (const auto &p : ptrs)
+        if ((uint32_t)x86 == p[0])
+            return int(p[1]);
+    return -1;
+}
+// WeaponFullDef: variant, def, then arrays (x86 start, LP64 start, x86 element, LP64 element).
+int MapWeaponFullDef(int x86)
+{
+    if (x86 < X86SZ_WEAPONVARIANTDEF)
+        return MapStruct(x86, kWeaponVariantDefFlat, kWeaponVariantDefPtrs);
+    if (x86 < X86SZ_WEAPONVARIANTDEF + X86SZ_WEAPONDEF)
+    {
+        const int o = MapStruct(x86 - X86SZ_WEAPONVARIANTDEF, kWeaponDefFlat, kWeaponDefPtrs);
+        return o < 0 ? -1 : int(offsetof(WeaponFullDef, weapDef)) + o;
+    }
+    struct Arr
+    {
+        int x86, size, elem64, elem86;
+        size_t lp;
+    };
+    const Arr arrays[] = {
+        {2284, 16 * 4, 8, 4, offsetof(WeaponFullDef, gunXModel)},
+        {2348, 66 * 4, 8, 4, offsetof(WeaponFullDef, szXAnims)},
+        {2612, 32 * 2, 2, 2, offsetof(WeaponFullDef, hideTags)},
+        {2676, 20 * 2, 2, 2, offsetof(WeaponFullDef, notetrackSoundMapKeys)},
+        {2716, 20 * 2, 2, 2, offsetof(WeaponFullDef, notetrackSoundMapValues)},
+        {2756, 16 * 4, 8, 4, offsetof(WeaponFullDef, worldModel)},
+        {2820, 31 * 4, 4, 4, offsetof(WeaponFullDef, parallelBounce)},
+        {2944, 31 * 4, 4, 4, offsetof(WeaponFullDef, perpendicularBounce)},
+        {3068, 19 * 4, 4, 4, offsetof(WeaponFullDef, locationDamageMultipliers)},
+    };
+    for (const auto &a : arrays)
+        if (x86 >= a.x86 && x86 < a.x86 + a.size)
+        {
+            if ((x86 - a.x86) % a.elem86)
+                return -1;
+            return int(a.lp) + (x86 - a.x86) / a.elem86 * a.elem64;
+        }
+    return -1;
+}
+struct RemapFieldTables
+{
+    RemapFieldTables()
+    {
+        static_assert(sizeof(WeaponVariantDef) == SZ_WEAPONVARIANTDEF, "WeaponVariantDef layout");
+        static_assert(sizeof(WeaponDef) == SZ_WEAPONDEF, "WeaponDef layout");
+        static_assert(sizeof(flameTable) == SZ_FLAMETABLE, "flameTable layout");
+        static_assert(offsetof(WeaponFullDef, weapDef) == SZ_WEAPONVARIANTDEF, "WeaponFullDef layout");
+        for (auto &f : weaponDefFields)
+            f.iOffset = Map(f.iOffset, MapWeaponFullDef(f.iOffset), f.szName);
+        for (auto &f : flameTableFields)
+            f.iOffset = Map(f.iOffset, MapStruct(f.iOffset, kFlameTableFlat, kFlameTablePtrs), f.szName);
+    }
+    static int Map(int x86, int lp64, const char *name)
+    {
+        if (lp64 >= 0)
+            return lp64;
+        // Unknown (never expected): keep the field away from live data.
+        fprintf(stderr, "T5Jool: weapon field '%s' (x86 offset %d) has no 64-bit slot\n", name, x86);
+        return x86;
+    }
+} remapFieldTables;
+} // namespace
+#endif
