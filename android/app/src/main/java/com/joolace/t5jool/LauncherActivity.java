@@ -2000,12 +2000,16 @@ public class LauncherActivity extends Activity {
         List<File> todo = new ArrayList<>();
         List<File> targets = new ArrayList<>();
         int emptied = 0;
+        String firstEmpty = null;
         for (File ff : all) {
             File out = new File(kbz, zoneName(ff) + ".kbz");
             if (ff.length() == 0) {
-                // emptied by "Shrink game files": its .kbz is the zone now (missing only if kbz/ was deleted)
-                if (!out.isFile())
+                // emptied by "Shrink game files" (its .kbz is the zone now), or a copy that did not finish
+                if (!out.isFile()) {
+                    if (firstEmpty == null)
+                        firstEmpty = ff.getName();
                     ++emptied;
+                }
                 continue;
             }
             if (!out.isFile() || out.lastModified() < ff.lastModified()) {
@@ -2026,8 +2030,21 @@ public class LauncherActivity extends Activity {
                     }
                 }
         }
-        if (emptied > 0)
-            toast(emptied + " zones were emptied to save space but their .kbz is gone: copy zone/ from the PC again");
+        if (emptied > 0) {
+            // T5Jool: a 0 KB .ff is not always ours: a copy from the PC (MTP, a cable unplugged, a full phone,
+            // an archive that failed to extract) leaves empty files too
+            final String msg = mSettings.shrinkZones
+                ? emptied + " zone files were emptied by \"Shrink game files\", but their converted copy in kbz/ is "
+                  + "gone. Copy the zone folder from your PC again."
+                : emptied + " zone files are empty (0 KB), for example " + firstEmpty + ". The copy from your PC did "
+                  + "not finish (phone full, cable unplugged, or an archive that failed to extract). Copy the zone "
+                  + "folder from your PC again, and check that the files have their full size.";
+            new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Empty game files")
+                .setMessage(msg)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+        }
         if (todo.isEmpty()) {
             then.run();
             return;

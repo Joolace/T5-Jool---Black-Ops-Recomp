@@ -16,6 +16,7 @@
 
 ### Launcher
 - **New splash and loading screens** in the launcher's and website's style: dark grid with a scan line, the T5 logo in red corner brackets with a radar sweep, a glitching title and typed subtitle, boot lines with OK, corner readouts. The loading screen (next map, loaded save, restart with free memory) shows the map's name, what is happening and a scanning bar
+- **Empty game files**: zone files of 0 KB (a copy from the PC that did not finish) are now reported as such, with one of their names. The launcher used to blame "Shrink game files" even when it was off
 
 ### Controls
 - **Settings > On-screen controls > Aim while holding Fire and Aim**: turn it off and dragging a finger on the Fire or Aim button no longer moves the camera, so those buttons only fire and aim
