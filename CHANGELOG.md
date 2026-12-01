@@ -1,6 +1,9 @@
 # Changelog
 
-## v0.15-alpha (in development)
+## v0.15-alpha
+*December 2026*
+
+> A T5Jool server directory next to the OpenBLOPS one, the Crash Site boats fixed after a checkpoint, mods with custom weapons that start again, new splash and loading screens, a sharper upscaler for OpenGL ES and no more stretched picture on wide phones.
 
 ### Online
 - **T5Jool server directory** next to the OpenBLOPS one: the server browser lists the matches of both, and a public match you host is listed on both (a match found on both is shown once). The T5Jool directory also relays the connection when a direct join fails. The server is in `tools/directory`; `+set bo1_directory2 ""` turns it off
@@ -8,11 +11,11 @@
 ### Campaign
 - **Crash Site (river): the boats work again after a checkpoint.** Dying and coming back from a checkpoint left the boats stuck, so the mission could not go on. The checkpoint saved a stale position for vehicle bodies and did not reattach a boat to its path when the path started again. Fix contributed by a player
 
+### Mods
+- **Mods with their own weapon files no longer crash at start** (DarkColorTower, Renaissance and others with custom weapons): the weapon and flame table text files a mod ships were read with the original 32-bit field positions, so on the 64-bit engine most values landed in the wrong place. Their names, ammo, models and animations now go where the game expects them
+
 ### Launcher
 - **New splash and loading screens** in the launcher's and website's style: dark grid with a scan line, the T5 logo in red corner brackets with a radar sweep, a glitching title and typed subtitle, boot lines with OK, corner readouts. The loading screen (next map, loaded save, restart with free memory) shows the map's name, what is happening and a scanning bar
-
-### Testing
-- **Extra command line `+devmap <map>`** (or `+map <map>`) now starts Campaign & Zombies straight on that map, for example `+devmap river` for Crash Site. It was run before the main menu loaded and then lost
 
 ### Controls
 - **Settings > On-screen controls > Aim while holding Fire and Aim**: turn it off and dragging a finger on the Fire or Aim button no longer moves the camera, so those buttons only fire and aim
@@ -22,11 +25,11 @@
 - **No more stretched picture on wide phones**: the game capped the aspect ratio at 16:9, so on 19.5:9, 20:9 and wider screens the image was stretched sideways. It now uses the screen's own shape, with a wider view
 - **Upscaler for OpenGL ES**: with a render resolution below the screen's, the image can now be enlarged with adaptive sharpening (Settings > Graphics > Upscaler: Sharpened, with the usual sharpness setting) instead of a plain bilinear stretch. Sharper at the low resolutions weak phones use, for one extra full-screen pass
 
-### Mods
-- **Mods with their own weapon files no longer crash at start** (DarkColorTower, Renaissance and others with custom weapons): the weapon and flame table text files a mod ships were read with the original 32-bit field positions, so on the 64-bit engine most values landed in the wrong place. Their names, ammo, models and animations now go where the game expects them
-
 ### Multiplayer
 - **"The host rejected the custom classes"** no longer ends the connection. When the host's stats layout differs from yours (other game files, a mod, another version), you join with the default classes instead, and the host lets you in
+
+### Testing
+- **Extra command line `+devmap <map>`** (or `+map <map>`) now starts Campaign & Zombies straight on that map, for example `+devmap river` for Crash Site. It was run before the main menu loaded and then lost
 
 ## v0.14-alpha
 *November 2026*
