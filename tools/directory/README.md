@@ -17,11 +17,11 @@ sudo cp t5jool_directory.py /opt/t5jool/
 sudo cp t5jool-directory.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now t5jool-directory
-sudo ufw allow 3076:3092/udp        # or the provider's firewall panel
+sudo ufw allow 3076/udp; sudo ufw allow 3100:3115/udp       # or the provider's firewall panel
 journalctl -u t5jool-directory -f   # hosts, joins and relays
 ```
 
-Ports: 3076 is the directory, 3077-3092 are relays (one per joining player
+Ports: 3076 is the directory, 3100-3115 are relays (one per joining player
 that needs one). Change both in the service file and in `bo1_directory2`.
 
 ## Test from the game

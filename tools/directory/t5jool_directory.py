@@ -5,7 +5,7 @@ Speaks the T5IX1 protocol used by the game's server browser
 (src/openblops_directory), so the game can list it next to the OpenBLOPS
 directory. Python 3.8+, standard library only.
 
-    python3 t5jool_directory.py --port 3076 --relay-ports 3077-3092
+    python3 t5jool_directory.py --port 3076 --relay-ports 3100-3115
 
 Open the directory port and the relay range for UDP in the firewall.
 """
@@ -323,7 +323,7 @@ async def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--bind", default="0.0.0.0")
     p.add_argument("--port", type=int, default=3076)
-    p.add_argument("--relay-ports", default="3077-3092", help="UDP range for relays, e.g. 3077-3092")
+    p.add_argument("--relay-ports", default="3100-3115", help="UDP range for relays, e.g. 3100-3115")
     p.add_argument("--no-relay", action="store_true")
     p.add_argument("--rate", type=int, default=40, help="packets per second per IP")
     p.add_argument("--verbose", action="store_true")
