@@ -3,6 +3,6 @@
 #pragma once
 #define T5JOOL_VERSION "0.15-alpha"
 #define T5JOOL_VERSION_CODE 16
-// server principale della lista dei server online (tools/master/t5jool_master.py), "host:porta"; "" = solo LAN.
-// Si puo' cambiare senza ricompilare con +set bo1_master host:porta.
-#define T5JOOL_MASTER "187.126.23.39:3076"
+// Directory T5Jool della lista server online (tools/directory/t5jool_directory.py), "IPv4:porta UDP";
+// affianca quella di OpenBLOPS (bo1_directory). "" = solo OpenBLOPS. Senza ricompilare: +set bo1_directory2 IP:porta.
+#define T5JOOL_DIRECTORY "187.126.23.39:3076"

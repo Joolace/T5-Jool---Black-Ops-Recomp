@@ -2,6 +2,9 @@
 
 ## v0.15-alpha (in development)
 
+### Online
+- **T5Jool server directory** next to the OpenBLOPS one: the server browser lists the matches of both, and a public match you host is listed on both (a match found on both is shown once). The T5Jool directory also relays the connection when a direct join fails. The server is in `tools/directory`; `+set bo1_directory2 ""` turns it off
+
 ### Launcher
 - **New splash and loading screens** in the launcher's and website's style: dark grid with a scan line, the T5 logo in red corner brackets with a radar sweep, a glitching title and typed subtitle, boot lines with OK, corner readouts. The loading screen (next map, loaded save, restart with free memory) shows the map's name, what is happening and a scanning bar
 

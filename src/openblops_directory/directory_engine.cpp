@@ -36,6 +36,12 @@
 #ifndef BO1_DIRECTORY_DEFAULT
 #define BO1_DIRECTORY_DEFAULT ""
 #endif
+#ifdef T5_POSIX
+#include <t5jool_version.h>
+#endif
+#ifndef T5JOOL_DIRECTORY
+#define T5JOOL_DIRECTORY ""
+#endif
 namespace
 {
 using namespace bo1dir;
@@ -44,14 +50,90 @@ constexpr GameMode gameMode = GameMode::Zombies;
 #else
 constexpr GameMode gameMode = GameMode::Multiplayer;
 #endif
-std::unique_ptr<Client> client;
-const dvar_t *enabled, *publish, *address, *cohort, *relay, *forceRelay, *publicName;
-std::string selectedAddress, selectedCohort, lastStatus;
+// T5Jool: up to two directories (bo1_directory, bo1_directory2). Both are
+// queried and their lists merged; a published match goes to both.
+constexpr int kDirs = 2;
+std::unique_ptr<Client> dirClients[kDirs];
+const dvar_t *enabled, *publish, *address, *address2, *cohort, *relay, *forceRelay, *publicName;
+std::string selectedAddress, selectedAddress2, selectedCohort, lastStatus, shownStatus;
+std::string lastClientStatus[kDirs];
+// Merged browser rows: (directory, row in that directory).
+struct RowRef
+{
+    int dir;
+    size_t row;
+};
+std::vector<RowRef> merged;
+uint64_t mergedFrom = ~0ull;
+bool AnyClient()
+{
+    for (auto &c : dirClients)
+        if (c)
+            return true;
+    return false;
+}
+bool AnyRefreshing()
+{
+    for (auto &c : dirClients)
+        if (c && c->Refreshing())
+            return true;
+    return false;
+}
+uint64_t RevisionSum()
+{
+    uint64_t r = 0;
+    for (int i = 0; i < kDirs; ++i)
+        r |= uint64_t(dirClients[i] ? dirClients[i]->Revision() + 1u : 0u) << (32 * i);
+    return r;
+}
+bool SameMatch(const Row &a, const Row &b)
+{
+    return a.name == b.name && a.map == b.map && a.gametype == b.gametype && a.mod == b.mod &&
+           a.players == b.players && a.capacity == b.capacity && a.password == b.password;
+}
+// Our own directory first. A T5Jool host is listed on both, so a row of the
+// other directory that matches one of ours (one for one) is shown once.
+void Merge()
+{
+    const uint64_t rev = RevisionSum();
+    if (rev == mergedFrom)
+        return;
+    mergedFrom = rev;
+    merged.clear();
+    std::vector<bool> used;
+    if (dirClients[1])
+    {
+        used.assign(dirClients[1]->Rows().size(), false);
+        for (size_t i = 0; i < dirClients[1]->Rows().size(); ++i)
+            merged.push_back({1, i});
+    }
+    if (dirClients[0])
+        for (size_t i = 0; i < dirClients[0]->Rows().size(); ++i)
+        {
+            const Row &r = dirClients[0]->Rows()[i];
+            bool dup = false;
+            for (size_t k = 0; k < used.size() && !dup; ++k)
+                if (!used[k] && SameMatch(dirClients[1]->Rows()[k], r))
+                    used[k] = dup = true;
+            if (!dup)
+                merged.push_back({0, i});
+        }
+}
+const Row &MergedRow(size_t i)
+{
+    return dirClients[merged[i].dir]->Rows()[merged[i].row];
+}
+size_t MergedCount()
+{
+    Merge();
+    return merged.size();
+}
 std::string passwordJoinId;
 unsigned passwordJoinGeneration = 0;
-unsigned lastRevision = ~0u, lastGeneration = 0;
+uint64_t lastRevision = ~0ull;
+unsigned lastGeneration = 0;
 std::atomic<unsigned> generation{1};
-std::atomic<uint64_t> pinnedDirectory{0};
+std::atomic<uint64_t> pinnedDirectory{0}, pinnedDirectory2{0};
 uint64_t Packed(Endpoint e)
 {
     return (uint64_t(e.ip[0]) << 40) | (uint64_t(e.ip[1]) << 32) | (uint64_t(e.ip[2]) << 24) |
@@ -88,7 +170,11 @@ void PrintStatus()
     Com_Printf(14, "Directory state: enabled=%d publish=%d server=%d state=%d map='%s' source=%d rows=%d\n",
                enabled ? enabled->current.enabled : 0, publish ? publish->current.enabled : 0,
                com_sv_running->current.enabled, (int)sv.state, Dvar_GetString("mapname"),
-               Dvar_GetInt("ui_netSource"), client ? (int)client->Rows().size() : 0);
+               Dvar_GetInt("ui_netSource"), (int)MergedCount());
+    for (int i = 0; i < kDirs; ++i)
+        if (dirClients[i])
+            Com_Printf(14, "Directory %d: %s rows=%d (%s)\n", i + 1, i ? selectedAddress2.c_str() : "community",
+                       (int)dirClients[i]->Rows().size(), dirClients[i]->Status().c_str());
 }
 uint64_t Now()
 {
@@ -181,6 +267,8 @@ void Initialize()
     address = _Dvar_RegisterString("bo1_directory", BO1_DIRECTORY_DEFAULT, 0,
                                    "Directory numeric IPv4:UDP-port (no blocking DNS)");
     ForgetSavedAddress();
+    address2 = _Dvar_RegisterString("bo1_directory2", T5JOOL_DIRECTORY, 0,
+                                    "Second directory numeric IPv4:UDP-port (T5Jool), empty = off");
 #ifdef KISAK_SP
     const char *defaultCohort = "openblops-zombies-v1";
 #else
@@ -202,13 +290,13 @@ void Initialize()
 }
 void UpdateRows()
 {
-    if (!client || lastRevision == client->Revision())
+    if (!AnyClient() || lastRevision == RevisionSum())
         return;
-    lastRevision = client->Revision();
-    cls.numunrankedservers = (int)client->Rows().size();
+    lastRevision = RevisionSum();
+    cls.numunrankedservers = (int)MergedCount();
     for (int i = 0; i < cls.numunrankedservers; ++i)
     {
-        const Row &r = client->Rows()[i];
+        const Row &r = MergedRow(i);
         auto &s = cls.unrankedServers[i];
         s = {};
         s.adr.type = NA_BAD;
@@ -248,7 +336,7 @@ bool TryOpenBrowser()
     Dvar_SetIntByName("ui_netSource", 0);
     Menus_OpenByName(0, &ui->uiDC, "server_browser_unranked");
     // Its stock onOpen can already have called PopulateServers.
-    if (!client->Refreshing() && client->Rows().empty())
+    if (!AnyRefreshing() && !MergedCount())
         UI_StartServerRefresh(0, ui->uiDC.contextIndex, 1);
     Com_Printf(14, "Directory: opened community Unranked browser\n");
     return true;
@@ -407,31 +495,31 @@ bool Directory_HandleControllerKey(int localClientNum, UiContext *dc, menuDef_t 
 
 bool Directory_UpdateBrowserCounts()
 {
-    if (!client || !cls.uiStarted || !Directory_Source(Dvar_GetInt("ui_netSource"))) return false;
+    if (!AnyClient() || !cls.uiStarted || !Directory_Source(Dvar_GetInt("ui_netSource"))) return false;
     int players = 0;
-    for (const auto &row : client->Rows()) players += row.players;
+    for (size_t i = 0; i < MergedCount(); ++i) players += MergedRow(i).players;
     Dvar_SetStringByName("ui_browserPlayerCount", UI_ReplaceConversionInt(
         UI_SafeTranslateString("PLATFORM_PLAYERS_ONLINE"), players));
     Dvar_SetStringByName("ui_browserDedicatedServerCount", UI_ReplaceConversionInt(
-        UI_SafeTranslateString("PLATFORM_ALL_SERVERS"), int(client->Rows().size())));
+        UI_SafeTranslateString("PLATFORM_ALL_SERVERS"), int(MergedCount())));
     return true;
 }
 bool Directory_IsRow(int source, int index)
 {
-    return Directory_Source(source) && client && index >= 0 && index < (int)client->Rows().size() &&
+    return Directory_Source(source) && AnyClient() && index >= 0 && index < (int)MergedCount() &&
            index < cls.numunrankedservers;
 }
 const char *Directory_Status()
 {
-    const std::string &status = client ? client->Status() : lastStatus;
+    const std::string &status = AnyClient() ? shownStatus : lastStatus;
     const char *localized = SEH_LocalizePortText(status.c_str());
     if (localized != status.c_str())
         return localized;
     constexpr char hostPrefix[] = "Public host registered: ";
     if (status.starts_with(hostPrefix))
         return va(SEH_GetPortString("OPENBLOPS_DIR_HOST_LISTED"), status.c_str() + sizeof(hostPrefix) - 1);
-    if (client && status.ends_with(" public multiplayer hosts"))
-        return va(SEH_GetPortString("OPENBLOPS_DIR_HOST_COUNT"), static_cast<int>(client->Rows().size()));
+    if (AnyClient() && status.ends_with(" public multiplayer hosts"))
+        return va(SEH_GetPortString("OPENBLOPS_DIR_HOST_COUNT"), static_cast<int>(MergedCount()));
     constexpr char responsePrefix[] = "Directory: ";
     if (status.starts_with(responsePrefix))
         return va(SEH_GetPortString("OPENBLOPS_DIR_RESPONSE"), status.c_str() + sizeof(responsePrefix) - 1);
@@ -449,11 +537,13 @@ bool Directory_Packet(const netadr_t &from, const unsigned char *bytes, int size
         return true;
     if (!json && !ack)
         return false;
-    const uint64_t pinned = pinnedDirectory.load(std::memory_order_relaxed);
     const Endpoint peer = Portable(from);
     const uint64_t packed = Packed(peer);
-    if (size <= 1200 && from.type == NA_IP && pinned &&
-        ((json && packed == pinned) || (ack && (packed >> 16) == (pinned >> 16))))
+    bool known = false;
+    for (const uint64_t pinned : {pinnedDirectory.load(std::memory_order_relaxed),
+                                  pinnedDirectory2.load(std::memory_order_relaxed)})
+        known = known || (pinned && ((json && packed == pinned) || (ack && (packed >> 16) == (pinned >> 16))));
+    if (size <= 1200 && from.type == NA_IP && known)
     {
         std::lock_guard<std::mutex> lock(inboxMutex);
         if (inbox.size() < 64)
@@ -485,9 +575,9 @@ bool Directory_PopulateServers(int localClientNum, int contextIndex)
     {
         // Native focus/reopen scripts also call PopulateServers. They must not
         // discard a completed directory snapshot or restart a pending request.
-        if (client && client->Refreshing())
+        if (AnyRefreshing())
             return true;
-        if (client && !client->Rows().empty())
+        if (MergedCount())
         {
             auto *ui = UI_UIContext_GetInfo(contextIndex);
             if (!sharedUiInfo.serverStatus.numDisplayServers)
@@ -543,29 +633,42 @@ void Directory_Frame()
     Directory_FrontendFrame();
     const unsigned gen = generation.load(std::memory_order_relaxed);
     const bool changed = lastGeneration != gen || selectedAddress != address->current.string ||
-                         selectedCohort != cohort->current.string;
+                         selectedAddress2 != address2->current.string || selectedCohort != cohort->current.string;
     if (changed || !enabled->current.enabled)
     {
         pinnedDirectory.store(0, std::memory_order_relaxed);
-        if (client)
+        pinnedDirectory2.store(0, std::memory_order_relaxed);
+        if (AnyClient())
         {
-            if (lastGeneration == gen)
-                client->Stop();
-            client.reset();
+            for (auto &c : dirClients)
+            {
+                if (c && lastGeneration == gen)
+                    c->Stop();
+                c.reset();
+            }
             cls.waitdwfindsessionsresponse = 0;
             cls.numunrankedservers = 0;
         }
         selectedAddress = address->current.string;
+        selectedAddress2 = address2->current.string;
         selectedCohort = cohort->current.string;
         lastGeneration = gen;
-        lastRevision = ~0u;
+        lastRevision = ~0ull;
+        mergedFrom = ~0ull;
+        merged.clear();
+        for (auto &st : lastClientStatus)
+            st.clear();
     }
     if (!enabled->current.enabled)
         return;
-    if (!client)
+    if (!AnyClient())
     {
-        Endpoint endpoint;
-        if (!Endpoint::Parse(selectedAddress, endpoint) || !Token(selectedCohort, 32))
+        Endpoint endpoints[kDirs];
+        bool valid[kDirs] = {Endpoint::Parse(selectedAddress, endpoints[0]),
+                             Endpoint::Parse(selectedAddress2, endpoints[1])};
+        if (valid[0] && valid[1] && endpoints[0] == endpoints[1])
+            valid[1] = false;
+        if ((!valid[0] && !valid[1]) || !Token(selectedCohort, 32))
         {
             if (lastStatus != "Invalid directory IPv4:port or compatibility tag")
             {
@@ -580,8 +683,13 @@ void Directory_Frame()
 #else
         const char *platform = "pc";
 #endif
-        client.reset(new Client(endpoint, selectedCohort, Send, Random, platform, gameMode));
-        pinnedDirectory.store(Packed(endpoint), std::memory_order_relaxed);
+        for (int i = 0; i < kDirs; ++i)
+            if (valid[i])
+            {
+                dirClients[i].reset(new Client(endpoints[i], selectedCohort, Send, Random, platform, gameMode));
+                (i ? pinnedDirectory2 : pinnedDirectory).store(Packed(endpoints[i]), std::memory_order_relaxed);
+            }
+        shownStatus = "Ready";
     }
     const uint64_t now = Now();
     if (browserRequested)
@@ -608,16 +716,24 @@ void Directory_Frame()
         packets.swap(inbox);
         notices.swap(connectionNotices);
     }
+    // Each client ignores packets that are not from its own directory/relay.
     for (auto &p : packets)
         if (p.generation == gen)
-            client->Receive(p.from, p.bytes.data(), p.bytes.size(), now);
+            for (auto &c : dirClients)
+                if (c)
+                    c->Receive(p.from, p.bytes.data(), p.bytes.size(), now);
     for (const auto &notice : notices)
     {
         Endpoint e;
-        if (notice.empty() || !Endpoint::Parse(notice, e))
-            client->CancelJoin();
-        else
-            client->ConnectionStarted(e);
+        const bool cancel = notice.empty() || !Endpoint::Parse(notice, e);
+        for (auto &c : dirClients)
+            if (c && c->Joining())
+            {
+                if (cancel)
+                    c->CancelJoin();
+                else
+                    c->ConnectionStarted(e);
+            }
     }
     Row host;
     const bool localSplitScreen = Directory_IsSplitScreenHost();
@@ -664,36 +780,61 @@ void Directory_Frame()
     }
     else
         lastHostSummary.clear();
-    client->SetHost(hosting, host, now);
+    for (auto &c : dirClients)
+        if (c)
+            c->SetHost(hosting, host, now);
     // A frontend listen client is already CA_ACTIVE; it must not count as
     // success before the queued remote connect command actually starts.
     bool connected = false;
     if (!com_sv_running->current.enabled && CL_GetLocalClientConnectionState(0) >= CA_CONNECTED)
         connected = true;
-    client->Tick(now, connected);
+    for (auto &c : dirClients)
+        if (c)
+            c->Tick(now, connected);
     UpdateRows();
     Directory_UpdateBrowserCounts();
-    cls.waitdwfindsessionsresponse = client->Refreshing() ? 1 : 0;
-    if (client->Status() != lastStatus)
+    cls.waitdwfindsessionsresponse = AnyRefreshing() ? 1 : 0;
+    // Shown status: the latest change of either directory; host counts are
+    // the merged list's once both are done refreshing.
+    for (int i = 0; i < kDirs; ++i)
+        if (dirClients[i] && dirClients[i]->Status() != lastClientStatus[i])
+        {
+            lastClientStatus[i] = dirClients[i]->Status();
+            shownStatus = lastClientStatus[i];
+            Com_Printf(14, "Directory%s: %s\n", i ? " 2" : "", lastClientStatus[i].c_str());
+        }
+    bool joining = false;
+    for (auto &c : dirClients)
+        joining = joining || (c && c->Joining());
+    if (!joining && !AnyRefreshing() &&
+        (shownStatus.ends_with(" public multiplayer hosts") || shownStatus == "No public multiplayer hosts"))
+        shownStatus = MergedCount() ? std::to_string(MergedCount()) + " public multiplayer hosts"
+                                    : "No public multiplayer hosts";
+    if (shownStatus != lastStatus)
     {
-        lastStatus = client->Status();
+        lastStatus = shownStatus;
         Dvar_SetStringByName("bo1_directory_status", const_cast<char *>(Directory_Status()));
-        Com_Printf(14, "Directory: %s\n", lastStatus.c_str());
     }
-    if (client->TakeDisconnect() && CL_GetLocalClientConnectionState(0) >= CA_CONNECTING)
+    bool disconnect = false;
+    for (auto &c : dirClients)
+        if (c && c->TakeDisconnect())
+            disconnect = true;
+    if (disconnect && CL_GetLocalClientConnectionState(0) >= CA_CONNECTING)
         CL_Disconnect(0, 1);
     Endpoint destination;
-    if (client->TakeConnect(destination))
-    {
-        // Text is constructed only from validated numeric address components.
-        Cbuf_AddText(0, va("set onlinegame 0; set systemlink 1; set xblive_basictraining 0; connect %s\n",
-                           destination.Text().c_str()));
-    }
+    for (auto &c : dirClients)
+        if (c && c->TakeConnect(destination))
+        {
+            // Text is constructed only from validated numeric address components.
+            Cbuf_AddText(0, va("set onlinegame 0; set systemlink 1; set xblive_basictraining 0; connect %s\n",
+                               destination.Text().c_str()));
+            break;
+        }
 }
 bool Directory_Refresh(int source)
 {
     Directory_Init();
-    if (!client)
+    if (!AnyClient())
         Directory_Frame();
     if (!enabled || !enabled->current.enabled)
         return false;
@@ -707,9 +848,11 @@ bool Directory_Refresh(int source)
         Com_Printf(14, "Community directory is available in Unranked only.\n");
         return true;
     }
-    if (client)
+    if (AnyClient())
     {
-        client->Refresh(Now());
+        for (auto &c : dirClients)
+            if (c)
+                c->Refresh(Now());
         UpdateRows();
         cls.waitdwfindsessionsresponse = 1;
         cls.pingUpdateSource = 0;
@@ -718,9 +861,11 @@ bool Directory_Refresh(int source)
 }
 void Directory_CancelRefresh()
 {
-    if (client)
+    if (AnyClient())
     {
-        client->CancelRefresh();
+        for (auto &c : dirClients)
+            if (c)
+                c->CancelRefresh();
         cls.waitdwfindsessionsresponse = 0;
     }
 }
@@ -740,8 +885,9 @@ void Directory_ConnectionStarted(const char *address)
 // changes must not redirect the entered password to another game host.
 bool Directory_PromptJoinPassword(int source, int index)
 {
-    if (!Directory_IsRow(source, index) || !client->Rows()[index].password) return false;
-    passwordJoinId = client->Rows()[index].id;
+    if (!Directory_IsRow(source, index) || !MergedRow(index).password) return false;
+    // The ID is per directory; the directory number keeps it unique.
+    passwordJoinId = std::to_string(merged[index].dir) + ":" + MergedRow(index).id;
     passwordJoinGeneration = generation.load(std::memory_order_relaxed);
     _Dvar_RegisterString("ui_directory_joinPassword", "", 0, "Pending server password");
     Dvar_SetStringByName("ui_directory_joinPassword", "");
@@ -767,15 +913,14 @@ bool Directory_AcceptJoinPassword()
     Dvar_SetStringByName("ui_directory_joinPassword", "");
     auto *ui = UI_GetInfo(0);
     Menus_CloseByName(0, &ui->uiDC, "join_password_popmenu");
-    if (client && selectedGeneration == generation.load(std::memory_order_relaxed))
+    if (AnyClient() && selectedGeneration == generation.load(std::memory_order_relaxed))
     {
-        const auto &rows = client->Rows();
-        for (size_t i = 0; i < rows.size(); ++i)
-            if (rows[i].id == id && Directory_IsRow(0, int(i)))
+        for (size_t i = 0; i < MergedCount(); ++i)
+            if (std::to_string(merged[i].dir) + ":" + MergedRow(i).id == id && Directory_IsRow(0, int(i)))
             {
                 Dvar_SetStringByName("password", const_cast<char *>(entered.c_str()));
                 CG_SetThirdPerson(0);
-                Dvar_SetStringByName("ui_mapname", const_cast<char *>(rows[i].map.c_str()));
+                Dvar_SetStringByName("ui_mapname", const_cast<char *>(MergedRow(i).map.c_str()));
                 Directory_Join(0, int(i));
                 return true;
             }
@@ -789,7 +934,7 @@ bool Directory_Join(int source, int index)
 {
     if (!Directory_IsRow(source, index))
         return false;
-    const Row &row = client->Rows()[index];
+    const Row &row = MergedRow(index);
     if (row.map.size() >= sizeof(cls.unrankedServers[0].mapName) ||
         row.gametype.size() >= sizeof(cls.unrankedServers[0].gameType))
     {
@@ -803,7 +948,12 @@ bool Directory_Join(int source, int index)
         return true;
     }
     if (!row.password) Dvar_SetStringByName("password", "");
-    client->Join(index, relay->current.enabled, forceRelay->current.enabled, Now());
+    const RowRef ref = merged[index];
+    // One join at a time: cancel a pending one on the other directory.
+    for (int i = 0; i < kDirs; ++i)
+        if (dirClients[i] && i != ref.dir)
+            dirClients[i]->CancelJoin();
+    dirClients[ref.dir]->Join(ref.row, relay->current.enabled, forceRelay->current.enabled, Now());
     return true;
 }
 #endif

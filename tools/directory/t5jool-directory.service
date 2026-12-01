@@ -1,0 +1,17 @@
+[Unit]
+Description=T5Jool community directory (server browser and relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/t5jool/t5jool_directory.py --port 3076 --relay-ports 3077-3092
+Restart=always
+RestartSec=3
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
