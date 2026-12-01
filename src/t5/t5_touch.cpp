@@ -37,7 +37,8 @@ extern "C" void bo1_inject_mouse_delta(int dx, int dy); // sdl_user32.cpp (dentr
 
 namespace
 {
-const dvar_s *bo1_touch, *bo1_touch_opacity, *bo1_touch_scale, *bo1_touch_look, *bo1_touch_autohide, *bo1_touch_smooth;
+const dvar_s *bo1_touch, *bo1_touch_opacity, *bo1_touch_scale, *bo1_touch_look, *bo1_touch_autohide, *bo1_touch_smooth,
+    *bo1_touch_button_look;
 
 enum Role
 {
@@ -756,6 +757,8 @@ void BO1Touch_Init()
     bo1_touch_opacity = _Dvar_RegisterFloat("bo1_touch_opacity", 0.45f, 0.1f, 1.0f, 1u, "T5Jool: opacita' dei comandi touch");
     bo1_touch_scale = _Dvar_RegisterFloat("bo1_touch_scale", 1.0f, 0.6f, 1.6f, 1u, "T5Jool: dimensione dei comandi touch");
     bo1_touch_look = _Dvar_RegisterFloat("bo1_touch_look", 1.0f, 0.2f, 4.0f, 1u, "T5Jool: sensibilita' della mira touch");
+    bo1_touch_button_look = _Dvar_RegisterBool("bo1_touch_button_look", true, 1u,
+                                                "T5Jool: dragging on Fire / Aim also turns the camera");
     bo1_touch_smooth = _Dvar_RegisterFloat("bo1_touch_smooth", 0.5f, 0.0f, 2.0f, 1u, "T5Jool: touch aim smoothing (0 = off)");
     bo1_touch_autohide = _Dvar_RegisterBool("bo1_touch_autohide", true, 1u, "T5Jool: nasconde i comandi touch quando si usa un controller");
 }
@@ -844,7 +847,8 @@ bool BO1Touch_HandleEvent(const SDL_Event *e)
     const float dx = x - f->x, dy = y - f->y;
     f->x = x;
     f->y = y;
-    if (f->role == ROLE_LOOK || (f->role == ROLE_BUTTON && s_buttons[f->button].lookToo))
+    if (f->role == ROLE_LOOK || (f->role == ROLE_BUTTON && s_buttons[f->button].lookToo
+                                   && (!bo1_touch_button_look || bo1_touch_button_look->current.enabled)))
         Look(dx, dy);
     return true;
 }

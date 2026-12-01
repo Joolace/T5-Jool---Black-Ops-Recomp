@@ -1443,6 +1443,9 @@ public class LauncherActivity extends Activity {
             v -> mSettings.touchLook = v);
         slider("Aim smoothing", "Higher is smoother, lower reacts faster. 0 turns it off", 0, 100, mSettings.touchSmooth, "%",
             v -> mSettings.touchSmooth = v);
+        toggle("Aim while holding Fire and Aim", "Dragging a finger on the Fire or Aim button also turns the camera. "
+            + "Off: those buttons only fire and aim, the camera stays still", mSettings.touchButtonLook,
+            v -> mSettings.touchButtonLook = v != 0);
         section("GYRO AIMING", "Aim by moving the device");
         choice("Gyro aiming", null, T5Settings.GYRO_LABELS, Math.max(0, Math.min(2, mSettings.gyro)), which -> mSettings.gyro = which);
         if (mSettings.gyro != 0) {

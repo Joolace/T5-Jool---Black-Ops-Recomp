@@ -15,6 +15,7 @@
 - **Extra command line `+devmap <map>`** (or `+map <map>`) now starts Campaign & Zombies straight on that map, for example `+devmap river` for Crash Site. It was run before the main menu loaded and then lost
 
 ### Controls
+- **Settings > On-screen controls > Aim while holding Fire and Aim**: turn it off and dragging a finger on the Fire or Aim button no longer moves the camera, so those buttons only fire and aim
 - **On-screen buttons in the menus**: the D-pad moved the selection but A did not confirm it, in the Campaign & Zombies main menu among others. The 0.14 fix for taps had brought back, for touch players, the idle pointer that took the selection away from the D-pad. Now a pad button (on screen or real) keeps the selection until the pointer really moves, and a tap shows the cursor where the finger is before it clicks
 
 ### Renderer
