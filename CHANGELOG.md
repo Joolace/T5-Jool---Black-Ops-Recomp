@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.16-alpha
+*December 2026*
+
+> Custom maps and mods with their own weapons start again, a memory overwrite on every Multiplayer map fixed, the second Fire button and D-pad in the launcher's layout editor, and no more false crash reports.
+
+### Mods and custom maps
+- **Custom maps and mods with their own weapons start again** (Facility, House, Kowloon, Night of the Living Dead, DarkColorTower, Renaissance and others). In 0.15 their weapons were read into a block of memory sized for the 32-bit game, too small for the 64-bit data, so the game crashed while loading the map or the main menu
+- **Memory overwrites from 32-bit sizes**: besides the weapons, flame tables, a weapon's surface sounds and Multiplayer's impact effects table (loaded on every map) were given the memory size of the 32-bit game, so the 64-bit data ran past the end and overwrote whatever came next. Possible cause of random Multiplayer crashes
+
+### Controls
+- **Layout editor in the launcher**: the second Fire button and the small D-pad can be moved and resized there too (they were only in the in-game editor)
+
+### Crash reports
+- **No more false crash reports** when Android closes the app from the background: Android's own interface threads abort as the app shuts down, and the game wrote a crash report for it
+
 ## v0.15-alpha
 *December 2026*
 
@@ -13,14 +28,12 @@
 
 ### Mods
 - **Mods with their own weapon files no longer crash at start** (DarkColorTower, Renaissance and others with custom weapons): the weapon and flame table text files a mod ships were read with the original 32-bit field positions, so on the 64-bit engine most values landed in the wrong place. Their names, ammo, models and animations now go where the game expects them
-- **Memory overwrites from 32-bit sizes**: a weapon or flame table read from a text file, the surface sounds of a weapon and Multiplayer's impact effects table (every map) were given the memory size of the 32-bit game, so the 64-bit data ran past the end and overwrote whatever came next. Possible cause of random Multiplayer crashes
 
 ### Launcher
 - **New splash and loading screens** in the launcher's and website's style: dark grid with a scan line, the T5 logo in red corner brackets with a radar sweep, a glitching title and typed subtitle, boot lines with OK, corner readouts. The loading screen (next map, loaded save, restart with free memory) shows the map's name, what is happening and a scanning bar
 - **Empty game files**: zone files of 0 KB (a copy from the PC that did not finish) are now reported as such, with one of their names. The launcher used to blame "Shrink game files" even when it was off
 
 ### Controls
-- **Layout editor in the launcher**: the second Fire button and the small D-pad can be moved and resized there too (they were only in the in-game editor)
 - **Settings > On-screen controls > Aim while holding Fire and Aim**: turn it off and dragging a finger on the Fire or Aim button no longer moves the camera, so those buttons only fire and aim
 - **On-screen buttons in the menus**: the D-pad moved the selection but A did not confirm it, in the Campaign & Zombies main menu among others. The 0.14 fix for taps had brought back, for touch players, the idle pointer that took the selection away from the D-pad. Now a pad button (on screen or real) keeps the selection until the pointer really moves, and a tap shows the cursor where the finger is before it clicks
 
