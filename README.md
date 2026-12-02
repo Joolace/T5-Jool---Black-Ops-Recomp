@@ -7,7 +7,7 @@
 A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux and Android</p>
 
 <p align="center">
-  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.14--alpha-e2242a?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.16--alpha-e2242a?style=for-the-badge" alt="Download"></a>
   <a href="https://discord.gg/rcMeKZcShx"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge" alt="Discord"></a>
   <a href="https://joolace.github.io/T5Jool/"><img src="https://img.shields.io/badge/website-visit-111114?style=for-the-badge" alt="Website"></a>
 </p>
@@ -35,12 +35,12 @@ A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux 
 
 - **Native, not emulated**: the game code runs as a 64-bit program on x86_64 Linux and arm64 Android
 - **The whole game**: Campaign, Zombies (all the maps you own) and Multiplayer
-- **Vulkan renderer**: Direct3D 9 translated by DXVK, with a persistent shader cache
+- **Vulkan renderer**: Direct3D 9 translated by DXVK, with a persistent shader cache; an **OpenGL ES renderer** for GPUs where Vulkan does not work
 - **Upscalers**: Snapdragon GSR and FSR 1, render scale and sharpness options
 - **Graphics presets**: Potato, Battery, Balanced, Quality, Smooth
 - **Frame generation**: Lossless Scaling frame generation, with your own copy of Lossless Scaling
 - **FXAA** antialiasing on Android
-- **Multiplayer**: offline matches with bots, **Host Match** and the community **server browser**, direct connect, a relay for routers and mobile networks
+- **Multiplayer**: offline matches with bots, **Host Match** and the community **server browser** (OpenBLOPS and T5Jool directories), direct connect, a relay for routers and mobile networks
 - **Field of view** up to 110 degrees, from the launcher or the game's options
 - **Controls**: controllers, handheld buttons, mouse and keyboard, a touch layout you can move and resize, and an on-screen D-pad and pad buttons in every menu
 - **Vibration and gyro aiming**: on the controller or the device itself
@@ -89,7 +89,9 @@ The first launch compiles shaders, so the first minutes can stutter a little.
 
 - **Offline Match**: a match against bots
 - **Host Match**: pick map and mode and press Start; the match appears in the community server browser
-- **Server browser** (Unranked tab): matches hosted by other players. If a direct connection is not possible, the game goes through the directory's relay, so no port forwarding is needed
+- **Server browser** (Unranked tab): matches hosted by other players, from two directories merged in one list: the OpenBLOPS one and, since v0.15, the T5Jool one. A public match you host is listed on both. If a direct connection is not possible, the game goes through the directory's relay, so no port forwarding is needed
+
+The T5Jool directory server is open source: [tools/directory](tools/directory/README.md) (Python, standard library only). To use only the OpenBLOPS directory, add `+set bo1_directory2 ""` to the extra command line.
 
 Zombies co-op online and the T5Jool dedicated servers of v0.8 ([SERVER.md](SERVER.md)) are not on the new engine yet.
 
@@ -114,7 +116,24 @@ needs the same mod. On Linux run `tools/t5/convert_zones.sh` again, then start w
 
 ## What's new
 
-See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.11-alpha**:
+See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.16-alpha**:
+- **Custom maps and mods with their own weapons start again** (Facility, House, Kowloon, Night of the Living Dead, DarkColorTower, Renaissance and others)
+- Memory overwrites fixed, including one on every Multiplayer map
+- The second Fire button and the D-pad in the launcher's layout editor; no more false crash reports
+
+**v0.15-alpha**:
+- **T5Jool server directory** next to the OpenBLOPS one, with a relay
+- **Crash Site**: the boats work again after a checkpoint (fix contributed by a player)
+- New splash and loading screens, an OpenGL ES upscaler with sharpening, no more stretched picture on wide phones
+- Menus: A on the on-screen buttons confirms again; option to stop Fire and Aim from turning the camera
+
+**v0.14-alpha**: OpenGL ES offered when Vulkan fails, an Effects setting, play statistics, touch layouts per mode, controller profiles, checkpoint fixes.
+
+**v0.13-alpha**: offline achievements, an APK for older ARMv8.0 CPUs, an overlay for OpenGL ES, smaller game files.
+
+**v0.12-alpha**: OpenGL ES renderer (experimental), Xclipse and PanVK fixes, mods load again.
+
+**v0.11-alpha**:
 - **Lower render resolutions** for entry-level phones, down to 240p
 - Fixed: a crash while moving with the stick pushed diagonally
 - Fixed: a crash when the game lost its window with a custom Vulkan driver (Turnip, PanVK)
@@ -183,6 +202,9 @@ In the launcher use **Report a bug** (home screen) or Settings > Help and about 
 - [x] OpenGL ES renderer (experimental), Xclipse and PanVK fixes, mods load again (v0.12)
 - [x] Achievements, OpenGL ES overlay, APK for older CPUs, smaller game files (v0.13)
 - [x] Play statistics, effects setting, touch layouts per mode, controller profiles, checkpoint fixes (v0.14)
+- [x] T5Jool server directory and relay, Crash Site boats, OpenGL ES upscaler (v0.15)
+- [x] Custom maps and mods with their own weapons, memory fixes (v0.16)
+- [ ] Textures converted for OpenGL ES (faster big maps on weak GPUs)
 - [ ] v0.8 features on the new engine: solo saves, Zombies co-op online
 
 ## Source code
