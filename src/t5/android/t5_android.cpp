@@ -305,7 +305,12 @@ static void bo1_log_flush(void) { fflush(stdout); fflush(stderr); }
 
 void CrashHandler(int sig, siginfo_t *si, void *uctx)
 {
-    if (!g_inCrash)
+    // T5Jool: Android's own UI renderer threads (hwuiTask*, RenderThread) abort on a destroyed mutex while the
+    // process is closed from the background: not a game crash, so no report (Android still handles the signal)
+    char thread[32] = "";
+    pthread_getname_np(pthread_self(), thread, sizeof(thread));
+    const bool androidUi = sig == SIGABRT && (!strncmp(thread, "hwui", 4) || !strcmp(thread, "RenderThread"));
+    if (!g_inCrash && !androidUi)
     {
         g_inCrash = 1;
         bo1_log_flush_crash(); // le ultime righe della console ancora nel buffer
