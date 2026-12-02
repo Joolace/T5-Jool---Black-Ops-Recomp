@@ -20,6 +20,7 @@
 - **Empty game files**: zone files of 0 KB (a copy from the PC that did not finish) are now reported as such, with one of their names. The launcher used to blame "Shrink game files" even when it was off
 
 ### Controls
+- **Layout editor in the launcher**: the second Fire button and the small D-pad can be moved and resized there too (they were only in the in-game editor)
 - **Settings > On-screen controls > Aim while holding Fire and Aim**: turn it off and dragging a finger on the Fire or Aim button no longer moves the camera, so those buttons only fire and aim
 - **On-screen buttons in the menus**: the D-pad moved the selection but A did not confirm it, in the Campaign & Zombies main menu among others. The 0.14 fix for taps had brought back, for touch players, the idle pointer that took the selection away from the D-pad. Now a pad button (on screen or real) keeps the selection until the pointer really moves, and a tap shows the cursor where the finger is before it clicks
 
