@@ -13,6 +13,7 @@
 
 ### Mods
 - **Mods with their own weapon files no longer crash at start** (DarkColorTower, Renaissance and others with custom weapons): the weapon and flame table text files a mod ships were read with the original 32-bit field positions, so on the 64-bit engine most values landed in the wrong place. Their names, ammo, models and animations now go where the game expects them
+- **Memory overwrites from 32-bit sizes**: a weapon or flame table read from a text file, the surface sounds of a weapon and Multiplayer's impact effects table (every map) were given the memory size of the 32-bit game, so the 64-bit data ran past the end and overwrote whatever came next. Possible cause of random Multiplayer crashes
 
 ### Launcher
 - **New splash and loading screens** in the launcher's and website's style: dark grid with a scan line, the T5 logo in red corner brackets with a radar sweep, a glitching title and typed subtitle, boot lines with OK, corner readouts. The loading screen (next map, loaded save, restart with free memory) shows the map's name, what is happening and a scanning bar

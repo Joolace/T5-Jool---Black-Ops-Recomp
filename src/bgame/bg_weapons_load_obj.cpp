@@ -1119,7 +1119,7 @@ flameTable *__cdecl BG_LoadFlameTableInternal(const char *folder, char *name)
     flameTable *fTable; // [esp+2868h] [ebp-4h]
 
     len = strlen("FLAMETABLEFILE");
-    fTable = (flameTable *)Hunk_AllocLow(0x1DCu, "BG_LoadFlameTableInternal", 10);
+    fTable = (flameTable *)Hunk_AllocLow(sizeof(flameTable), "BG_LoadFlameTableInternal", 10); // T5Jool: was the x86 size (0x1DC)
     InitFlameTable(fTable);
     Com_sprintf(dest, 0x40u, "weapons/%s/%s", folder, name);
     v6 = FS_FOpenFileByMode(dest, &f, FS_READ);
@@ -2069,7 +2069,7 @@ char **__cdecl BG_RegisterSurfaceTypeSounds(const char *surfaceSoundBase)
     }
     if (surfaceTypeSoundListCount == 16)
         Com_Error(ERR_DROP, "Exceeded MAX_SURFACE_TYPE_SOUND_LISTS (%d)", 16);
-    result = (char **)Hunk_AllocLow(0x7Cu, "BG_RegisterSurfaceTypeSounds", 17);
+    result = (char **)Hunk_AllocLow(31 * sizeof(char *), "BG_RegisterSurfaceTypeSounds", 17); // T5Jool: 31 pointers, was 0x7C
     for (i = 0; i < 31; ++i)
     {
         v2 = Com_SurfaceTypeToName(i);
@@ -2104,7 +2104,7 @@ WeaponFullDef *__cdecl BG_LoadWeaponVariantDefInternal(const char *folder, char 
     WeaponFullDef *weapFullDef; // [esp+8h] [ebp-Ch]
     WeaponDef *weapDef; // [esp+10h] [ebp-4h]
 
-    weapFullDef = (WeaponFullDef *)Hunk_AllocLow(0xC48u, "BG_LoadWeaponVariantDefInternal", 10);
+    weapFullDef = (WeaponFullDef *)Hunk_AllocLow(sizeof(WeaponFullDef), "BG_LoadWeaponVariantDefInternal", 10); // T5Jool: was the x86 size (0xC48)
     InitWeaponDef(weapFullDef);
     weapDef = &weapFullDef->weapDef;
     if (!BG_LoadWeaponVariantDefFile(weapFullDef, folder, name))
