@@ -162,6 +162,8 @@ public class LauncherActivity extends Activity {
             relaunchWhenGameExited(cmd, 0);
             return;
         }
+        if (launchRequestedMap())
+            return;
         checkPreviousCrash();
         if (mInMapping)
             showMapping();
@@ -1910,6 +1912,32 @@ public class LauncherActivity extends Activity {
     }
 
     // ------------------------------------------------------------------------------------- avvio
+    /** 0.17: the game's CUSTOM MAPS screen picked a map of another mod. The engine cannot swap its mod in
+     *  place, so it wrote home/t5jool_launch.txt ("mod\nmap") and closed: start it again with that mod. */
+    private boolean launchRequestedMap() {
+        File f = new File(new File(T5Settings.root(), "home"), "t5jool_launch.txt");
+        if (!f.isFile())
+            return false;
+        String mod = null, map = null;
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f))) {
+            mod = r.readLine();
+            map = r.readLine();
+        } catch (java.io.IOException ignored) {
+        }
+        f.delete();
+        if (mod == null || map == null || mod.trim().isEmpty() || !map.trim().matches("[A-Za-z0-9_]+"))
+            return false;
+        File dir = new File(new File(mSettings.gameDir, "mods"), mod.trim());
+        if (!T5Settings.isMod(dir))
+            return false;
+        mSettings.mod = mod.trim();
+        mSettings.save(this);
+        mPlayMp = false;
+        showHome();
+        play(map.trim(), null);
+        return true;
+    }
+
     /** 0.17: a mod with its own map (mods/<mod>/<map>.ff, listed in its mod.arena on PC) offers to start it,
      *  since the game's Zombies menu only lists the stock maps */
     private void playCampaignOrModMap() {

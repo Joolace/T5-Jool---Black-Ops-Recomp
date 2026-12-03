@@ -10,6 +10,7 @@
 - **More animations per map**: the limit of 5100 animations (raised by LinkerMod on PC) is now 10200, so big custom maps such as Kowloon no longer stop with "Exceeded limit of 5100 'xanim' assets"
 - **A missing texture no longer stops a custom map**: an image the map refers to but does not ship is drawn with a default texture, instead of ending the load with "Couldn't load image"
 - **More effects with a mod**: a mod's effects stay loaded on every map, so a mod plus a big stock map could stop with "Exceeded limit of 500 'fx' assets". The limit is now 1000
+- **CUSTOM MAPS in the Zombies menu**: under Solo, a screen lists the maps of every mod in `mods/` and starts the one you pick. A map of the mod already running starts at once; one of another mod restarts the game with that mod
 - **The launcher offers the mod's map**: with a mod chosen, Campaign & Zombies asks whether to play its map straight away or open the main menu (the game's Zombies menu only lists the stock maps)
 
 ### Graphics

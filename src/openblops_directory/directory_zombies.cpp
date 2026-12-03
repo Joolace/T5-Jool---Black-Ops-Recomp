@@ -18,12 +18,17 @@
 #include <list>
 #include <string>
 #include <vector>
+#include <dirent.h>
+#include <cctype>
+#include <cstdlib>
 
 namespace
 {
 constexpr const char *browserName = "server_browser_unranked";
 constexpr const char *hostName = "openblops_zombie_host";
 constexpr const char *passwordName = "join_password_popmenu";
+constexpr const char *customMenuName = "t5jool_custom_maps_menu";
+constexpr const char *customButtonName = "t5jool_custom_maps";
 bool choosingMap = false, configuringHost = false, startingHost = false;
 std::string selectedMap = "zombie_theater", runningHostMap;
 char mapCaption[128] = "", hostNotice[192] = "";
@@ -278,9 +283,142 @@ void PatchEntry(menuDef_t *menu)
         part.text.textExpData = nullptr;
         copy.items.push_back(&part.item);
     }
+    if (root)
+    {
+        // T5Jool: a CUSTOM MAPS row under Solo (online_button2), for the maps that mods ship.
+        const itemDef_s *solo = nullptr;
+        for (int i = 0; i < menu->itemCount; ++i)
+            if (menu->items[i]->type == 3 && Named(menu->items[i]->window.name, "online_button2")
+                && menu->items[i]->typeData.textDef) { solo = menu->items[i]; break; }
+        if (solo)
+        {
+            auto &part = Copy(copy.owned, solo, menu);
+            auto &row = part.item;
+            row.window.name = customButtonName;
+            row.window.rect.y += solo->window.rect.h;
+            row.window.rectClient.y += solo->window.rectClient.h;
+            row.onEvent = nullptr;
+            Event(part, 0, "action", "play uin_navigation_click ;");
+            Event(part, 1, "onFocus", "play uin_navigation_over ; setLocalVarInt ui_highlight 4 ;");
+            Event(part, 2, "leaveFocus", "setLocalVarInt ui_highlight 0 ;");
+            part.text.text = "CUSTOM MAPS";
+            part.text.textExpData = nullptr;
+            copy.items.push_back(&row);
+        }
+    }
     menu->items = copy.items.data(); menu->itemCount = int(copy.items.size());
 }
+
+// --- T5Jool: custom maps of all mods ------------------------------------------------------------
+struct CustomMap { std::string mod, map, label; };
+std::vector<CustomMap> customMaps;
+Menu customMenu;
+bool customRegistered = false;
+std::string customNotice;
+
+bool IsMapZone(std::string name)
+{
+    for (auto &c : name) c = char(std::tolower((unsigned char)c));
+    if (name.size() < 4 || name.compare(name.size() - 3, 3, ".ff")) return false;
+    name.resize(name.size() - 3);
+    if (name == "mod" || !name.compare(0, 3, "mp_") || !name.compare(0, 3, "en_") || name.find(' ') != std::string::npos)
+        return false;
+    for (const char *suffix : {"_load", "_patch"})
+    {
+        const size_t n = std::strlen(suffix);
+        if (name.size() > n && !name.compare(name.size() - n, n, suffix)) return false;
+    }
+    return bo1dir::Token(name, 31);
+}
+void ScanCustomMaps()
+{
+    customMaps.clear();
+    const char *base = Dvar_GetString("fs_basepath");
+    const std::string modsDir = std::string(base && *base ? base : ".") + "/mods";
+    DIR *mods = opendir(modsDir.c_str());
+    if (!mods) return;
+    while (dirent *m = readdir(mods))
+    {
+        const std::string mod = m->d_name;
+        if (mod.empty() || mod[0] == '.' || mod[0] == '_' || !I_stricmp(mod.c_str(), "t5save")) continue;
+        DIR *files = opendir((modsDir + "/" + mod).c_str());
+        if (!files) continue;
+        bool hasMod = false;
+        std::vector<std::string> maps;
+        while (dirent *f = readdir(files))
+        {
+            if (!I_stricmp(f->d_name, "mod.ff")) hasMod = true;
+            else if (IsMapZone(f->d_name))
+                maps.emplace_back(std::string(f->d_name, std::strlen(f->d_name) - 3));
+        }
+        closedir(files);
+        if (!hasMod) continue;
+        for (auto &map : maps)
+            customMaps.push_back({mod, map, mod + "  -  " + map});
+    }
+    closedir(mods);
+    std::sort(customMaps.begin(), customMaps.end(),
+        [](const CustomMap &a, const CustomMap &b) { return I_stricmp(a.label.c_str(), b.label.c_str()) < 0; });
+    if (customMaps.size() > 9) customMaps.resize(9);
+}
+bool CurrentMod(const std::string &mod)
+{
+    const char *game = Dvar_GetString("fs_game");
+    if (!game || !*game) return false;
+    const std::string wanted = "mods/" + mod;
+    return !I_stricmp(game, wanted.c_str()) || !I_stricmp(game, mod.c_str());
+}
+void LaunchCustomMap(const CustomMap &entry)
+{
+    if (CurrentMod(entry.mod))
+    {
+        Cbuf_AddText(0, va("devmap %s\n", entry.map.c_str()));
+        return;
+    }
+    // Another mod: the engine cannot swap its mod in place. Ask the launcher to restart the game with that
+    // mod on that map (LauncherActivity reads this file when the game closes), then close.
+    const char *home = Dvar_GetString("fs_homepath");
+    const std::string path = std::string(home && *home ? home : ".") + "/t5jool_launch.txt";
+    if (FILE *f = std::fopen(path.c_str(), "w"))
+    {
+        std::fprintf(f, "%s\n%s\n", entry.mod.c_str(), entry.map.c_str());
+        std::fclose(f);
+        Cbuf_AddText(0, "quit\n");
+    }
+}
 } // namespace
+
+void T5_CustomMapsOpen(UiContext *dc)
+{
+    if (!dc) return;
+    auto *source = Menus_FindByName(dc, "mods_menu");
+    if (!source) return;
+    const itemDef_s *text = nullptr;
+    for (int i = 0; i < source->itemCount; ++i)
+        if (source->items[i]->type == 3 && source->items[i]->typeData.textDef) text = source->items[i];
+    if (!text) return;
+    if (!customRegistered && dc->menuCount + 1 > int(sizeof(dc->Menus) / sizeof(dc->Menus[0]))) return;
+    ScanCustomMaps();
+    customMenu.owned.clear(); customMenu.items.clear();
+    Panel(customMenu, source, customMenuName, "CUSTOM MAPS");
+    if (customMaps.empty())
+    {
+        customNotice = "No custom maps found. Put a map's mod in mods/<name>/ (mod.ff and the map's .ff).";
+        Control(customMenu, text, "t5jool_custom_notice", customNotice.c_str(), 48, 96, 544, 56, 1)
+            .item.window.staticFlags |= 0x800000;
+    }
+    for (size_t i = 0; i < customMaps.size(); ++i)
+        Control(customMenu, text, va("t5jool_map_%d", int(i)), customMaps[i].label.c_str(), 48, 96 + float(i) * 34, 544, 28);
+    Control(customMenu, text, "directory_back", "@MENU_BACK", 500, 434, 108, 28);
+    customMenu.open.action = customMaps.empty() ? "setFocus directory_back ;" : "setFocus t5jool_map_0 ;";
+    Finish(customMenu);
+    if (!customRegistered)
+    {
+        dc->Menus[dc->menuCount++] = &customMenu.menu;
+        customRegistered = true;
+    }
+    Menus_OpenByName(0, dc, customMenuName);
+}
 
 bool Directory_ZombiesPrepareMenus(UiContext *dc)
 {
@@ -419,7 +557,18 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
     {
         Back(dc, menu); return true;
     }
+    if (Named(menu, customMenuName) && (Named(event, "onESC") || (action && Named(name, "directory_back"))))
+    {
+        Menus_CloseByName(0, dc, customMenuName); return true;
+    }
     if (!action) return false;
+    if (Named(menu, "main_online") && Named(name, customButtonName)) { T5_CustomMapsOpen(dc); return true; }
+    if (Named(menu, customMenuName) && name && !std::strncmp(name, "t5jool_map_", 11))
+    {
+        const int index = std::atoi(name + 11);
+        if (index >= 0 && index < int(customMaps.size())) LaunchCustomMap(customMaps[index]);
+        return true;
+    }
     if (Named(menu, "main_online")) CancelHostSelection();
     if (Named(menu, "main_online") && Named(name, "online_button1"))
     {
