@@ -5885,10 +5885,15 @@ void __cdecl R_SetupShadowSurfacesDpvs(
 
 double __cdecl R_GetFarPlaneDist()
 {
-    if ( r_zfar->current.value == 0.0 )
-        return dpvsGlob.cullDist;
-    else
-        return r_zfar->current.value;
+    double dist = r_zfar->current.value == 0.0 ? dpvsGlob.cullDist : r_zfar->current.value;
+#ifdef T5_POSIX
+    // T5Jool: View distance. The far plane only culls (the projection is unchanged), so on big maps
+    // the far-away models and world cells are skipped: thousands of draw calls fewer on weak GL drivers.
+    const float view = t5_viewDistance ? t5_viewDistance->current.value : 0.0f;
+    if (view > 0.0f && (dist <= 0.0 || view < dist))
+        dist = view;
+#endif
+    return dist;
 }
 
 void __cdecl R_SetCullDist(float dist)

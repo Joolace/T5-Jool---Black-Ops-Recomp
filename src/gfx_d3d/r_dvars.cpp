@@ -41,6 +41,9 @@ const dvar_s *r_worldLod;
 const dvar_s *r_znear;
 const dvar_s *r_znear_depthhack;
 const dvar_s *r_zfar;
+#ifdef T5_POSIX
+const dvar_s *t5_viewDistance;
+#endif
 const dvar_s *r_fog;
 const dvar_s *r_polygonOffsetScale;
 const dvar_s *r_polygonOffsetBias;
@@ -723,6 +726,11 @@ void __cdecl R_RegisterDvars()
                          0x80u,
                          "Change the distance at which culling fog reaches 100% opacity; 0 is off");
     r_fog = _Dvar_RegisterBool("r_fog", 1, 0x80u, "Set to 0 to disable fog");
+#ifdef T5_POSIX
+    // T5Jool: the launcher's View distance. Only culls (never shows more than the map allows), so not a cheat.
+    t5_viewDistance = _Dvar_RegisterFloat("t5_viewDistance", 0.0, 0.0, 100000.0, 0,
+                                          "T5Jool: do not draw beyond this distance (0 = the map's own)");
+#endif
     r_polygonOffsetScale = _Dvar_RegisterFloat(
                                                      "r_polygonOffsetScale",
                                                      -1.0,

@@ -39,6 +39,9 @@ extern const dvar_s *r_worldLod;
 extern const dvar_s *r_znear;
 extern const dvar_s *r_znear_depthhack;
 extern const dvar_s *r_zfar;
+#ifdef T5_POSIX
+extern const dvar_s *t5_viewDistance;
+#endif
 extern const dvar_s *r_fog;
 extern const dvar_s *r_polygonOffsetScale;
 extern const dvar_s *r_polygonOffsetBias;

@@ -1218,11 +1218,11 @@ public class LauncherActivity extends Activity {
         int[] screen = T5Settings.screenSize(this);
         int h;
         switch (p) {
-            case 0: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; break;
-            case 1: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 1; break;
-            case 2: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; break;
-            case 3: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; break;
-            default: h = nearestHeight(720); mSettings.quality = 1; mSettings.fps = 120; mSettings.postAa = 1; mSettings.effects = 1; break;
+            case 0: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; mSettings.viewDistance = 2; break;
+            case 1: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 1; mSettings.viewDistance = 1; break;
+            case 2: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
+            case 3: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
+            default: h = nearestHeight(720); mSettings.quality = 1; mSettings.fps = 120; mSettings.postAa = 1; mSettings.effects = 1; mSettings.viewDistance = 0; break;
         }
         mSettings.renderHeight = h;
         mSettings.resolution = h == 0 || screen[1] <= 0 ? 100 : Math.round(h * 100f / screen[1]);
@@ -1363,6 +1363,9 @@ public class LauncherActivity extends Activity {
             which -> mSettings.quality = which);
         choice("Effects", "Fewer particles in fire, smoke and light beams: helps weak GPUs when an effect fills the screen",
             T5Settings.EFFECTS_LABELS, mSettings.effects, which -> mSettings.effects = which);
+        choice("View distance", "Far-away buildings and objects are not drawn. On big Campaign and Multiplayer maps this "
+            + "removes thousands of draw calls: try Medium or Near if the frame rate drops when you look at the horizon",
+            T5Settings.VIEW_DISTANCE_LABELS, mSettings.viewDistance, which -> mSettings.viewDistance = which);
 
         section("SMOOTHNESS");
         choice("FPS limit", "A lower limit keeps the device cooler and the frame rate steadier", T5Settings.FPS_LABELS,
