@@ -88,10 +88,15 @@ bool CL_CustomClassSyncAck(int localClientNum, netadr_t from, msg_t *msg)
 #ifdef T5_POSIX
         // T5Jool: a host whose stats layout differs (other game files, a mod, another build) used to end the
         // connection here. Join anyway with the default classes; the host does the same on its side.
-        Com_Printf(14, "^3The host could not take your custom classes (stats layout mismatch): playing with the default classes\n");
-        CL_SetLocalClientConnectionState(localClientNum, CA_CONNECTED);
-        connection->lastPacketSentTime = -9999;
+        // 0.16: staying connected only works with a T5Jool host, which stops requiring the classes; an OpenBLOPS
+        // host keeps waiting for them and never sends the map (black screen). So reconnect without offering them.
+        extern bool g_t5SkipClasses;
+        extern netadr_t g_t5SkipClassesAdr;
+        Com_Printf(14, "^3The host could not take your custom classes (stats layout mismatch): reconnecting with the default classes\n");
+        g_t5SkipClasses = true;
+        g_t5SkipClassesAdr = connection->serverAddress;
         sender.data.clear();
+        Cbuf_AddText(localClientNum, "reconnect\n");
         return true;
 #else
         Com_Error(ERR_DROP, "The host rejected the custom classes (schema or transfer mismatch)");

@@ -9,6 +9,9 @@
 - **Braking a car or motorcycle no longer crashes the game** (Vorkuta's escape and other drivable vehicles): a pointer to the vehicle's body was cut to 32 bits
 - **Pause menu: the mission objectives are listed again.** The list only appeared while the scoreboard button was held, so the pause menu showed MISSION OBJECTIVES empty
 
+### Multiplayer
+- **No more black screen when joining an OpenBLOPS server** whose stats layout differs from yours: 0.15 stayed connected after the host turned down your custom classes, but an OpenBLOPS host keeps waiting for them and never sends the map. The game now reconnects at once without offering them, and you play with the default classes
+
 ### Menus
 - **Dragging a slider no longer crashes the game** (volume, brightness, sensitivity...): the slider being dragged was read from the wrong place on the 64-bit engine
 

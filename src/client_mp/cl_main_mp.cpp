@@ -1934,6 +1934,12 @@ void __cdecl CL_DisconnectLocalClient(int localClientNum)
     }
 }
 
+#if defined(T5_POSIX) && defined(KISAK_MP)
+// T5Jool: a host that turned down our custom classes. We reconnect to it without offering them,
+// since a host that still requires them would hold the gamestate forever (black screen).
+bool g_t5SkipClasses;
+netadr_t g_t5SkipClassesAdr;
+#endif
 void __cdecl CL_Reconnect_f()
 {
     const char *v0; // eax
@@ -2438,6 +2444,9 @@ void __cdecl CL_CheckForResend(int localClientNum)
 #ifdef OPENBLOPS_NO_STEAM_AUTH
                 Info_SetValueForKey(info, "openblops_direct", OPENBLOPS_DIRECT_PROTOCOL);
 #if defined(KISAK_MP) && defined(OPENBLOPS_NO_STEAM_AUTH) && !defined(KISAK_DEDICATED)
+#ifdef T5_POSIX
+                if (!g_t5SkipClasses || !NET_CompareAdr(g_t5SkipClassesAdr, clc->serverAddress))
+#endif
                 Info_SetValueForKey(info, "openblops_classes", "1");
 #endif
 #else
