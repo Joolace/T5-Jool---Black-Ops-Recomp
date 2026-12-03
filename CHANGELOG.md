@@ -6,6 +6,7 @@
 - **Settings > Graphics > View distance** (Full, Far, Medium, Near): far-away buildings and objects are not drawn. On big Campaign and Multiplayer maps a weak GPU with OpenGL ES spent most of the frame sending thousands of objects to the driver (the frame rate dropped when looking at the horizon). The Potato preset uses Medium, Battery uses Far
 
 ### Campaign
+- **Braking a car or motorcycle no longer crashes the game** (Vorkuta's escape and other drivable vehicles): a pointer to the vehicle's body was cut to 32 bits
 - **Pause menu: the mission objectives are listed again.** The list only appeared while the scoreboard button was held, so the pause menu showed MISSION OBJECTIVES empty
 
 ### Menus
