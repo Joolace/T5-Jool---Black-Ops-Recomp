@@ -5410,6 +5410,7 @@ void    CG_DrawCursorhint(
                 if (cgameGlob->cursorHintString < 0)
                     return;
                 displayString = CG_GetUseString(localClientNum);
+                if (!displayString) return; // T5Jool: no hint text (crash in R_TextWidth)
                 if (!displayString || !*displayString)
                     return;
             LABEL_20:
@@ -5459,6 +5460,7 @@ void    CG_DrawCursorhint(
                             else
                             {
                                 displayString = CG_GetUseString(localClientNum);
+                                if (!displayString) return; // T5Jool: no hint text (crash in R_TextWidth)
                             }
                         }
                         else
@@ -5498,12 +5500,14 @@ void    CG_DrawCursorhint(
                             {
                                 if (cgameGlob->cursorHintString >= 0)
                                     displayString = CG_GetUseString(localClientNum);
+                                    if (!displayString) return; // T5Jool: no hint text (crash in R_TextWidth)
                                 weapInfo = CG_GetLocalClientWeaponInfo(localClientNum, weaponIndex);
                                 secondaryString = weapInfo->translatedDisplayName;
                             }
                             else
                             {
                                 displayString = CG_GetWeaponUseString(localClientNum, &secondaryString);
+                                if (!displayString) return; // T5Jool: no hint text (crash in R_TextWidth)
                             }
                         }
                         scrPlace = &scrPlaceView[localClientNum];

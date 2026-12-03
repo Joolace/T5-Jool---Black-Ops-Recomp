@@ -17,6 +17,7 @@
 - **View distance fades into fog** instead of cutting off: past 40% of the chosen distance a haze thickens until the edge, in the map's own fog colour when it has one. A map whose own fog is already thicker keeps it
 
 ### Campaign
+- **No crash on a use prompt without text**: when the hint for an object had no text (a weapon or trigger with no use string), the game crashed while measuring it
 - **Braking a car or motorcycle no longer crashes the game** (Vorkuta's escape and other drivable vehicles): a pointer to the vehicle's body was cut to 32 bits
 - **Pause menu: the mission objectives are listed again.** The list only appeared while the scoreboard button was held, so the pause menu showed MISSION OBJECTIVES empty
 
