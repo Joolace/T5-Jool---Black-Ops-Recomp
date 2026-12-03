@@ -4,6 +4,7 @@
 
 ### Mods and custom maps
 - **Custom maps inside a mod start**: a map that ships in the mod's folder (for example `mods/Kowloon/zombie_kow.ff`) is now found and loaded from there, as LinkerMod does on PC. Before, `+devmap zombie_kow` answered "Can't find map"
+- **More animations per map**: the limit of 5100 animations (raised by LinkerMod on PC) is now 10200, so big custom maps such as Kowloon no longer stop with "Exceeded limit of 5100 'xanim' assets"
 - **The launcher offers the mod's map**: with a mod chosen, Campaign & Zombies asks whether to play its map straight away or open the main menu (the game's Zombies menu only lists the stock maps)
 
 ### Graphics

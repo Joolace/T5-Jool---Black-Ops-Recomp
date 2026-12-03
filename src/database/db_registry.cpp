@@ -53,7 +53,14 @@ extern bool g_minimumFastFileLoaded;                                        // d
 #define POOLSIZE_PHYSPRESET        64
 #define POOLSIZE_PHYSCONSTRAINTS   64
 #define POOLSIZE_DESTRUCTIBLEDEF   64
+#ifdef T5_POSIX
+// T5Jool: custom maps made with LinkerMod (which raises this on PC) ship more animations than the
+// retail 5100: zombie_kow stopped with "Exceeded limit of 5100 'xanim' assets". Only pointers refer
+// to these, so a bigger pool costs a little memory and nothing else.
+#define POOLSIZE_XANIM             10200
+#else
 #define POOLSIZE_XANIM             5100
+#endif
 #define POOLSIZE_XMODEL            1000
 #define POOLSIZE_MATERIAL          4096
 #define POOLSIZE_TECHSET           2048
