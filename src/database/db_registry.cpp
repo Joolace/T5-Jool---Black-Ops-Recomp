@@ -88,7 +88,13 @@ extern bool g_minimumFastFileLoaded;                                        // d
 #define POOLSIZE_WEAPONVARIANT     0
 #define POOLSIZE_SNDDRIVERGLOBALS  1
 //#define POOLSIZE_FX                450
+#ifdef T5_POSIX
+// T5Jool: a mod's own effects (mod.ff) stay loaded on every map, so a mod plus a big stock map
+// (Kowloon's mod on Kino der Toten) went past 500. Effects are referred to by pointer only.
+#define POOLSIZE_FX                1000
+#else
 #define POOLSIZE_FX                500
+#endif
 #define POOLSIZE_IMPACTFX          4
 #define POOLSIZE_AITYPE            0
 #define POOLSIZE_MPTYPE            0
