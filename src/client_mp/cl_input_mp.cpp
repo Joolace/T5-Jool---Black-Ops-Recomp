@@ -580,6 +580,27 @@ usercmd_s *__cdecl CL_CreateCmd(usercmd_s *result, int localClientNum)
         }
     }
     CL_FinishMove(localClientNum, &cmd);
+#if defined(T5_POSIX) && defined(KISAK_SP)
+    // T5Jool: front-end free roam (Mason out of the chair). Once a second, log what the
+    // movement command carries and what the server says about the player, so a log shows
+    // whether the input is lost here or the player is held by the level.
+    if (Com_IsMenuLevel(nullptr) && CL_GetLocalClientUIGlobals(localClientNum)->keyCatchers == 0)
+    {
+        static int s_lastRoamLog;
+        if (cls.realtime - s_lastRoamLog >= 1000)
+        {
+            s_lastRoamLog = cls.realtime;
+            const playerState_s &ps = LocalClientGlobals->snap.ps;
+            menuDef_t *focused = Menu_GetFocused(&UI_GetInfo(localClientNum)->uiDC);
+            Com_Printf(0, "T5Jool roam: move %d/%d buttons %08x pm_type %d pm_flags %08x eFlags %08x weaponstate %d "
+                          "origin %.0f %.0f %.0f focus '%s' ui3d %d pad %d\n",
+                       cmd.forwardmove, cmd.rightmove, cmd.button_bits.array[0], ps.pm_type, ps.pm_flags, ps.eFlags,
+                       ps.weaponstate, ps.origin[0], ps.origin[1], ps.origin[2],
+                       focused && focused->window.name ? focused->window.name : "-", UI_MenuIsUI3D(localClientNum) ? 1 : 0,
+                       GPad_IsActive(Com_LocalClient_GetControllerIndex(localClientNum)) ? 1 : 0);
+        }
+    }
+#endif
     memcpy(result, &cmd, sizeof(usercmd_s));
     return result;
 }
