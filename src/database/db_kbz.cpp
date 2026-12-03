@@ -338,6 +338,21 @@ static void flushImages(KbzBuildCtx &ctx)
         for (size_t i = 0; i < ctx.pendingFiles.size(); ++i) {
             KbzPendingFile &pending = ctx.pendingFiles[i];
             if (!pending.read && !Image_Kbz_ReadFile(pending.file.image, &pending.file)) {
+#ifdef T5_POSIX
+                // T5Jool: a custom map can reference an image its files do not ship (a texture the
+                // map's author had locally). One missing texture used to end the map load; it is
+                // drawn with the default texture of its kind instead, as a missing streamed image is.
+                GfxImage *missing = pending.file.image;
+                Com_PrintWarning(8, "T5Jool: image '%s' is missing, using a default texture\n", missing->name);
+                Image_Kbz_FreeFileData(&pending.file);
+                pending.file.image = nullptr;
+                Image_Kbz_LockImageLoad(true);
+                Sys_KbzHoldDeviceLock(true);
+                Image_AssignDefaultTexture(missing);
+                Sys_KbzHoldDeviceLock(false);
+                Image_Kbz_LockImageLoad(false);
+                continue;
+#endif
                 for (size_t j = 0; j < ctx.pendingFiles.size(); ++j)
                     Image_Kbz_FreeFileData(&ctx.pendingFiles[j].file);
                 GfxImage *image = pending.file.image;
@@ -352,7 +367,8 @@ static void flushImages(KbzBuildCtx &ctx)
         Image_Kbz_LockImageLoad(true);
         Sys_KbzHoldDeviceLock(true);
         for (size_t i = 0; i < ctx.pendingFiles.size(); ++i)
-            Image_Kbz_CreateFromFileData(&ctx.pendingFiles[i].file);
+            if (ctx.pendingFiles[i].file.image)
+                Image_Kbz_CreateFromFileData(&ctx.pendingFiles[i].file);
         Sys_KbzHoldDeviceLock(false);
         Image_Kbz_LockImageLoad(false);
         ctx.pendingFiles.clear();
