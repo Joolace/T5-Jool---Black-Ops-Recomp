@@ -4236,7 +4236,10 @@ static void CG_DrawObjectiveList_SP(
 
     const cg_s *cgameGlob = CG_GetLocalClientGlobals(localClientNum);
     float alpha = 1.0f;
-    if (!cgameGlob->objectiveDisplayActive_SP)
+    // T5Jool: the pause menu's MISSION OBJECTIVES uses this ownerdraw too; only the
+    // held scoreboard button made the list visible, so the paused menu showed it empty
+    const bool paused = cl_paused && cl_paused->current.integer;
+    if (!cgameGlob->objectiveDisplayActive_SP && !paused)
     {
         const float *fade = CG_FadeColor(cgameGlob->hudTime, cgameGlob->objectiveFadeTime_SP, 300, 300);
         if (!fade || fade[3] == 0.0f)

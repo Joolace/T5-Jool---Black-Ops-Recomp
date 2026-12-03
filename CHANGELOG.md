@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Campaign
+- **Pause menu: the mission objectives are listed again.** The list only appeared while the scoreboard button was held, so the pause menu showed MISSION OBJECTIVES empty
+
 ## v0.16-alpha
 *December 2026*
 
