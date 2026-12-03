@@ -5,6 +5,9 @@
 ### Campaign
 - **Pause menu: the mission objectives are listed again.** The list only appeared while the scoreboard button was held, so the pause menu showed MISSION OBJECTIVES empty
 
+### Menus
+- **Dragging a slider no longer crashes the game** (volume, brightness, sensitivity...): the slider being dragged was read from the wrong place on the 64-bit engine
+
 ## v0.16-alpha
 *December 2026*
 

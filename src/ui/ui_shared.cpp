@@ -7927,7 +7927,9 @@ void __cdecl Scroll_ListBox_ThumbFunc(int localClientNum, UiContext *dc, scrollI
 
 void __cdecl Scroll_Slider_ThumbFunc(int localClientNum, UiContext *dc, itemDef_s **p)
 {
-    Scroll_Slider_SetThumbPos(dc, p[6]);
+    // T5Jool: p is the scrollInfo_s; p[6] was its item at the x86 offset (24),
+    // on 64-bit it read past the struct and dragging a slider crashed
+    Scroll_Slider_SetThumbPos(dc, reinterpret_cast<scrollInfo_s *>(p)->item);
 }
 
 void __cdecl Scroll_Slider_SetThumbPos(UiContext *dc, itemDef_s *item)
