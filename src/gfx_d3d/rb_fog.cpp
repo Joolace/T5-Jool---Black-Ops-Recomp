@@ -28,6 +28,39 @@ void    R_SetFrameFog(GfxCmdBufInput *input, const GfxViewInfo *viewInfo)
         data = input->data;
         iassert(data);
         fog = &data->fogSettings;
+#ifdef T5_POSIX
+        // T5Jool: View distance culls everything past t5_viewDistance (R_GetFarPlaneDist). A fog that is
+        // opaque by then hides the cut: it starts at 40% of the distance and reaches ~99% at the end. A map's
+        // own fog wins when it is already thicker; its colour is kept, or a neutral haze if it has none.
+        static GfxFog viewFog;
+        const float view = t5_viewDistance ? t5_viewDistance->current.value : 0.0f;
+        if (view > 0.0f)
+        {
+            const float start = view * 0.4f;
+            const float density = 4.6f / (view - start); // exp(-4.6) ~ 1%
+            const bool mapThicker = fog->density > 0.0f && fog->heightDensity == 0.0f
+                && fog->fogStart + 4.6f / fog->density <= view;
+            if (!mapThicker)
+            {
+                viewFog = *fog;
+                const bool hasColor = fog->density > 0.0f
+                    && fog->color[0] + fog->color[1] + fog->color[2] > 0.15f;
+                if (!hasColor)
+                {
+                    viewFog.color[0] = 0.42f;
+                    viewFog.color[1] = 0.45f;
+                    viewFog.color[2] = 0.50f;
+                    viewFog.color[3] = 1.0f;
+                }
+                viewFog.fogStart = start;
+                viewFog.density = density;
+                viewFog.maxDensity = 1.0f;
+                viewFog.heightDensity = 0.0f;
+                viewFog.baseHeight = 0.0f;
+                fog = &viewFog;
+            }
+        }
+#endif
         R_SetInputCodeConstantFromVec4(input, CONST_SRC_CODE_SUN_FOG_COLOR, data->fogSettings.sunFogColor);
         R_SetInputCodeConstantFromVec4(input, CONST_SRC_CODE_SUN_FOG_DIR, data->fogSettings.sunFogDir);
         slopeAng = 1.0e7;

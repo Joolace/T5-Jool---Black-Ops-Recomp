@@ -14,6 +14,7 @@
 
 ### Graphics
 - **Settings > Graphics > View distance** (Full, Far, Medium, Near, Very near, Minimum): far-away buildings and objects are not drawn. On big Campaign and Multiplayer maps a weak GPU with OpenGL ES spent most of the frame sending thousands of objects to the driver (the frame rate dropped when looking at the horizon). The Potato preset uses Near, Battery uses Far
+- **View distance fades into fog** instead of cutting off: past 40% of the chosen distance a haze thickens until the edge, in the map's own fog colour when it has one. A map whose own fog is already thicker keeps it
 
 ### Campaign
 - **Braking a car or motorcycle no longer crashes the game** (Vorkuta's escape and other drivable vehicles): a pointer to the vehicle's body was cut to 32 bits
