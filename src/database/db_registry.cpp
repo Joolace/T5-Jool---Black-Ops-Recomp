@@ -61,7 +61,13 @@ extern bool g_minimumFastFileLoaded;                                        // d
 #else
 #define POOLSIZE_XANIM             5100
 #endif
+#ifdef T5_POSIX
+// T5Jool: mods such as Renaissance add hundreds of models on top of a stock map's
+// ("Exceeded limit of 1000 'xmodel' assets"). Models are referred to by pointer.
+#define POOLSIZE_XMODEL            2048
+#else
 #define POOLSIZE_XMODEL            1000
+#endif
 #define POOLSIZE_MATERIAL          4096
 #define POOLSIZE_TECHSET           2048
 //#define POOLSIZE_IMAGE             4224
@@ -91,7 +97,7 @@ extern bool g_minimumFastFileLoaded;                                        // d
 #ifdef T5_POSIX
 // T5Jool: a mod's own effects (mod.ff) stay loaded on every map, so a mod plus a big stock map
 // (Kowloon's mod on Kino der Toten) went past 500. Effects are referred to by pointer only.
-#define POOLSIZE_FX                1000
+#define POOLSIZE_FX                2000
 #else
 #define POOLSIZE_FX                500
 #endif
