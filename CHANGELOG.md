@@ -7,9 +7,8 @@
 
 ### Mods and custom maps
 - **Custom maps inside a mod start**: a map that ships in the mod's folder (for example `mods/Kowloon/zombie_kow.ff`) is now found and loaded from there, as LinkerMod does on PC. Before, `+devmap zombie_kow` answered "Can't find map"
-- **More animations per map**: the limit of 5100 animations (raised by LinkerMod on PC) is now 10200, so big custom maps such as Kowloon no longer stop with "Exceeded limit of 5100 'xanim' assets"
 - **A missing texture no longer stops a custom map**: an image the map refers to but does not ship is drawn with a default texture, instead of ending the load with "Couldn't load image"
-- **More effects and models with a mod**: a mod's assets stay loaded on every map, so a mod plus a big stock map could stop with "Exceeded limit of 500 'fx' assets" or "of 1000 'xmodel' assets". The limits are now 2000 effects and 2048 models
+- **Much higher asset limits for mods and custom maps**, like LinkerMod on PC: a mod's assets stay loaded on top of the map's, so new mods kept stopping with "Exceeded limit of N '...' assets". Animations 16384, models 4096, effects 4096, images 9216, shader sets 4096, menus 2048, scripts and raw files 4096, string tables 1024, physics and destructibles 256, and up to 65536 assets loaded in all. Materials stay at 4096: the renderer cannot address more
 - **CUSTOM MAPS in the Zombies menu**: under Solo, a screen lists the maps of every mod in `mods/` and starts the one you pick. A map of the mod already running starts at once; one of another mod restarts the game with that mod
 - **The launcher offers the mod's map**: with a mod chosen, Campaign & Zombies asks whether to play its map straight away or open the main menu (the game's Zombies menu only lists the stock maps)
 

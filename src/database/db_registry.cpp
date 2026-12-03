@@ -118,6 +118,44 @@ extern bool g_minimumFastFileLoaded;                                        // d
 //#define POOLSIZE_EMBLEMSET         2
 #define POOLSIZE_EMBLEMSET         4
 
+#ifdef T5_POSIX
+// T5Jool: mods and custom maps (often built with LinkerMod, which raises these on PC) load their
+// assets on top of a stock map's and went past the retail limits ("Exceeded limit of N '...' assets").
+// These assets are referred to by pointer, so a bigger pool only costs memory. Not raised:
+// materials (the draw surface keeps a 12-bit sorted index: 4096 is a hard limit), sounds and weapons
+// (other fixed tables depend on them).
+#undef POOLSIZE_XMODELPIECES
+#define POOLSIZE_XMODELPIECES      256
+#undef POOLSIZE_PHYSPRESET
+#define POOLSIZE_PHYSPRESET        256
+#undef POOLSIZE_PHYSCONSTRAINTS
+#define POOLSIZE_PHYSCONSTRAINTS   256
+#undef POOLSIZE_DESTRUCTIBLEDEF
+#define POOLSIZE_DESTRUCTIBLEDEF   256
+#undef POOLSIZE_XANIM
+#define POOLSIZE_XANIM             16384
+#undef POOLSIZE_XMODEL
+#define POOLSIZE_XMODEL            4096
+#undef POOLSIZE_TECHSET
+#define POOLSIZE_TECHSET           4096
+#undef POOLSIZE_IMAGE
+#define POOLSIZE_IMAGE             9216
+#undef POOLSIZE_LIGHTDEF
+#define POOLSIZE_LIGHTDEF          128
+#undef POOLSIZE_MENUFILE
+#define POOLSIZE_MENUFILE          512
+#undef POOLSIZE_MENU
+#define POOLSIZE_MENU              2048
+#undef POOLSIZE_LOCALIZE
+#define POOLSIZE_LOCALIZE          20480
+#undef POOLSIZE_FX
+#define POOLSIZE_FX                4096
+#undef POOLSIZE_RAWFILE
+#define POOLSIZE_RAWFILE           4096
+#undef POOLSIZE_STRINGTABLE
+#define POOLSIZE_STRINGTABLE       1024
+#endif
+
 
 static const int g_poolSize[43] =
 {
@@ -624,7 +662,14 @@ struct// $73C9AB3B505E60D629E435B147795978 // sizeof=0x8011C
 unsigned __int8 g_fileBuf[524288];
 
 unsigned __int16 db_hashTable[0x8000/*32768*/];
-XAssetEntryPoolEntry g_assetEntryPool[32768];
+// T5Jool: with the bigger asset pools a mod plus a map can register more than 32768 assets in all.
+// Entries are linked by 16-bit indices (XAssetEntry::nextHash, db_hashTable), so 65536 is the ceiling.
+#ifdef T5_POSIX
+#define DB_ASSET_ENTRY_COUNT 65536
+#else
+#define DB_ASSET_ENTRY_COUNT 32768
+#endif
+XAssetEntryPoolEntry g_assetEntryPool[DB_ASSET_ENTRY_COUNT];
 XZoneName g_zoneNames[33];
 
 XAssetEntry *g_copyInfo[3072];
@@ -1918,7 +1963,7 @@ XAssetEntryPoolEntry *__cdecl DB_FindXAssetEntry(XAssetType type, const char *na
     if (!s_nxDiag) {
         s_nxDiag = 1;
         int inuse = 0;
-        for (int i = 1; i < 32768; ++i)
+        for (int i = 1; i < DB_ASSET_ENTRY_COUNT; ++i)
             if (g_assetEntryPool[i].entry.inuse) ++inuse;
         printf("[nx-db] asset pool inuse=%d; looking up type=%d name='%s'\n", inuse, (int)type, name ? name : "(null)");
         for (unsigned int ai = db_hashTable[DB_HashForName(name, type) % 0x8000u]; ai; ) {
@@ -3772,13 +3817,13 @@ void DB_Init()
 
     g_freeAssetEntryHead = g_assetEntryPool + 16;
 
-    for (i = 1; i < 0x7FFF; ++i)
+    for (i = 1; i < DB_ASSET_ENTRY_COUNT - 1; ++i)
     {
         g_assetEntryPool[i].next = &g_assetEntryPool[i + 1];
         //g_assetEntryPool[i].entry.asset.type = g_assetEntryPool[i + 1].entry.asset.type;
     }
 
-    g_assetEntryPool[0x7FFF].next = NULL;
+    g_assetEntryPool[DB_ASSET_ENTRY_COUNT - 1].next = NULL;
     //g_assetEntryPool[0x7FFF].entry.asset.type = ASSET_TYPE_XMODELPIECES;
 }
 
