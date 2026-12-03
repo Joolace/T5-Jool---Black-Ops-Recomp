@@ -914,6 +914,21 @@ bool BO1Touch_DropTouchMouse(const SDL_Event *e)
         s_menuMouseHeld = false;
         return held;
     }
+    // 0.16: SDL also moves the pointer to the finger before the press. On a menu button that move took the
+    // focus off the selected item (nothing under the pointer), and A then only focused the next item: A
+    // "went down". A move that lands on a menu button is not a pointer move for the menu behind it.
+    if (e->type == SDL_MOUSEMOTION && !s_menuMouseHeld && s_inMenu && Enabled() && !s_hidden)
+    {
+        int ww = 0, wh = 0;
+        if (SDL_Window *w = SDL_GetWindowFromID(e->motion.windowID))
+            SDL_GetWindowSize(w, &ww, &wh);
+        if (ww > 0 && wh > 0)
+        {
+            std::lock_guard<std::mutex> l(s_lock);
+            if (MenuButtonAt(e->motion.x * s_W / ww, e->motion.y * s_H / wh) >= 0)
+                return true;
+        }
+    }
     return s_menuMouseHeld;
 }
 

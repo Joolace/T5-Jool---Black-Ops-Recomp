@@ -13,6 +13,7 @@
 - **No more black screen when joining an OpenBLOPS server** whose stats layout differs from yours: 0.15 stayed connected after the host turned down your custom classes, but an OpenBLOPS host keeps waiting for them and never sends the map. The game now reconnects at once without offering them, and you play with the default classes
 
 ### Menus
+- **A on the on-screen buttons selects again instead of moving down**: touching a menu button also moved the pointer there, which took the focus off the selected item, so A only focused the next one
 - **Dragging a slider no longer crashes the game** (volume, brightness, sensitivity...): the slider being dragged was read from the wrong place on the 64-bit engine
 
 ## v0.16-alpha
