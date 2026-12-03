@@ -323,11 +323,13 @@ bool IsMapZone(std::string name)
     name.resize(name.size() - 3);
     if (name == "mod" || !name.compare(0, 3, "mp_") || !name.compare(0, 3, "en_") || name.find(' ') != std::string::npos)
         return false;
-    for (const char *suffix : {"_load", "_patch"})
+    for (const char *suffix : {"_load", "_patch", "_override"})
     {
         const size_t n = std::strlen(suffix);
         if (name.size() > n && !name.compare(name.size() - n, n, suffix)) return false;
     }
+    // A zone that patches a stock map (Renaissance: zombie_theater_patch_override) is not a map.
+    if (name.find("_patch") != std::string::npos || name.find("_override") != std::string::npos) return false;
     return bo1dir::Token(name, 31);
 }
 void ScanCustomMaps()

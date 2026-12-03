@@ -301,8 +301,9 @@ final class T5Settings {
             if (!n.endsWith(".ff"))
                 continue;
             n = n.substring(0, n.length() - 3);
-            if (n.equals("mod") || n.startsWith("mp_") || n.endsWith("_load") || n.endsWith("_patch")
-                || n.startsWith("en_") || n.contains(" "))
+            // a zone that patches a stock map (Renaissance: zombie_theater_patch_override) is not a map
+            if (n.equals("mod") || n.startsWith("mp_") || n.endsWith("_load") || n.contains("_patch")
+                || n.contains("_override") || n.startsWith("en_") || n.contains(" "))
                 continue;
             out.add(n);
         }
