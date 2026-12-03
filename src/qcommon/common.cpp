@@ -256,7 +256,10 @@ char g_stackTrace[32768];
 char com_consoleBuffer[100][256];
 int com_consoleBufferCurLine;
 int com_numConsoleLines;
-char *com_consoleLines[32];
+// T5Jool: 128 instead of 32. The Android launcher passes every setting as "+set", 36 of them and growing,
+// so the 33rd on (the Extra command line's +devmap, the last settings) were silently dropped.
+#define COM_MAX_CONSOLE_LINES 128
+char *com_consoleLines[COM_MAX_CONSOLE_LINES];
 
 int weaponInfoSource;
 
@@ -2563,7 +2566,7 @@ void __cdecl Com_ParseCommandLine(char *commandLine)
     {
         if ( *commandLine == 43 || *commandLine == 10 )
         {
-            if ( com_numConsoleLines == 32 )
+            if ( com_numConsoleLines == COM_MAX_CONSOLE_LINES )
                 return;
             com_consoleLines[com_numConsoleLines++] = commandLine + 1;
             *commandLine = 0;

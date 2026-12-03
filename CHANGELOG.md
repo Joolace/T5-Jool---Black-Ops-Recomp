@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Settings
+- **The last launcher settings were ignored**: the engine read at most 32 commands from its command line, and the launcher now passes more than that. Whatever came after the 32nd was dropped: in practice part of the graphics quality, Effects, View distance and the Extra command line (so `+devmap` did nothing). The limit is now 128
+
 ### Mods and custom maps
 - **Custom maps inside a mod start**: a map that ships in the mod's folder (for example `mods/Kowloon/zombie_kow.ff`) is now found and loaded from there, as LinkerMod does on PC. Before, `+devmap zombie_kow` answered "Can't find map"
 - **More animations per map**: the limit of 5100 animations (raised by LinkerMod on PC) is now 10200, so big custom maps such as Kowloon no longer stop with "Exceeded limit of 5100 'xanim' assets"
