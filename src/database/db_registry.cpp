@@ -4559,6 +4559,20 @@ void __cdecl DB_ModXFileHandle(const char *zoneName, void **zoneFile, FF_DIR *zo
     char filename[260]; // [esp+8h] [ebp-108h] BYREF
 
     v6 = fs_gameDirVar && *(_BYTE *)fs_gameDirVar->current.string;
+#ifdef T5_POSIX
+    // T5Jool: a mod's other zones (a custom map such as mods/Kowloon/zombie_kow.ff) load from the mod's
+    // folder too, as with LinkerMod on PC; the retail game only took mod.ff from there
+    if ( v6 && I_stricmp(zoneName, "mod") && DB_FileExists(zoneName, FFD_MOD_DIR) )
+    {
+        DB_BuildOSPath_FromSource(zoneName, FFD_MOD_DIR, 0x100u, filename);
+        *zoneFile = CreateFileA(filename, 0x80000000, 1u, 0, 3u, 0x60000000u, 0);
+        if ( *zoneFile != (void *)-1 )
+        {
+            *zoneDir = FFD_MOD_DIR;
+            return;
+        }
+    }
+#endif
     if ( !v6 || I_stricmp(zoneName, "mod") )
     {
         if ( fs_usermapDir && *(_BYTE *)fs_usermapDir->current.string )
@@ -5460,6 +5474,14 @@ char __cdecl DB_FileExists(const char *zoneName, FF_DIR source)
     CloseHandle(zoneFile);
     return 1;
 }
+
+#ifdef T5_POSIX
+// T5Jool: a map that ships inside the running mod's folder
+bool DB_ModMapExists(const char *mapname)
+{
+    return fs_gameDirVar && *fs_gameDirVar->current.string && DB_FileExists(mapname, FFD_MOD_DIR);
+}
+#endif
 
 char __cdecl DB_ModFileExists()
 {

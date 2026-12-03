@@ -420,7 +420,7 @@ public class LauncherActivity extends Activity {
         Bitmap zmImage = userImage("card_zombies");
         View playBtn = modeCard("OP-01", "CAMPAIGN\n& ZOMBIES", "The story missions and every Zombies map you own",
             zmImage != null ? zmImage : drawable("card_zombies"), Color.rgb(42, 15, 13), true,
-            v -> { mPlayMp = false; play(null, null); });
+            v -> { mPlayMp = false; playCampaignOrModMap(); });
         LinearLayout.LayoutParams zlp = new LinearLayout.LayoutParams(0, -1, 1.35f);
         zlp.rightMargin = dp(16);
         body.addView(playBtn, zlp);
@@ -1910,6 +1910,26 @@ public class LauncherActivity extends Activity {
     }
 
     // ------------------------------------------------------------------------------------- avvio
+    /** 0.17: a mod with its own map (mods/<mod>/<map>.ff, listed in its mod.arena on PC) offers to start it,
+     *  since the game's Zombies menu only lists the stock maps */
+    private void playCampaignOrModMap() {
+        String mod = mSettings.mod;
+        List<String> maps = (mod == null || mod.isEmpty()) ? new ArrayList<>() : T5Settings.modMaps(mSettings.gameDir, mod);
+        if (maps.isEmpty() || !T5Settings.isMod(new File(new File(mSettings.gameDir, "mods"), mod))) {
+            play(null, null);
+            return;
+        }
+        String[] items = new String[maps.size() + 1];
+        for (int i = 0; i < maps.size(); ++i)
+            items[i] = "Play " + maps.get(i);
+        items[maps.size()] = "Main menu";
+        new AlertDialog.Builder(this, dialogTheme())
+            .setTitle(mod)
+            .setItems(items, (d, which) -> play(which < maps.size() ? maps.get(which) : null, null))
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
     private void play(String map) {
         play(map, null);
     }

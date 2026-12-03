@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Mods and custom maps
+- **Custom maps inside a mod start**: a map that ships in the mod's folder (for example `mods/Kowloon/zombie_kow.ff`) is now found and loaded from there, as LinkerMod does on PC. Before, `+devmap zombie_kow` answered "Can't find map"
+- **The launcher offers the mod's map**: with a mod chosen, Campaign & Zombies asks whether to play its map straight away or open the main menu (the game's Zombies menu only lists the stock maps)
+
 ### Graphics
 - **Settings > Graphics > View distance** (Full, Far, Medium, Near): far-away buildings and objects are not drawn. On big Campaign and Multiplayer maps a weak GPU with OpenGL ES spent most of the frame sending thousands of objects to the driver (the frame rate dropped when looking at the horizon). The Potato preset uses Medium, Battery uses Far
 

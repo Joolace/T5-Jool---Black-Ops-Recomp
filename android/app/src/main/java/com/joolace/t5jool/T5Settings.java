@@ -288,6 +288,28 @@ final class T5Settings {
     }
 
     /** Mods in <game>/mods, sorted by name. */
+    /** 0.17: the Campaign/Zombies maps a mod ships next to its mod.ff (e.g. zombie_kow.ff), started with +devmap */
+    static List<String> modMaps(String gameDir, String mod) {
+        List<String> out = new ArrayList<>();
+        if (gameDir == null || mod == null || mod.isEmpty())
+            return out;
+        File[] ffs = new File(new File(gameDir, "mods"), mod).listFiles();
+        if (ffs == null)
+            return out;
+        for (File f : ffs) {
+            String n = f.getName().toLowerCase(java.util.Locale.US);
+            if (!n.endsWith(".ff"))
+                continue;
+            n = n.substring(0, n.length() - 3);
+            if (n.equals("mod") || n.startsWith("mp_") || n.endsWith("_load") || n.endsWith("_patch")
+                || n.startsWith("en_") || n.contains(" "))
+                continue;
+            out.add(n);
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+
     static List<String> mods(String gameDir) {
         List<String> out = new ArrayList<>();
         File[] list = gameDir == null ? null : new File(gameDir, "mods").listFiles();

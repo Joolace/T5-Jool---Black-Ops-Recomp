@@ -658,7 +658,11 @@ void __cdecl SV_Map_f()
     }
     else
     {
-        if (!DB_FileExists(mapname, FFD_DEFAULT) && !DB_FileExists(mapname, FFD_USER_MAP))
+        if (!DB_FileExists(mapname, FFD_DEFAULT) && !DB_FileExists(mapname, FFD_USER_MAP)
+#ifdef T5_POSIX
+            && !DB_ModMapExists(mapname)
+#endif
+            )
         {
             Com_PrintError(1, "Can't find map \"%s\" in usermaps\\%s folder.\n", mapname, mapname);
             return;

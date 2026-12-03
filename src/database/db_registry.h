@@ -364,6 +364,9 @@ char *__cdecl DB_ReferencedFFNameList();
 int __cdecl DB_FileSize(const char *zoneName, FF_DIR source);
 char __cdecl DB_FileExists(const char *zoneName, FF_DIR source);
 char __cdecl DB_ModFileExists();
+#ifdef T5_POSIX
+bool DB_ModMapExists(const char *mapname);
+#endif
 void __cdecl DB_AddUserMapDir(char *zoneName);
 void __cdecl DB_LoadFastFilesForPC();
 void __cdecl DB_LoadGraphicsAssetsForPC();
