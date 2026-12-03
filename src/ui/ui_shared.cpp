@@ -6218,6 +6218,22 @@ void    Menu_HandleKey(int localClientNum, UiContext *dc, menuDef_t *menu, int k
                     // A with nothing focused only focuses: the item that had
                     // focus may just have been disabled, and its neighbour must
                     // not run in the same press.
+#ifdef T5_POSIX
+                    // T5Jool 0.17: on the Campaign TV menu the highlighted row (the menu's cursor item) can lose its
+                    // focus flag between presses, and A then only moved on to the next row ("A scrolls down").
+                    // The highlighted row is what A is meant for: take it back if it can still be focused.
+                    if (!item && down && key == K_BUTTON_A)
+                    {
+                        const int cursor = Menu_GetCursorItem(dc->contextIndex, menu);
+                        Com_Printf(13, "T5Jool menu: A with no focus in '%s', cursor item %d\n",
+                                   menu->window.name ? menu->window.name : "?", cursor);
+                        if (cursor >= 0 && cursor < menu->itemCount && menu->items[cursor]
+                            && UI_NX_CanFocus(localClientNum, dc, menu->items[cursor])
+                            && Item_SetFocus(localClientNum, dc, menu->items[cursor],
+                                             menu->items[cursor]->window.rect.x, menu->items[cursor]->window.rect.y))
+                            item = menu->items[cursor];
+                    }
+#endif
                     if (!item && down && key == K_BUTTON_A && UI_NX_MoveMenuFocus(localClientNum, dc, menu, 1))
                         return;
                     if (down && key == K_BUTTON_Y && item && item->type == 4 && menu->window.name
