@@ -41,8 +41,8 @@ final class T5Settings {
     static final String[] EFFECTS_DENSITY = { "1", "0.6", "0.35" };
     /** 0.17: how far the game draws (engine dvar t5_viewDistance, in game units; 0 = the map's own) */
     int viewDistance;
-    static final String[] VIEW_DISTANCE_LABELS = { "Full", "Far", "Medium", "Near" };
-    static final String[] VIEW_DISTANCE_UNITS = { "0", "6000", "3500", "2000" };
+    static final String[] VIEW_DISTANCE_LABELS = { "Full", "Far", "Medium", "Near", "Very near", "Minimum" };
+    static final String[] VIEW_DISTANCE_UNITS = { "0", "6000", "3500", "2000", "1200", "800" };
     /** after conversion each zone .ff is emptied (0 bytes): the engine reads only the .kbz, but checks the .ff exists */
     boolean shrinkZones = false;
     static final String[] LSFG_MULT_LABELS = { "2x", "3x", "4x" };
@@ -191,7 +191,7 @@ final class T5Settings {
         s.lsfgFlow = p.getInt("lsfgFlow", 1);
         s.lsfgPerformance = p.getBoolean("lsfgPerformance", true);
         s.effects = p.getInt("effects", 0);
-        s.viewDistance = Math.max(0, Math.min(3, p.getInt("viewDistance", 0)));
+        s.viewDistance = Math.max(0, Math.min(VIEW_DISTANCE_UNITS.length - 1, p.getInt("viewDistance", 0)));
         s.shrinkZones = p.getBoolean("shrinkZones", false);
         s.sharpness = p.getInt("sharpness", 200);
         s.fps = p.getInt("fps", 60);
@@ -451,7 +451,7 @@ final class T5Settings {
                 break;
         }
         set(a, "fx_density", EFFECTS_DENSITY[Math.max(0, Math.min(2, effects))]);
-        set(a, "t5_viewDistance", VIEW_DISTANCE_UNITS[Math.max(0, Math.min(3, viewDistance))]);
+        set(a, "t5_viewDistance", VIEW_DISTANCE_UNITS[Math.max(0, Math.min(VIEW_DISTANCE_UNITS.length - 1, viewDistance))]);
         if (map != null && !map.isEmpty()) {
             a.add("+devmap");
             a.add(map);

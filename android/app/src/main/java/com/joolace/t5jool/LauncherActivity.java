@@ -1218,7 +1218,7 @@ public class LauncherActivity extends Activity {
         int[] screen = T5Settings.screenSize(this);
         int h;
         switch (p) {
-            case 0: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; mSettings.viewDistance = 2; break;
+            case 0: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; mSettings.viewDistance = 3; break;
             case 1: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 1; mSettings.viewDistance = 1; break;
             case 2: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
             case 3: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;

@@ -13,7 +13,7 @@
 - **The launcher offers the mod's map**: with a mod chosen, Campaign & Zombies asks whether to play its map straight away or open the main menu (the game's Zombies menu only lists the stock maps)
 
 ### Graphics
-- **Settings > Graphics > View distance** (Full, Far, Medium, Near): far-away buildings and objects are not drawn. On big Campaign and Multiplayer maps a weak GPU with OpenGL ES spent most of the frame sending thousands of objects to the driver (the frame rate dropped when looking at the horizon). The Potato preset uses Medium, Battery uses Far
+- **Settings > Graphics > View distance** (Full, Far, Medium, Near, Very near, Minimum): far-away buildings and objects are not drawn. On big Campaign and Multiplayer maps a weak GPU with OpenGL ES spent most of the frame sending thousands of objects to the driver (the frame rate dropped when looking at the horizon). The Potato preset uses Near, Battery uses Far
 
 ### Campaign
 - **Braking a car or motorcycle no longer crashes the game** (Vorkuta's escape and other drivable vehicles): a pointer to the vehicle's body was cut to 32 bits
