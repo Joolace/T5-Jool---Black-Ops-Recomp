@@ -34,6 +34,18 @@ void (__cdecl *__cdecl GetMethod(scriptInstance_t inst, const char **pName, int 
     return method;
 }
 
+#ifdef T5_POSIX
+// T5Jool: the canonical name of the function LinkThread is linking, so its "unknown function"
+// can say which one (retail prints only a code offset)
+static unsigned int t5LinkName;
+static const char *T5_LinkNameString(scriptInstance_t inst)
+{
+    for (unsigned int str = 1; str < 65536; ++str)
+        if (gScrCompilePub[inst].canonicalStrings[str] == t5LinkName)
+            return SL_ConvertToString(str, inst);
+    return "?";
+}
+#endif
 int __cdecl GetExpressionCount(sval_u exprlist)
 {
     sval_u *node; // [esp+0h] [ebp-8h]
@@ -191,6 +203,9 @@ void __cdecl ScriptCompile(
                 SetNewVariableValue(inst, toPosId, &pos);
                 Variable = GetVariable(inst, fileCountId, name);
                 toThreadCountId = GetObject(inst, Variable);
+#ifdef T5_POSIX
+                t5LinkName = name;
+#endif
                 LinkThread(inst, toThreadCountId, &includePos, 0);
                 RemoveVariable(inst, fileCountId, name);
             }
@@ -272,6 +287,11 @@ void __cdecl LinkThread(scriptInstance_t inst, unsigned int threadCountId, Varia
             }
             if (!pos->type || !allowFarCall && (uintptr_t)Scr_ReadCodePosAt(value->u.codePosValue) == 1)
             {
+#ifdef T5_POSIX
+                Com_PrintError(23, "Script link: '%s' %s\n", T5_LinkNameString(inst),
+                               !pos->type ? "is called but not defined in any loaded script"
+                                          : "comes from an #include but is called with a file:: prefix");
+#endif
                 CompileError2(inst, (char *)value->u.codePosValue, "unknown function");
                 return;
             }
@@ -334,6 +354,9 @@ void __cdecl LinkFile(scriptInstance_t inst, unsigned int filePosId, unsigned in
             {
                 __debugbreak();
             }
+#ifdef T5_POSIX
+            t5LinkName = nameId;
+#endif
             LinkThread(inst, threadCountId, &pos, 1);
         }
         else
@@ -349,6 +372,9 @@ void __cdecl LinkFile(scriptInstance_t inst, unsigned int filePosId, unsigned in
                     break;
                 }
             }
+#endif
+#ifdef T5_POSIX
+            t5LinkName = nameId;
 #endif
             LinkThread(inst, threadCountId, &emptyValue, 1);
         }
