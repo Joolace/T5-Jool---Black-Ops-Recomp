@@ -38,11 +38,13 @@ void (__cdecl *__cdecl GetMethod(scriptInstance_t inst, const char **pName, int 
 // T5Jool: the canonical name of the function LinkThread is linking, so its "unknown function"
 // can say which one (retail prints only a code offset)
 static unsigned int t5LinkName;
+const char *g_t5CompilingFile;   // set around ScriptCompile in cscr_main.cpp
 static const char *T5_LinkNameString(scriptInstance_t inst)
 {
-    for (unsigned int str = 1; str < 65536; ++str)
-        if (gScrCompilePub[inst].canonicalStrings[str] == t5LinkName)
-            return SL_ConvertToString(str, inst);
+    // The thread tables are keyed by the plain string value of the name (EmitFunction files
+    // calls under func.node[2].stringValue), not by its canonical index.
+    if (t5LinkName && t5LinkName < 0x10000)
+        return SL_ConvertToString(t5LinkName, inst);
     return "?";
 }
 #endif
@@ -288,7 +290,8 @@ void __cdecl LinkThread(scriptInstance_t inst, unsigned int threadCountId, Varia
             if (!pos->type || !allowFarCall && (uintptr_t)Scr_ReadCodePosAt(value->u.codePosValue) == 1)
             {
 #ifdef T5_POSIX
-                Com_PrintError(23, "Script link: '%s' %s\n", T5_LinkNameString(inst),
+                Com_PrintError(23, "Script link in %s: '%s' %s\n", g_t5CompilingFile ? g_t5CompilingFile : "?",
+                               T5_LinkNameString(inst),
                                !pos->type ? "is called but not defined in any loaded script"
                                           : "comes from an #include but is called with a file:: prefix");
 #endif
@@ -361,18 +364,6 @@ void __cdecl LinkFile(scriptInstance_t inst, unsigned int filePosId, unsigned in
         }
         else
         {
-#ifdef T5_POSIX
-            // Name the function the link is about to report as unknown: the retail error gives only a code offset.
-            for (unsigned int str = 1; str < 65536; ++str)
-            {
-                if (gScrCompilePub[inst].canonicalStrings[str] == nameId)
-                {
-                    Com_PrintError(23, "Script link: '%s' is called but not defined in any loaded script\n",
-                        SL_ConvertToString(str, inst));
-                    break;
-                }
-            }
-#endif
 #ifdef T5_POSIX
             t5LinkName = nameId;
 #endif
