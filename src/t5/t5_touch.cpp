@@ -38,7 +38,7 @@ extern "C" void bo1_inject_mouse_delta(int dx, int dy); // sdl_user32.cpp (dentr
 namespace
 {
 const dvar_s *bo1_touch, *bo1_touch_opacity, *bo1_touch_scale, *bo1_touch_look, *bo1_touch_autohide, *bo1_touch_smooth,
-    *bo1_touch_button_look;
+    *bo1_touch_button_look, *bo1_touch_adsfire;
 
 enum Role
 {
@@ -295,10 +295,18 @@ void StickHint(float *x, float *y)
     *y = p.moved ? p.ny * s_H : s_H - 200.0f * U();
 }
 
+// T5Jool: AIM+FIRE is optional (launcher: Touch and gyro), off by default
+bool ButtonShown(int i)
+{
+    return s_buttons[i].icon != ICON_ADSFIRE || (bo1_touch_adsfire && bo1_touch_adsfire->current.enabled);
+}
+
 int ButtonAt(float x, float y)
 {
     for (int i = 0; i < BUTTON_COUNT; ++i)
     {
+        if (!ButtonShown(i))
+            continue;
         float cx, cy, r;
         ButtonCenter(i, &cx, &cy, &r);
         const float dx = x - cx, dy = y - cy, rr = r * 1.15f; // un po' di tolleranza
@@ -771,6 +779,8 @@ void BO1Touch_Init()
     bo1_touch_look = _Dvar_RegisterFloat("bo1_touch_look", 1.0f, 0.2f, 4.0f, 1u, "T5Jool: sensibilita' della mira touch");
     bo1_touch_button_look = _Dvar_RegisterBool("bo1_touch_button_look", true, 1u,
                                                 "T5Jool: dragging on Fire / Aim also turns the camera");
+    bo1_touch_adsfire = _Dvar_RegisterBool("bo1_touch_adsfire", false, 1u,
+                                            "T5Jool: AIM+FIRE touch button (aims, then fires, with one finger)");
     bo1_touch_smooth = _Dvar_RegisterFloat("bo1_touch_smooth", 0.5f, 0.0f, 2.0f, 1u, "T5Jool: touch aim smoothing (0 = off)");
     bo1_touch_autohide = _Dvar_RegisterBool("bo1_touch_autohide", true, 1u, "T5Jool: nasconde i comandi touch quando si usa un controller");
 }
@@ -1174,6 +1184,8 @@ void BO1Touch_Draw(int localClientNum)
         const float eicon[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         for (int i = 0; i <= BUTTON_COUNT; ++i)
         {
+            if (i < BUTTON_COUNT && !ButtonShown(i))
+                continue;
             float cx, cy, r;
             ItemCenter(i, &cx, &cy, &r);
             if (i == s_selected)
@@ -1220,6 +1232,8 @@ void BO1Touch_Draw(int localClientNum)
     }
     for (int i = 0; i < BUTTON_COUNT; ++i)
     {
+        if (!ButtonShown(i))
+            continue;
         bool pressed = false;
         for (int f = 0; f < s_fingerCount; ++f)
             pressed |= s_fingers[f].role == ROLE_BUTTON && s_fingers[f].button == i;
