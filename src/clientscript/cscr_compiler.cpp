@@ -2686,6 +2686,13 @@ void __cdecl EmitFunction(scriptInstance_t inst, sval_u func, sval_u sourcePos)
     }
     scope = FUNC_SCOPE_FAR;
     v3 = SL_ConvertToString(func.node[1].stringValue, inst);
+#ifdef T5_POSIX
+    char t5FarFile[128];
+    I_strncpyz(t5FarFile, v3 ? v3 : "?", sizeof(t5FarFile));
+    const char *t5FarName = func.node[2].stringValue ? SL_ConvertToString(func.node[2].stringValue, inst) : nullptr;
+    char t5FarFunc[96];
+    I_strncpyz(t5FarFunc, t5FarName ? t5FarName : "?", sizeof(t5FarFunc));
+#endif
     filename = Scr_CreateCanonicalFilename(inst, v3);
     Scr_CompileRemoveRefToString(inst, func.node[1].stringValue);
     v4 = FindVariable(inst, gScrCompilePub[inst].loadedscripts, filename);
@@ -2762,6 +2769,12 @@ void __cdecl EmitFunction(scriptInstance_t inst, sval_u func, sval_u sourcePos)
     }
     else
     {
+#ifdef T5_POSIX
+        // T5Jool: retail names only a code offset. A mod calling a function its copy of the
+        // script has but the one loaded does not (an older or stock version won) lands here.
+        Com_PrintError(23, "Script compile: %s::%s() is called but %s has no such function\n", t5FarFile, t5FarFunc,
+                       t5FarFile);
+#endif
         CompileError(inst, sourcePos.stringValue, "unknown function");
     }
 }
