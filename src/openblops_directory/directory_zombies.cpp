@@ -353,6 +353,7 @@ std::vector<CustomMap> customMaps;
 Menu customMenu;
 bool customRegistered = false;
 std::string customNotice;
+std::list<std::string> customNames;   // item names must outlive va()'s rotating buffers
 
 bool IsMapZone(std::string name)
 {
@@ -414,7 +415,13 @@ void LaunchCustomMap(const CustomMap &entry)
                Dvar_GetString("fs_game"));
     if (CurrentMod(entry.mod))
     {
-        Cbuf_AddText(0, va("devmap %s\n", entry.map.c_str()));
+        // as Solo does: a local, non-online Zombies game owned by this controller
+        Menus_CloseAll(0, &UI_GetInfo(0)->uiDC);
+        ResetLocalSplit();
+        CancelHostSelection();
+        Dvar_SetBoolByName("onlinegame", false); Dvar_SetBoolByName("systemlink", false);
+        Dvar_SetStringByName("g_gametype", "zom");
+        Cbuf_AddText(0, va("setclientbeingusedandprimaryandactive\nwait; wait; devmap %s\n", entry.map.c_str()));
         return;
     }
     // Another mod: the engine cannot swap its mod in place. Ask the launcher to restart the game with that
@@ -444,7 +451,7 @@ void T5_CustomMapsOpen(UiContext *dc)
     if (!text) return;
     if (!customRegistered && dc->menuCount + 1 > int(sizeof(dc->Menus) / sizeof(dc->Menus[0]))) return;
     ScanCustomMaps();
-    customMenu.owned.clear(); customMenu.items.clear();
+    customMenu.owned.clear(); customMenu.items.clear(); customNames.clear();
     Panel(customMenu, source, customMenuName, "CUSTOM MAPS");
     if (customMaps.empty())
     {
@@ -453,7 +460,10 @@ void T5_CustomMapsOpen(UiContext *dc)
             .item.window.staticFlags |= 0x800000;
     }
     for (size_t i = 0; i < customMaps.size(); ++i)
-        Control(customMenu, text, va("t5jool_map_%d", int(i)), customMaps[i].label.c_str(), 48, 96 + float(i) * 34, 544, 28);
+    {
+        customNames.push_back("t5jool_map_" + std::to_string(i));
+        Control(customMenu, text, customNames.back().c_str(), customMaps[i].label.c_str(), 48, 96 + float(i) * 34, 544, 28);
+    }
     Control(customMenu, text, "directory_back", "@MENU_BACK", 500, 434, 108, 28);
     customMenu.open.action = customMaps.empty() ? "setFocus directory_back ;" : "setFocus t5jool_map_0 ;";
     Finish(customMenu);
