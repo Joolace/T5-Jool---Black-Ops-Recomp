@@ -14,6 +14,7 @@
 - **A missing texture no longer stops a custom map**: an image the map refers to but does not ship is drawn with a default texture, instead of ending the load with "Couldn't load image"
 - **Much higher asset limits for mods and custom maps**, like LinkerMod on PC: a mod's assets stay loaded on top of the map's, so new mods kept stopping with "Exceeded limit of N '...' assets". Animations 16384, models 4096, effects 4096, images 9216, shader sets 4096, menus 2048, scripts and raw files 4096, string tables 1024, physics and destructibles 256, and up to 65536 assets loaded in all. Materials stay at 4096: the renderer cannot address more
 - **CUSTOM MAPS in the Zombies menu**: under Solo, a screen lists the maps of every mod in `mods/` and starts the one you pick. A map of the mod already running starts at once; one of another mod restarts the game with that mod
+- **CUSTOM MAPS row and list fixes**: the row lights up like the others when selected, and A on a map in the list starts it (before, nothing focused the list's rows, so A did nothing)
 - **The launcher offers the mod's map**: with a mod chosen, Campaign & Zombies asks whether to play its map straight away or open the main menu (the game's Zombies menu only lists the stock maps)
 
 ### Graphics

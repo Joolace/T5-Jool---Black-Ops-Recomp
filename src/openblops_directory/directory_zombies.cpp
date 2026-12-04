@@ -13,6 +13,7 @@
 #include <ui/ui_utils.h>
 #include <ui_mp/ui_main_mp.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <list>
@@ -292,6 +293,34 @@ void PatchEntry(menuDef_t *menu)
                 && menu->items[i]->typeData.textDef) { solo = menu->items[i]; break; }
         if (solo)
         {
+            // The stock rows light up through separate items (a bar behind the text) shown by a
+            // ui_highlight expression this row has no value for. Copy the bar that sits behind Solo,
+            // one row down, and show it from this row's own focus events instead.
+            const float soloY = solo->window.rect.y, soloH = solo->window.rect.h;
+            const itemDef_s *bar = nullptr;
+            for (int i = 0; i < menu->itemCount; ++i)
+            {
+                const itemDef_s *it = menu->items[i];
+                const auto &w = it->window;
+                const bool sameRow = std::fabs(w.rect.y - soloY) < soloH * 0.5f && std::fabs(w.rect.h - soloH) < soloH;
+                Com_Printf(0, "T5Jool main_online item %d '%s' type %d style %d rect %.0f %.0f %.0f %.0f bg '%s'%s%s%s\n",
+                           i, w.name ? w.name : "", it->type, w.style, w.rect.x, w.rect.y, w.rect.w, w.rect.h,
+                           w.background ? w.background->info.name : "", it->visibleExp.filename ? " visibleExp" : "",
+                           it->rectExpData ? " rectExp" : "", sameRow ? " [Solo row]" : "");
+                if (!bar && it != solo && sameRow && (w.background || w.style == 1) && !Item_IsTextDefType(it))
+                    bar = it;
+            }
+            if (bar)
+            {
+                auto &hl = Copy(copy.owned, bar, menu);
+                Ungate(hl.item);
+                hl.item.window.name = "t5jool_custom_maps_hl";
+                hl.item.window.rect.y += soloH;
+                hl.item.window.rectClient.y += soloH;
+                hl.item.onEvent = nullptr;
+                hl.item.window.dynamicFlags[0] = 0;   // hidden until the row has the focus
+                copy.items.push_back(&hl.item);
+            }
             auto &part = Copy(copy.owned, solo, menu);
             auto &row = part.item;
             row.window.name = customButtonName;
@@ -299,8 +328,17 @@ void PatchEntry(menuDef_t *menu)
             row.window.rectClient.y += solo->window.rectClient.h;
             row.onEvent = nullptr;
             Event(part, 0, "action", "play uin_navigation_click ;");
-            Event(part, 1, "onFocus", "play uin_navigation_over ; setLocalVarInt ui_highlight 4 ;");
-            Event(part, 2, "leaveFocus", "setLocalVarInt ui_highlight 0 ;");
+            if (bar)
+            {
+                Event(part, 1, "onFocus", "play uin_navigation_over ; setLocalVarInt ui_highlight 0 ; show t5jool_custom_maps_hl ;");
+                Event(part, 2, "leaveFocus", "hide t5jool_custom_maps_hl ;");
+            }
+            else
+            {
+                // no bar found: tint the text like the code-built menus do
+                Event(part, 1, "onFocus", "play uin_navigation_over ; setLocalVarInt ui_highlight 0 ; setcolor forecolor .953 .722 .212 1 ;");
+                Event(part, 2, "leaveFocus", "setcolor forecolor 1 1 1 1 ;");
+            }
             part.text.text = "CUSTOM MAPS";
             part.text.textExpData = nullptr;
             copy.items.push_back(&row);
@@ -372,6 +410,8 @@ bool CurrentMod(const std::string &mod)
 }
 void LaunchCustomMap(const CustomMap &entry)
 {
+    Com_Printf(0, "T5Jool custom maps: '%s' of mod '%s' (running mod '%s')\n", entry.map.c_str(), entry.mod.c_str(),
+               Dvar_GetString("fs_game"));
     if (CurrentMod(entry.mod))
     {
         Cbuf_AddText(0, va("devmap %s\n", entry.map.c_str()));
@@ -385,8 +425,11 @@ void LaunchCustomMap(const CustomMap &entry)
     {
         std::fprintf(f, "%s\n%s\n", entry.mod.c_str(), entry.map.c_str());
         std::fclose(f);
+        Com_Printf(0, "T5Jool custom maps: asked the launcher for it in %s, closing\n", path.c_str());
         Cbuf_AddText(0, "quit\n");
     }
+    else
+        Com_Printf(0, "T5Jool custom maps: cannot write %s\n", path.c_str());
 }
 } // namespace
 
