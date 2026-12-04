@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.17-alpha
+*December 2026*
+
+> Custom maps start from the game's own Zombies menu, much higher asset limits for mods, a View distance setting with fog for weak GPUs, an optional AIM+FIRE touch button, launcher settings that were being cut off now apply, and fixes for vehicles, sliders, the pause menu and OpenBLOPS servers.
 
 ### Settings
 - **The last launcher settings were ignored**: the engine read at most 32 commands from its command line, and the launcher now passes more than that. Whatever came after the 32nd was dropped: in practice part of the graphics quality, Effects, View distance and the Extra command line (so `+devmap` did nothing). The limit is now 128

@@ -7,7 +7,7 @@
 A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux and Android</p>
 
 <p align="center">
-  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.16--alpha-e2242a?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.17--alpha-e2242a?style=for-the-badge" alt="Download"></a>
   <a href="https://discord.gg/rcMeKZcShx"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge" alt="Discord"></a>
   <a href="https://joolace.github.io/T5Jool/"><img src="https://img.shields.io/badge/website-visit-111114?style=for-the-badge" alt="Website"></a>
 </p>
@@ -114,12 +114,21 @@ then choose it in the launcher: **Settings > Game > Mods**. At the next start th
 like the game's, and the game starts with the mod. **None** goes back to the base game. To play a mod online, everyone
 needs the same mod. On Linux run `tools/t5/convert_zones.sh` again, then start with `+set fs_game mods/<name>`.
 
+Custom maps (a mod folder with the map's `.ff`, for example `mods/Kowloon/zombie_kow.ff`) start from the launcher, which
+offers the mod's map when you play, or from the game: Zombies > Solo > **CUSTOM MAPS**. Maps sold as a Windows `.exe`
+installer must be extracted first (on a PC, or with 7-Zip), then their `mods/<name>/` folder copied over.
+
 ## What's new
 
-See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.16-alpha**:
-- **Custom maps and mods with their own weapons start again** (Facility, House, Kowloon, Night of the Living Dead, DarkColorTower, Renaissance and others)
-- Memory overwrites fixed, including one on every Multiplayer map
-- The second Fire button and the D-pad in the launcher's layout editor; no more false crash reports
+See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.17-alpha**:
+- **CUSTOM MAPS** in the Zombies menu: lists the maps of every mod and starts the one you pick; the launcher also offers a mod's map directly
+- **More custom maps load**: maps shipped inside a mod's folder, much higher asset limits (as LinkerMod on PC), missing textures, water and builtins of later engines no longer stop them
+- **View distance** with fog, for weak GPUs on big maps
+- **AIM+FIRE** touch button (optional): aims and fires with one finger
+- Launcher settings past the 32nd command now apply (graphics, Effects, View distance, extra command line)
+- Fixes: braking vehicles (Vorkuta), dragging sliders, objectives in the pause menu, use prompts without text, black screen on OpenBLOPS servers, A in the menus
+
+**v0.16-alpha**: custom maps and mods with their own weapons start again, memory overwrites fixed, second Fire button and D-pad in the launcher's layout editor.
 
 **v0.15-alpha**:
 - **T5Jool server directory** next to the OpenBLOPS one, with a relay
@@ -204,6 +213,7 @@ In the launcher use **Report a bug** (home screen) or Settings > Help and about 
 - [x] Play statistics, effects setting, touch layouts per mode, controller profiles, checkpoint fixes (v0.14)
 - [x] T5Jool server directory and relay, Crash Site boats, OpenGL ES upscaler (v0.15)
 - [x] Custom maps and mods with their own weapons, memory fixes (v0.16)
+- [x] CUSTOM MAPS menu, higher asset limits, View distance, AIM+FIRE button (v0.17)
 - [ ] Textures converted for OpenGL ES (faster big maps on weak GPUs)
 - [ ] v0.8 features on the new engine: solo saves, Zombies co-op online
 
