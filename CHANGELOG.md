@@ -5,6 +5,9 @@
 ### Settings
 - **The last launcher settings were ignored**: the engine read at most 32 commands from its command line, and the launcher now passes more than that. Whatever came after the 32nd was dropped: in practice part of the graphics quality, Effects, View distance and the Extra command line (so `+devmap` did nothing). The limit is now 128
 
+### Touch controls
+- **New AIM+FIRE button**, as in phone shooters: hold it and the weapon aims down the sights, then fires on its own once the sights are almost up, with one finger. Dragging on it also turns the view. It sits above the reload button and can be moved or resized in the layout editor like the others
+
 ### Mods and custom maps
 - **Custom maps inside a mod start**: a map that ships in the mod's folder (for example `mods/Kowloon/zombie_kow.ff`) is now found and loaded from there, as LinkerMod does on PC. Before, `+devmap zombie_kow` answered "Can't find map"
 - **A missing texture no longer stops a custom map**: an image the map refers to but does not ship is drawn with a default texture, instead of ending the load with "Couldn't load image"

@@ -65,6 +65,7 @@ enum Icon
     ICON_DOWN,
     ICON_LEFT,
     ICON_RIGHT,
+    ICON_ADSFIRE, // T5Jool: aim and fire with one finger (as on phone shooters)
     ICON_COUNT
 };
 
@@ -72,7 +73,7 @@ struct Button
 {
     Icon icon;
     WORD xbutton;    // bottone XInput
-    int trigger;     // 1 = grilletto sinistro (mira), 2 = destro (fuoco)
+    int trigger;     // 1 = grilletto sinistro (mira), 2 = destro (fuoco), 3 = mira e poi fuoco
     float cx, cy, r; // centro dall'angolo in basso a destra (x) / in basso (y), in unita' da 720p; cx < 0 = da sinistra
     bool top;        // cy misurato dall'alto
     bool lookToo;    // trascinando sul pulsante si mira anche (fuoco, mira)
@@ -99,6 +100,8 @@ const Button s_buttons[] = {
     { ICON_DOWN, XINPUT_GAMEPAD_DPAD_DOWN, 0, -140, 204, 24, true, false },
     { ICON_LEFT, XINPUT_GAMEPAD_DPAD_LEFT, 0, -94, 158, 24, true, false },
     { ICON_RIGHT, XINPUT_GAMEPAD_DPAD_RIGHT, 0, -186, 158, 24, true, false },
+    // T5Jool: aim + fire: holds the aim at once and fires once the sights are nearly up
+    { ICON_ADSFIRE, 0, 3, 330, 380, 40, false, true },
 };
 const int BUTTON_COUNT = (int)(sizeof(s_buttons) / sizeof(s_buttons[0]));
 
@@ -140,6 +143,7 @@ struct Finger
     int button;
     float x0, y0; // inizio (levetta: centro)
     float x, y;   // posizione attuale in pixel
+    unsigned t0;  // SDL_GetTicks at the touch (aim + fire: when to start firing)
 };
 
 std::mutex s_lock;
@@ -490,6 +494,14 @@ float IconDist(int icon, float x, float y)
         U(Seg(ax, ay, -0.45f, 0.25f, 0.45f, 0.25f) - W);
         break;
     }
+    case ICON_ADSFIRE: // ottica con il punto pieno del fuoco al centro
+        U(Ring(x, y, 0.62f, 0.07f));
+        U(Seg(x, y, -0.62f, 0, -0.4f, 0) - 0.045f);
+        U(Seg(x, y, 0.4f, 0, 0.62f, 0) - 0.045f);
+        U(Seg(x, y, 0, -0.62f, 0, -0.4f) - 0.045f);
+        U(Seg(x, y, 0, 0.4f, 0, 0.62f) - 0.045f);
+        U(sqrtf(x * x + y * y) - 0.24f);
+        break;
     case ICON_PAUSE:
         U(Box(x, y, -0.25f, 0, 0.11f, 0.42f));
         U(Box(x, y, 0.25f, 0, 0.11f, 0.42f));
@@ -821,7 +833,7 @@ bool BO1Touch_HandleEvent(const SDL_Event *e)
     {
         if (s_fingerCount >= 10)
             return true;
-        Finger f{ e->tfinger.fingerId, ROLE_NONE, -1, x, y, x, y };
+        Finger f{ e->tfinger.fingerId, ROLE_NONE, -1, x, y, x, y, SDL_GetTicks() };
         const int b = ButtonAt(x, y);
         if (b >= 0)
         {
@@ -991,6 +1003,14 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
                 pad->bLeftTrigger = 255;
             if (b.trigger == 2)
                 pad->bRightTrigger = 255;
+            if (b.trigger == 3)
+            {
+                // aim first, fire after the first part of the raise so the shots go down the sights
+                constexpr unsigned kAdsFireDelayMs = 140;
+                pad->bLeftTrigger = 255;
+                if (SDL_GetTicks() - f.t0 >= kAdsFireDelayMs)
+                    pad->bRightTrigger = 255;
+            }
         }
         else if (f.role == ROLE_STICK)
         {
@@ -1120,7 +1140,8 @@ void BO1Touch_Draw(int localClientNum)
         static const char *names[ICON_COUNT] = { "t5jool_touch_fire", "t5jool_touch_ads", "t5jool_touch_reload", "t5jool_touch_jump",
                                                  "t5jool_touch_crouch", "t5jool_touch_switch", "t5jool_touch_knife", "t5jool_touch_nade",
                                                  "t5jool_touch_tact", "t5jool_touch_pause", "t5jool_touch_score",
-                                                 "t5jool_touch_up", "t5jool_touch_down", "t5jool_touch_left", "t5jool_touch_right" };
+                                                 "t5jool_touch_up", "t5jool_touch_down", "t5jool_touch_left", "t5jool_touch_right",
+                                                 "t5jool_touch_adsfire" };
         for (int i = 0; i < ICON_COUNT; ++i)
             s_icons[i].image = MakeImage(TEX_ICON, i, names[i]);
     }
@@ -1208,7 +1229,7 @@ void BO1Touch_Draw(int localClientNum)
         if (pressed)
             Circle(glow, cx, cy, r * 1.45f, glowOn);
         Circle(disc, cx, cy, rr, pressed ? fillOn : fill);
-        Circle(ring, cx, cy, rr, s_buttons[i].icon == ICON_FIRE && !pressed ? edgeFire : edge);
+        Circle(ring, cx, cy, rr, (s_buttons[i].icon == ICON_FIRE || s_buttons[i].icon == ICON_ADSFIRE) && !pressed ? edgeFire : edge);
         Material *im = Mat(s_icons[s_buttons[i].icon], "t5jool_touch_icon");
         Circle(im, cx, cy, rr, icon);
     }

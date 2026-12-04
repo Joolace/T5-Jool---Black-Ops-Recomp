@@ -31,10 +31,12 @@ final class TouchLayoutView extends View {
         // 0.15: added after the stick in the file, as in the game (src/t5/t5_touch.cpp FileIndex):
         // the second fire button on the left and the small D-pad under the scoreboard
         { -120, 400, 52, 0 }, { -140, 112, 24, 1 }, { -140, 204, 24, 1 }, { -94, 158, 24, 1 }, { -186, 158, 24, 1 },
+        // 0.17: aim + fire
+        { 330, 380, 40, 0 },
     };
     private static final String[] LABELS = { "FIRE", "AIM", "RELOAD", "JUMP", "CROUCH", "SWITCH", "KNIFE", "LETHAL",
-        "TACTICAL", "PAUSE", "SCORE", "MOVE", "FIRE 2", "UP", "DOWN", "LEFT", "RIGHT" };
-    private static final int STICK = 11, COUNT = 17;
+        "TACTICAL", "PAUSE", "SCORE", "MOVE", "FIRE 2", "UP", "DOWN", "LEFT", "RIGHT", "AIM+FIRE" };
+    private static final int STICK = 11, COUNT = 18;
     private static final int ACCENT = Color.rgb(222, 52, 40);
     private static final String[] TOOLS = { "-", "+", "Reset", "Done" };
 
