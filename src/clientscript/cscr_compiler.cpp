@@ -316,6 +316,17 @@ void __cdecl LinkFile(scriptInstance_t inst, unsigned int filePosId, unsigned in
 
     emptyValue.type = 0;
     emptyValue.u.intValue = 0;
+#ifdef T5_POSIX
+    // T5Jool: the first unknown name stops the load; list every one in this file first, so a
+    // custom map's missing builtins show up in one log instead of one per try
+    for (unsigned int ptr = FindFirstSibling(inst, fileCountId); ptr; ptr = FindNextSibling(inst, ptr))
+    {
+        const unsigned int name = GetVariableName(inst, ptr);
+        if (!FindVariable(inst, filePosId, name) && name && name < 0x10000)
+            Com_PrintError(23, "Script link in %s: '%s' is not defined (function or builtin missing)\n",
+                           g_t5CompilingFile ? g_t5CompilingFile : "?", SL_ConvertToString(name, inst));
+    }
+#endif
     for ( threadCountPtr = FindFirstSibling(inst, fileCountId);
                 threadCountPtr;
                 threadCountPtr = FindNextSibling(inst, threadCountPtr) )
