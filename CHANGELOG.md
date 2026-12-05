@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Mods and custom maps
+- **Install mods and custom maps from the launcher**: Settings > Mods > Install a mod or custom map. Pick the .zip you downloaded, the mod's files, or a folder you already extracted; the launcher finds the mod inside (a `mods/<name>/` folder, a folder with the .ff files, or the files at the archive's root) and copies it into `mods/`, then offers to use it. .7z and .rar archives need extracting first (for example with ZArchiver); for Windows .exe installers it explains what to do
+
 ### Campaign
 - **Checkpoints are saved to disk, and RESUME GAME continues from the last one**, as on PC. Before, checkpoints only lived in memory: closing the game or quitting to the menu lost them, and RESUME GAME restarted the mission from its beginning. Every checkpoint is now written to `players/campaign_checkpoint.t5ck` in the game's home folder; RESUME GAME loads its mission with the difficulty it was saved on and puts you back at that checkpoint. Starting a mission any other way (new game, mission select, the next mission) replaces it
 - **SAVE AND QUIT is back in the pause menu**: it only showed to a profile signed in to Xbox Live

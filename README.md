@@ -109,8 +109,9 @@ and [vkBasalt](https://github.com/DadSchoorse/vkBasalt) (FXAA / SMAA) work as Vu
 
 ## Mods
 
-Put a community mod (made with the Black Ops mod tools) in the game folder as `mods/<name>/` with its `mod.ff`,
-then choose it in the launcher: **Settings > Game > Mods**. At the next start the launcher converts the mod's zones once,
+Install a community mod or custom map (made with the Black Ops mod tools) from the launcher: **Settings > Mods >
+Install a mod or custom map**, then pick the downloaded .zip, the mod's files or an extracted folder. Or copy it yourself
+into the game folder as `mods/<name>/` with its `mod.ff`. Then choose it in the launcher: **Settings > Game > Mods**. At the next start the launcher converts the mod's zones once,
 like the game's, and the game starts with the mod. **None** goes back to the base game. To play a mod online, everyone
 needs the same mod. On Linux run `tools/t5/convert_zones.sh` again, then start with `+set fs_game mods/<name>`.
 
