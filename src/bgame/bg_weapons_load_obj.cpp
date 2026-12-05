@@ -1,3 +1,4 @@
+#include <memory>
 #include "bg_weapons_load_obj.h"
 #include "bg_weapons.h"
 #include "bg_animation.h"
@@ -1651,10 +1652,16 @@ char __cdecl BG_LoadWeaponVariantDefFile(WeaponFullDef *weapFullDef, const char 
     int v10; // [esp+28h] [ebp-28464h]
     char *sources[6]; // [esp+2Ch] [ebp-28460h] BYREF
     WeaponComponentList componentAll; // [esp+44h] [ebp-28448h] BYREF
-    char szBuffer[16384]; // [esp+17Ch] [ebp-28310h] BYREF
-    char v14; // [esp+417Ch] [ebp-24310h] BYREF
-    _BYTE v15[64]; // [esp+1817Ch] [ebp-10310h] BYREF
-    char v16[66116]; // [esp+181BCh] [ebp-102D0h] BYREF
+    // T5Jool: retail indexes these as one block of its stack frame (szBuffer[0x4000 * i] for six
+    // files runs through v14 and up to v15; the merge buffers and names live past v16[320]), so
+    // they are kept at retail's offsets inside one allocation. As separate locals the second
+    // file landed on the source names (T5 Bot Warfare: "Could not load base or attachment file
+    // weapons/mp/\displayName\WEAPON_PSG1..."), on top of overrunning the stack.
+    std::unique_ptr<char[]> frameBlock(new char[0x28300]());
+    char *const szBuffer = frameBlock.get();                       // ebp-28310h, 6 x 0x4000
+    char *const v14p = szBuffer + 0x4000;                          // ebp-24310h
+    _BYTE *const v15 = reinterpret_cast<_BYTE *>(szBuffer + 0x18000);   // ebp-10310h, 6 x 64 names
+    char *const v16 = szBuffer + 0x18040;                          // ebp-102D0h
     char **ppszConfigString; // [esp+28400h] [ebp-8Ch]
     char outputName[64]; // [esp+28404h] [ebp-88h] BYREF
     char dest[64]; // [esp+28444h] [ebp-48h] BYREF
@@ -1701,7 +1708,7 @@ char __cdecl BG_LoadWeaponVariantDefFile(WeaponFullDef *weapFullDef, const char 
         sourceName = (char*)v15;
         pszBuffer = szBuffer;
         v5 = v16;
-        v8 = &v14;
+        v8 = v14p;
         v10 = BG_WeaponComponentListCountAttachments(&componentAll);
         for ( i = 0; i < v10 - 1; ++i )
         {

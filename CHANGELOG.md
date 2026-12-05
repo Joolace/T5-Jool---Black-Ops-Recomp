@@ -10,6 +10,7 @@
 - **Empty game files stop the launch** instead of showing their warning behind a game that then quits with "Missing game file"; "Play anyway" is still there. The warning recognizes the Switch version's (OpenBLOPS-NX) folder, whose zones are emptied after its own conversion, and explains to copy the zone folder from the PC instead
 
 ### Mods and custom maps
+- **Mods that build weapons from attachment files work** (T5 Bot Warfare and others): building a weapon from its base and attachment files read the second file over the list of file names, so every such weapon failed ("Could not load base or attachment file weapons/mp/\displayName\...") and the game ran out of its 15 MB working memory. That memory is now 64 MB
 - **Install mods and custom maps from the launcher**: Settings > Mods > Install a mod or custom map. Pick the .zip you downloaded, the mod's files, or a folder you already extracted; the launcher finds the mod inside (a `mods/<name>/` folder, a folder with the .ff files, or the files at the archive's root) and copies it into `mods/`, then offers to use it. .7z and .rar archives need extracting first (for example with ZArchiver); for Windows .exe installers it explains what to do
 
 ### Campaign

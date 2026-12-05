@@ -182,6 +182,12 @@ void Com_InitHunkMemory()
     {
         //s_hunkTotal = IsDedicatedServer() ? 0xF00000 : 0x500000;
         s_hunkTotal = 0xF00000; // LWSS: im just gonna give it the higher cap
+#ifdef T5_POSIX
+        // T5Jool: 64 MB. The 64-bit weapon definitions are larger than retail's, and a mod that
+        // builds many weapons from raw files (T5 Bot Warfare: every attachment combination)
+        // ran the 15 MB hunk out ("Hunk_AllocateTempMemoryHigh: failed on 4096 bytes").
+        s_hunkTotal = 0x4000000;
+#endif
     }
     else
     {
