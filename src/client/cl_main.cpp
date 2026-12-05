@@ -11,6 +11,9 @@
 #include <qcommon/cmd.h>
 #include <win32/win_gamerprofile.h>
 #include <win32/win_shared.h>
+#ifdef KISAK_SP
+#include <game_mp/g_checkpoint_sp.h>
+#endif
 
 clientUIActive_t clientUIActives[MAX_LOCAL_CLIENTS];
 
@@ -184,10 +187,10 @@ cmd_function_s CL_UpdateProfileFromStats_VAR;
 
 #ifdef KISAK_SP
 // The campaign TV's native RESUME GAME (main_sp) shows while sv_saveGameAvailable
-// is set and runs "loadgame_continue". Retail loaded its on-disk checkpoint
-// save; this build keeps checkpoints in memory only, so RESUME continues from
-// the campaign progress saved in config.cfg instead: mis_01, which
-// _endmission.gsc sets to the index of the next level in its list.
+// is set and runs "loadgame_continue". Like retail it continues from the last
+// checkpoint saved on disk (g_checkpoint_sp.cpp). Without one it falls back to
+// the campaign progress saved in config.cfg: mis_01, which _endmission.gsc sets
+// to the index of the next level in its list.
 namespace
 {
 const char *const s_campaignLevels_SP[] = {
@@ -207,6 +210,21 @@ cmd_function_s CL_LoadGameContinue_VAR;
 cmd_function_s CL_UpdateSaveGameAvailable_VAR;
 void __cdecl CL_LoadGameContinue_SP()
 {
+    char savedMap[64] = {};
+    int savedSkill = 1;
+    if (G_CheckpointDiskSave_SP(savedMap, sizeof(savedMap), &savedSkill))
+    {
+        // As the difficulty popup does after mission select: the difficulty command (it sets
+        // g_gameskill), then the frontend script's startlevel, which loads ui_load_level.
+        const char *const difficulty[] = {"difficultyeasy", "difficultymedium", "difficultyhard", "difficultyfu"};
+        const int skill = savedSkill < 0 ? 0 : savedSkill > 3 ? 3 : savedSkill;
+        Com_Printf(14, "loadgame_continue: checkpoint on %s, skill %i\n", savedMap, skill);
+        G_CheckpointArmDiskResume_SP();
+        Dvar_SetStringByName("ui_load_level", savedMap);
+        Cbuf_AddText(0, va("%s\n", difficulty[skill]));
+        Cbuf_AddText(0, "cmd mlvl startlevel 0\n");
+        return;
+    }
     const int progress = CL_CampaignProgress_SP();
     if (progress <= 0)
     {
@@ -230,7 +248,7 @@ void CL_UpdateCampaignResume_SP()
 {
     static const dvar_s *available = _Dvar_RegisterBool("sv_saveGameAvailable", false, 0, "Campaign RESUME GAME is available");
     static const dvar_s *unreadable = _Dvar_RegisterBool("sv_saveGameNotReadable", false, 0, "Campaign save cannot be read");
-    Dvar_SetBool(const_cast<dvar_s *>(available), CL_CampaignProgress_SP() > 0);
+    Dvar_SetBool(const_cast<dvar_s *>(available), CL_CampaignProgress_SP() > 0 || G_CheckpointDiskSave_SP(nullptr, 0, nullptr));
     Dvar_SetBool(const_cast<dvar_s *>(unreadable), false);
 }
 #endif

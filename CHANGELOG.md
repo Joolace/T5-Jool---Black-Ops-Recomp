@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Campaign
+- **Checkpoints are saved to disk, and RESUME GAME continues from the last one**, as on PC. Before, checkpoints only lived in memory: closing the game or quitting to the menu lost them, and RESUME GAME restarted the mission from its beginning. Every checkpoint is now written to `players/campaign_checkpoint.t5ck` in the game's home folder; RESUME GAME loads its mission with the difficulty it was saved on and puts you back at that checkpoint. Starting a mission any other way (new game, mission select, the next mission) replaces it
+- **SAVE AND QUIT is back in the pause menu**: it only showed to a profile signed in to Xbox Live
+
 ## v0.17-alpha
 *December 2026*
 

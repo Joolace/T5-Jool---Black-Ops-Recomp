@@ -14,6 +14,7 @@
 #include <clientscript/cscr_save_write.h>
 #include <clientscript/cscr_vm.h>
 #include <clientscript/cscr_variable.h>
+#include <clientscript/cscr_stringlist.h>
 #include <qcommon/common.h>
 #include <qcommon/cmd.h>
 #include <qcommon/threads.h>
@@ -37,6 +38,10 @@
 #include <win32/win_shared.h>
 #include <Windows.h>
 #include <atomic>
+#include <cstdio>
+#include <filesystem>
+#include <mutex>
+#include <thread>
 
 namespace {
 const dvar_s *probe,*automatic,*exitAfterProbe,*probeCount,*deathTest,*restoreTest,*enabled,*saveCycle,*restoreCount;
@@ -54,6 +59,16 @@ void RestoreCheckpointMain_SP();
 void VerifyCheckpointMain_SP();
 void ManualSaveCheckpoint_SP();
 void ManualLoadCheckpoint_SP();
+// T5Jool: campaign checkpoints on disk (players/campaign_checkpoint.t5ck in fs_homepath),
+// so RESUME GAME continues from the last checkpoint after the game is closed, as on PC.
+// The image itself has no native pointers (its resource catalog names owners by kind and
+// slot); what ties it to this run is the resource table beside it. The file keeps the
+// catalog kinds and the script roots' archive ids, which is all restore reads from it:
+// native owners are rebuilt from the catalog, native script ids from the restored VM.
+bool diskResumeArmed=false;   // RESUME GAME asked for the disk checkpoint of the next map
+bool diskRestorePending=false;
+unsigned diskRestoreReadyAt=0;
+std::mutex diskMutex;
 // Persists across a full map reload, but never across application launches.
 unsigned deathTestStage;
 std::string deathTestMap;
@@ -89,7 +104,96 @@ void ReportCheckpointSaveFailure_SP(const char* error){
     Com_Printf(15,"CHECKPOINT_SAVE_RETAINED {\"id\":%i,\"available\":%s}\n",
         committedId,committedImage.empty()?"false":"true");
 }
+constexpr std::uint32_t kDiskMagic=0x4B433554u;   // "T5CK"
+constexpr std::uint32_t kDiskVersion=1u;
+std::string DiskCheckpointPath_SP(){
+    const char* home=Dvar_GetString("fs_homepath");
+    std::filesystem::path dir=home&&*home?std::filesystem::path(home):std::filesystem::path(".");
+    dir/="players";std::error_code ec;std::filesystem::create_directories(dir,ec);
+    return (dir/"campaign_checkpoint.t5ck").string();
 }
+struct DiskCheckpoint_SP {
+    std::string map;std::int32_t skill=1;float origin[3]{};
+    std::vector<std::uint32_t> kinds;std::vector<std::uint16_t> scriptRoots;std::vector<std::uint8_t> image;
+};
+template<class T>bool Put_SP(std::FILE* f,const T& v){return std::fwrite(&v,sizeof(T),1,f)==1;}
+template<class T>bool Get_SP(std::FILE* f,T& v){return std::fread(&v,sizeof(T),1,f)==1;}
+// Header only (map, skill) when image is null: RESUME GAME's check, no need to read megabytes.
+bool ReadDiskCheckpoint_SP(DiskCheckpoint_SP& out,bool full){
+    std::lock_guard<std::mutex> lock(diskMutex);
+    std::FILE* f=std::fopen(DiskCheckpointPath_SP().c_str(),"rb");if(!f)return false;
+    std::uint32_t magic=0,version=0,mapLen=0,kindCount=0,rootCount=0,imageSize=0;
+    bool ok=Get_SP(f,magic)&&magic==kDiskMagic&&Get_SP(f,version)&&version==kDiskVersion&&Get_SP(f,mapLen)&&mapLen&&mapLen<64;
+    if(ok){out.map.resize(mapLen);ok=std::fread(out.map.data(),1,mapLen,f)==mapLen&&Get_SP(f,out.skill)&&std::fread(out.origin,sizeof(out.origin),1,f)==1
+        &&Get_SP(f,kindCount)&&kindCount<=65535u&&Get_SP(f,rootCount)&&rootCount<=65535u&&Get_SP(f,imageSize)&&imageSize&&imageSize<=(256u<<20);}
+    if(ok&&full){
+        out.kinds.resize(kindCount);out.scriptRoots.resize(rootCount);out.image.resize(imageSize);
+        ok=(!kindCount||std::fread(out.kinds.data(),sizeof(std::uint32_t),kindCount,f)==kindCount)
+          &&(!rootCount||std::fread(out.scriptRoots.data(),sizeof(std::uint16_t),rootCount,f)==rootCount)
+          &&std::fread(out.image.data(),1,imageSize,f)==imageSize;
+    }
+    std::fclose(f);return ok;
+}
+void WriteDiskCheckpoint_SP(std::shared_ptr<DiskCheckpoint_SP> save){
+    std::lock_guard<std::mutex> lock(diskMutex);
+    const std::string path=DiskCheckpointPath_SP(),tmp=path+".tmp";
+    std::FILE* f=std::fopen(tmp.c_str(),"wb");
+    if(!f){Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"write\",\"ok\":false,\"reason\":\"cannot open %s\"}\n",tmp.c_str());return;}
+    const std::uint32_t mapLen=static_cast<std::uint32_t>(save->map.size()),kindCount=static_cast<std::uint32_t>(save->kinds.size()),
+        rootCount=static_cast<std::uint32_t>(save->scriptRoots.size()),imageSize=static_cast<std::uint32_t>(save->image.size());
+    bool ok=Put_SP(f,kDiskMagic)&&Put_SP(f,kDiskVersion)&&Put_SP(f,mapLen)&&std::fwrite(save->map.data(),1,mapLen,f)==mapLen&&Put_SP(f,save->skill)
+        &&std::fwrite(save->origin,sizeof(save->origin),1,f)==1&&Put_SP(f,kindCount)&&Put_SP(f,rootCount)&&Put_SP(f,imageSize)
+        &&(!kindCount||std::fwrite(save->kinds.data(),sizeof(std::uint32_t),kindCount,f)==kindCount)
+        &&(!rootCount||std::fwrite(save->scriptRoots.data(),sizeof(std::uint16_t),rootCount,f)==rootCount)
+        &&std::fwrite(save->image.data(),1,imageSize,f)==imageSize;
+    ok=std::fclose(f)==0&&ok;
+    std::error_code ec;if(ok)std::filesystem::rename(tmp,path,ec);if(!ok||ec)std::filesystem::remove(tmp,ec);
+    Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"write\",\"ok\":%s,\"map\":\"%s\",\"bytes\":%u}\n",ok&&!ec?"true":"false",save->map.c_str(),imageSize);
+}
+bool CampaignLevel_SP(){
+    const char* map=Dvar_GetString("mapname");
+    return map&&*map&&!Com_IsMenuLevel(map)&&!(zombiemode&&zombiemode->current.enabled);
+}
+// Every committed checkpoint goes to disk, like retail's, on a worker so the game does not
+// wait on storage. Writes are serialized by diskMutex and the last one wins.
+void QueueDiskCheckpoint_SP(){
+    if(!CampaignLevel_SP()||(automatic&&automatic->current.enabled)||(saveCycle&&saveCycle->current.enabled)||(restoreTest&&restoreTest->current.enabled))return;
+    auto save=std::make_shared<DiskCheckpoint_SP>();
+    save->map=Dvar_GetString("mapname");save->skill=Dvar_GetInt("g_gameskill");std::memcpy(save->origin,committedOrigin,sizeof(save->origin));
+    for(const auto& entry:committedResources.entries)save->kinds.push_back(static_cast<std::uint32_t>(entry.kind));
+    for(const auto& ref:committedResources.scriptReferences)save->scriptRoots.push_back(ref.archiveId);
+    save->image=committedImage;
+    std::thread(WriteDiskCheckpoint_SP,std::move(save)).detach();
+}
+void DeleteDiskCheckpoint_SP(const char* why){
+    std::lock_guard<std::mutex> lock(diskMutex);std::error_code ec;
+    if(std::filesystem::remove(DiskCheckpointPath_SP(),ec))Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"deleted\",\"reason\":\"%s\"}\n",why);
+}
+// Put the disk checkpoint of this map in place of the (empty) committed one. The native ids of
+// the script roots only matter to staging, which never dereferences them: the archive id
+// stands in for both. Restore binds the real native ids from the VM it loads.
+bool LoadDiskCheckpoint_SP(){
+    DiskCheckpoint_SP save;
+    if(!ReadDiskCheckpoint_SP(save,true)){Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"load\",\"ok\":false,\"reason\":\"unreadable\"}\n");return false;}
+    if(I_stricmp(save.map.c_str(),Dvar_GetString("mapname"))){Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"load\",\"ok\":false,\"reason\":\"saved on %s\"}\n",save.map.c_str());return false;}
+    // The identity check (map collision, compiled scripts) is the restore's own preflight: the
+    // scripts are not compiled yet when the game initializes. A save that does not match
+    // fails there and the level starts from its beginning.
+    std::vector<checkpoint::ResourceKind> kinds;for(auto kind:save.kinds)kinds.push_back(static_cast<checkpoint::ResourceKind>(kind));
+    committedResources={};committedResources.Declare(kinds);
+    committedResources.stringName=[](std::uint16_t id){return SL_ConvertToString(id,SCRIPTINSTANCE_SERVER);};
+    for(auto root:save.scriptRoots)if(root)committedResources.BindScript(root,root);
+    committedImage=std::move(save.image);std::memcpy(committedOrigin,save.origin,sizeof(committedOrigin));committedId=nextSaveId++;
+    Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"load\",\"ok\":true,\"map\":\"%s\",\"bytes\":%u,\"resources\":%u}\n",save.map.c_str(),
+        static_cast<unsigned>(committedImage.size()),static_cast<unsigned>(kinds.size()));
+    return true;
+}
+}
+bool G_CheckpointDiskSave_SP(char* map,int mapSize,int* skill){
+    DiskCheckpoint_SP save;if(!ReadDiskCheckpoint_SP(save,false))return false;
+    if(map&&mapSize>0)I_strncpyz(map,save.map.c_str(),mapSize);if(skill)*skill=save.skill;return true;
+}
+void G_CheckpointArmDiskResume_SP(){diskResumeArmed=true;}
 void G_CheckpointInit_SP(){
     enabled=_Dvar_RegisterBool("campaign_checkpoints",true,0,"In-memory solo campaign checkpoints");
     if(encodeJob){if(encodeJob->thread){WaitForSingleObject(encodeJob->thread,INFINITE);CloseHandle(encodeJob->thread);}encodeJob.reset();}
@@ -114,6 +218,14 @@ void G_CheckpointInit_SP(){
         }
     }
     started=static_cast<unsigned int>(level.time);captures=0;gameplayReady=false;probeImage.clear();store.Reset();resources=checkpoint::Resources{};
+    diskRestorePending=false;diskRestoreReadyAt=0;
+    if(CampaignLevel_SP()&&enabled->current.enabled){
+        const bool resume=diskResumeArmed;diskResumeArmed=false;
+        if(resume&&LoadDiskCheckpoint_SP())diskRestorePending=true;
+        // A mission started any other way (new game, mission select, the next mission, a
+        // restart) replaces the saved one, as on PC; so does a save that cannot be used.
+        else DeleteDiskCheckpoint_SP(resume?"resume failed":"new mission");
+    }
 }
 int G_CheckpointRequest_SP(const char* name,bool commit){
     if(!enabled||!enabled->current.enabled||automatic->current.enabled||probe->current.enabled||requestPending||restoreQueued||zombiemode->current.enabled||Com_IsMenuLevel(Dvar_GetString("mapname"))||Dvar_GetInt("g_reloading")||!g_entities[0].client||g_entities[0].health<=0)return -1;
@@ -129,6 +241,7 @@ bool G_CheckpointCommit_SP(int id){
     if(!committedImage.empty()&&committedId!=id){fallbackImage=std::move(committedImage);fallbackResources=std::move(committedResources);fallbackId=committedId;std::memcpy(fallbackOrigin,committedOrigin,sizeof(fallbackOrigin));}
     committedImage=preparedImage;committedResources=preparedResources;committedId=id;std::memcpy(committedOrigin,preparedOrigin,sizeof(committedOrigin));
     Com_Printf(15,"CHECKPOINT_SAVE {\"stage\":\"committed\",\"id\":%i,\"time\":%i}\n",id,level.time);
+    QueueDiskCheckpoint_SP();
     if(requestedName=="manual")SV_GameSendServerCommand(-1,SV_CMD_RELIABLE,va("g \"%cCheckpoint saved\"",21));return true;
 }
 bool G_CheckpointSaveSuccessful_SP(){return enabled&&enabled->current.enabled&&lastSaveSuccessful&&!requestPending;}
@@ -169,7 +282,7 @@ void G_CheckpointFrame_SP(){
             if(!verifyQueued){verifyQueued=true;Cbuf_AddText(0,va("checkpoint_verify_main %u\n",mapGeneration));}
         }return;
     }
-    if(!probe||(!requestPending&&!probe->current.enabled&&!automatic->current.enabled&&!saveCycle->current.enabled))return;
+    if(!probe||(!diskRestorePending&&!requestPending&&!probe->current.enabled&&!automatic->current.enabled&&!saveCycle->current.enabled))return;
     if(zombiemode->current.enabled||Com_IsMenuLevel(Dvar_GetString("mapname")))return;
     gentity_s* readyPlayer=nullptr;
     for(int i=0;i<level.maxclients;++i){auto& entity=g_entities[i];
@@ -180,6 +293,13 @@ void G_CheckpointFrame_SP(){
     if(!gameplayReady&&readyPlayer){
         gameplayReady=true;started=static_cast<unsigned>(level.time);
         if(automatic->current.enabled)Com_Printf(15,"CHECKPOINT_READY {\"health\":%i,\"time\":%i}\n",readyPlayer->health,level.time);
+    }
+    // RESUME GAME: restore the disk checkpoint once the player is really in, with a short
+    // margin for the level's first frames (the same in-place restore as after a death).
+    if(diskRestorePending&&readyPlayer&&gameplayReady){
+        if(!diskRestoreReadyAt)diskRestoreReadyAt=static_cast<unsigned>(level.time);
+        if(static_cast<unsigned>(level.time)-diskRestoreReadyAt>=1500u){diskRestorePending=false;Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"resume\",\"id\":%i}\n",committedId);G_CheckpointTryLoad_SP();}
+        return;
     }
     if(saveCycle->current.enabled&&readyPlayer&&gameplayReady){
         if(cycleStage==0&&static_cast<unsigned>(level.time)-started>=10000u){cycleId=G_CheckpointRequest_SP("checkpoint_lifecycle_test",false);if(cycleId>0)cycleStage=1;}

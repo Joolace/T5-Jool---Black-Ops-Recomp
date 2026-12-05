@@ -1183,6 +1183,12 @@ void __cdecl UI_RunMenuScript(int localClientNum, int contextIndex, const char *
 
     if (String_Parse(args, out, 1024))
     {
+#if defined(KISAK_SP) && defined(T5_POSIX)
+        // T5Jool: during a mission, name each menu script (the pause menu's SAVE AND QUIT among
+        // them), so a log shows which one a button ran
+        if (!Com_IsMenuLevel(nullptr))
+            Com_Printf(14, "T5Jool menu script: %s\n", out);
+#endif
         dc = (UiContext *)UI_UIContext_GetInfo(contextIndex);
         if (!I_stricmp(out, "PopulateServers") && Directory_PopulateServers(localClientNum, contextIndex)) return;
         if (!I_stricmp(out, "closeJoin")) Directory_CancelJoin();

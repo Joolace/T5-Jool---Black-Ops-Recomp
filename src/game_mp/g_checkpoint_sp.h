@@ -7,4 +7,8 @@ int G_CheckpointRequest_SP(const char* name,bool commit);
 bool G_CheckpointCommit_SP(int id);
 bool G_CheckpointSaveSuccessful_SP();
 bool G_CheckpointRecentlyLoaded_SP();
+// T5Jool: campaign checkpoint on disk. DiskSave reports its map and skill; ArmDiskResume makes
+// the next campaign map restore it once the player is in.
+bool G_CheckpointDiskSave_SP(char* map,int mapSize,int* skill);
+void G_CheckpointArmDiskResume_SP();
 #endif
