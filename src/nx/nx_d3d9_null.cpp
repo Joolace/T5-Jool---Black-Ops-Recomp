@@ -2083,6 +2083,33 @@ static GLuint nxGlCompile(GLenum type, const char *src, const char *what)
 // The one-time setup the draw path needs. It lives here rather than in initEgl
 // because it has to run on the thread that owns the context, after nxGlAcquire
 // has said this is that thread.
+// T5Jool: a few GL states the per-draw path sets on every draw (the program, viewport, depth range,
+// scissor). A call that changes nothing still costs a trip into the driver, and a busy map makes
+// 4000-5000 draws a frame (Call of the Dead, Mali-G720: ~20 ms of the frame in the draw path). Only
+// those calls read this cache; every other place that touches the same state marks it unknown.
+static GLuint s_cacheProgram = ~0u;
+static GLint s_cacheViewport[4] = { -1, -1, -1, -1 };
+static float s_cacheDepth[2] = { -1.0f, -1.0f };
+static int s_cacheScissorOn = -1;
+static GLint s_cacheScissor[4] = { -1, -1, -1, -1 };
+
+static void nxGlStateUnknown(void)
+{
+    s_cacheProgram = ~0u;
+    s_cacheViewport[0] = s_cacheViewport[2] = -1;
+    s_cacheDepth[0] = -1.0f;
+    s_cacheScissorOn = -1;
+    s_cacheScissor[2] = -1;
+}
+
+static void nxGlUseProgramCached(GLuint name)
+{
+    if (name != s_cacheProgram) {
+        glUseProgram(name);
+        s_cacheProgram = name;
+    }
+}
+
 static bool nxGlEnsurePipeline(void)
 {
     if (s_prog) return true;
@@ -2124,6 +2151,7 @@ static bool nxGlEnsurePipeline(void)
     if (s_locTex >= 0) {
         glUseProgram(s_prog);
         glUniform1i(s_locTex, 0);   // texture unit 0, set once and left
+        nxGlStateUnknown();
     }
     nxActiveTexture(0);
 
@@ -3467,22 +3495,39 @@ static bool nxGlBindTarget(void)
         ++s_frame.targetSwitches;
         s_boundFbo = f.name;
     }
-    glViewport((GLint)s_vp.X, (GLint)s_vp.Y, (GLsizei)s_vp.Width, (GLsizei)s_vp.Height);
-    glDepthRangef(s_vp.MinZ, s_vp.MaxZ);
+    const GLint vp[4] = { (GLint)s_vp.X, (GLint)s_vp.Y, (GLint)s_vp.Width, (GLint)s_vp.Height };
+    if (memcmp(vp, s_cacheViewport, sizeof(vp))) {
+        glViewport(vp[0], vp[1], vp[2], vp[3]);
+        memcpy(s_cacheViewport, vp, sizeof(vp));
+    }
+    if (s_vp.MinZ != s_cacheDepth[0] || s_vp.MaxZ != s_cacheDepth[1]) {
+        glDepthRangef(s_vp.MinZ, s_vp.MaxZ);
+        s_cacheDepth[0] = s_vp.MinZ;
+        s_cacheDepth[1] = s_vp.MaxZ;
+    }
     return true;
 }
 
 static void nxGlApplyScissor(void)
 {
     if (!s_rs[D3DRS_SCISSORTESTENABLE]) {
-        glDisable(GL_SCISSOR_TEST);
+        if (s_cacheScissorOn != 0) {
+            glDisable(GL_SCISSOR_TEST);
+            s_cacheScissorOn = 0;
+        }
         return;
     }
-    glEnable(GL_SCISSOR_TEST);
+    if (s_cacheScissorOn != 1) {
+        glEnable(GL_SCISSOR_TEST);
+        s_cacheScissorOn = 1;
+    }
     LONG w = s_scissor.right - s_scissor.left;
     LONG h = s_scissor.bottom - s_scissor.top;
-    glScissor((GLint)s_scissor.left, (GLint)s_scissor.top,
-              (GLsizei)(w > 0 ? w : 0), (GLsizei)(h > 0 ? h : 0));
+    const GLint r[4] = { (GLint)s_scissor.left, (GLint)s_scissor.top, (GLint)(w > 0 ? w : 0), (GLint)(h > 0 ? h : 0) };
+    if (memcmp(r, s_cacheScissor, sizeof(r))) {
+        glScissor(r[0], r[1], r[2], r[3]);
+        memcpy(s_cacheScissor, r, sizeof(r));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4102,6 +4147,7 @@ static const NxProgram *nxGlProgram(void)
     p.psRows = nxGlConstBlock(prog, "NxPsConst", 1, NX_PS_CONST_ROWS);
     // Sampler sN reads texture unit N and svN unit 16 + N, for good.
     glUseProgram(prog);
+    nxGlStateUnknown();
     for (int i = 0; i < NX_MAX_SAMPLERS; ++i) {
         char name[8];
         snprintf(name, sizeof(name), "s%d", i);
@@ -4481,7 +4527,7 @@ static void nxGlSetupTranslated(const NxProgram *p)
 {
     {
         NxProfScope useProf(NXP_USE_PROGRAM);
-        glUseProgram(p->name);
+        nxGlUseProgramCached(p->name);
     }
     {
         NxProfScope prof(NXP_CONSTANTS);
@@ -4831,7 +4877,7 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
     nxGlKeepAttribs(0x7u);
     nxActiveTexture(0);
 
-    glUseProgram(s_prog);
+    nxGlUseProgramCached(s_prog);
     if (s_locTransform >= 0) {
         // transpose=GL_TRUE makes register r mathematical row r of the mat4,
         // so GLSL's nxTransform * p is dot(register r, p) per component --
@@ -6055,6 +6101,7 @@ HRESULT IDirect3DDevice9::StretchRect(IDirect3DSurface9 *srcSurface, const RECT 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, df.name);
     // A blit is clipped by the scissor, and the last draw may have left one.
     glDisable(GL_SCISSOR_TEST);
+    nxGlStateUnknown();
     GLbitfield mask = GL_COLOR_BUFFER_BIT;
     if (depth) {
         NxGlStorage st;
@@ -6081,6 +6128,7 @@ HRESULT IDirect3DDevice9::ColorFill(IDirect3DSurface9 *surface, const RECT *rect
     if (rect) r = *rect;
     glEnable(GL_SCISSOR_TEST);
     glScissor(r.left, r.top, r.right - r.left, r.bottom - r.top);
+    nxGlStateUnknown();
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(((color >> 16) & 0xff) / 255.0f, ((color >> 8) & 0xff) / 255.0f,
                  (color & 0xff) / 255.0f, ((color >> 24) & 0xff) / 255.0f);
@@ -6218,6 +6266,7 @@ HRESULT IDirect3DDevice9::Clear(
         if (s_scissor.bottom < vy1) vy1 = s_scissor.bottom;
     }
     glEnable(GL_SCISSOR_TEST);
+    nxGlStateUnknown();
     DWORD pieces = (rects && rectCount) ? rectCount : 1;
     for (DWORD i = 0; i < pieces; ++i) {
         LONG x0 = vx0, y0 = vy0, x1 = vx1, y1 = vy1;
@@ -6748,6 +6797,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
             glBindFramebuffer(GL_READ_FRAMEBUFFER, f.name);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
             glDisable(GL_SCISSOR_TEST);
+            nxGlStateUnknown();
             bool sameSize = (EGLint)bb->width == sw && (EGLint)bb->height == sh;
 #ifdef T5_GL_ANDROID
             // T5_UPSCALER: a sharpened upscale in place of the bilinear blit (nx_gl_upscale.inc)
@@ -6825,6 +6875,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
         s_vsyncApplied = -1;
     }
 #endif
+    nxGlStateUnknown();   // the HUD, the upscaler and the blit to the window changed what the cache knows
     GLenum errAfterSwap = report ? glGetError() : GL_NO_ERROR;
     nxGlGpuTimerBegin();
     nxGpuScopeFrameEnd();
