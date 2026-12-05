@@ -2213,6 +2213,10 @@ public class LauncherActivity extends Activity {
     }
 
     private void ensureZones(Runnable then) {
+        ensureZones(then, false);
+    }
+
+    private void ensureZones(Runnable then, boolean anyway) {
         File game = new File(mSettings.gameDir);
         File kbz = new File(game, "kbz");
         List<File> all = new ArrayList<>();
@@ -2252,10 +2256,18 @@ public class LauncherActivity extends Activity {
                     }
                 }
         }
-        if (emptied > 0) {
+        if (emptied > 0 && !anyway) {
             // T5Jool: a 0 KB .ff is not always ours: a copy from the PC (MTP, a cable unplugged, a full phone,
-            // an archive that failed to extract) leaves empty files too
-            final String msg = mSettings.shrinkZones
+            // an archive that failed to extract) leaves empty files too. 0.18: the game no longer starts
+            // behind this message (it used to, and stopped at once with "Missing game file").
+            final boolean nx = new File(game, "switch").isDirectory() || game.getPath().contains("OpenBLOPS")
+                || new File(game, "OpenBLOPS-NX.nro").isFile();
+            final String msg = nx
+                ? emptied + " zone files are empty (0 KB), for example " + firstEmpty + ", and this looks like the "
+                  + "folder of the Switch version (OpenBLOPS-NX), which empties the zones it converted. Its kbz/ is "
+                  + "not complete for T5Jool. Copy the zone folder from your PC into a folder of its own (internal "
+                  + "storage is best) and choose that folder."
+                : mSettings.shrinkZones
                 ? emptied + " zone files were emptied by \"Shrink game files\", but their converted copy in kbz/ is "
                   + "gone. Copy the zone folder from your PC again."
                 : emptied + " zone files are empty (0 KB), for example " + firstEmpty + ". The copy from your PC did "
@@ -2263,9 +2275,11 @@ public class LauncherActivity extends Activity {
                   + "folder from your PC again, and check that the files have their full size.";
             new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Empty game files")
-                .setMessage(msg)
+                .setMessage(msg + "\n\nThe game will stop with \"Missing game file\" on any map that needs them.")
                 .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton("Play anyway", (d, w) -> ensureZones(then, true))
                 .show();
+            return;
         }
         if (todo.isEmpty()) {
             then.run();
