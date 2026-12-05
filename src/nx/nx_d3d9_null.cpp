@@ -6573,6 +6573,32 @@ static void nxGpuScopeReport(void)
     s_gpuScopeFramesRead = 0;
 }
 
+// T5Jool: the frame timer is optional. Mali's GLES driver (Exynos 1380, Mali-G68) crashed inside
+// glGetQueryObjectuiv on a Campaign/Zombies map, so it stays off there; elsewhere it needs
+// EXT_disjoint_timer_query and a glBeginQuery that raises no error. T5_GL_TIMER=1 forces it on, 0 off.
+static int s_gpuTimerState;   // 0 untried, 1 on, -1 off
+
+static bool nxGlGpuTimerUsable(void)
+{
+    if (s_gpuTimerState)
+        return s_gpuTimerState > 0;
+    const char *ext = (const char *)glGetString(GL_EXTENSIONS);
+    const char *renderer = (const char *)glGetString(GL_RENDERER);
+    const char *force = getenv("T5_GL_TIMER");
+    const char *why = nullptr;
+    if (force && *force == '0')
+        why = "T5_GL_TIMER=0";
+    else if (!(force && *force == '1')) {
+        if (!ext || !strstr(ext, "GL_EXT_disjoint_timer_query"))
+            why = "no EXT_disjoint_timer_query";
+        else if (renderer && strstr(renderer, "Mali"))
+            why = "Mali driver (crashes reading the query)";
+    }
+    s_gpuTimerState = why ? -1 : 1;
+    printf("[t5-gl] GPU frame timer: %s%s\n", why ? "off, " : "on", why ? why : "");
+    return s_gpuTimerState > 0;
+}
+
 static void nxGlGpuTimerEnd(void)
 {
     if (s_gpuQueryOpen < 0)
@@ -6584,6 +6610,8 @@ static void nxGlGpuTimerEnd(void)
 
 static void nxGlGpuTimerBegin(void)
 {
+    if (!nxGlGpuTimerUsable())
+        return;
     if (!s_gpuQuery[0])
         glGenQueries(NX_GPU_QUERIES, s_gpuQuery);
     for (int i = 0; i < NX_GPU_QUERIES; ++i) {
@@ -6605,7 +6633,15 @@ static void nxGlGpuTimerBegin(void)
     int slot = s_gpuQueryNext;
     if (s_gpuQueryPending[slot])
         return;   // still unread: skip timing this frame
+    while (glGetError() != GL_NO_ERROR) {
+    }
     glBeginQuery(GL_TIME_ELAPSED, s_gpuQuery[slot]);
+    if (GLenum err = glGetError()) {
+        // the query never started: reading it later is what crashes some drivers
+        s_gpuTimerState = -1;
+        printf("[t5-gl] GPU frame timer: off, glBeginQuery raised 0x%x\n", (unsigned)err);
+        return;
+    }
     s_gpuQueryOpen = slot;
     s_gpuQueryNext = (slot + 1) % NX_GPU_QUERIES;
 }
