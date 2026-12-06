@@ -1,5 +1,8 @@
 #include "g_checkpoint_sp.h"
 #include <game/g_weapon.h>
+#include <server/sv_game.h>
+#include <clientscript/scr_const.h>
+extern XModel *cached_models[512];   // g_utils_mp.cpp
 #ifdef KISAK_SP
 #include "checkpoint_archive.h"
 #include "checkpoint_identity.h"
@@ -34,6 +37,7 @@
 #include <xanim/xanim.h>
 #include <server_mp/sv_main_mp.h>
 #include <server/sv_game.h>
+#include <clientscript/scr_const.h>
 #include <qcommon/net_chan_mp.h>
 #include <qcommon/msg.h>
 #include <win32/win_shared.h>
@@ -70,6 +74,7 @@ bool diskResumeArmed=false;   // RESUME GAME asked for the disk checkpoint of th
 bool diskRestorePending=false;
 unsigned diskRestoreReadyAt=0;
 std::vector<std::pair<std::uint32_t,std::string>> diskWeapons;   // registration order of the disk checkpoint
+std::vector<std::pair<std::uint32_t,std::string>> diskTables;    // and its asset index tables
 std::mutex diskMutex;
 // Persists across a full map reload, but never across application launches.
 unsigned deathTestStage;
@@ -107,7 +112,7 @@ void ReportCheckpointSaveFailure_SP(const char* error){
         committedId,committedImage.empty()?"false":"true");
 }
 constexpr std::uint32_t kDiskMagic=0x4B433554u;   // "T5CK"
-constexpr std::uint32_t kDiskVersion=2u;   // 2: the weapon registration order
+constexpr std::uint32_t kDiskVersion=3u;   // 2: the weapon registration order, 3: the asset index tables
 std::string DiskCheckpointPath_SP(){
     const char* home=Dvar_GetString("fs_homepath");
     std::filesystem::path dir=home&&*home?std::filesystem::path(home):std::filesystem::path(".");
@@ -121,7 +126,12 @@ struct DiskCheckpoint_SP {
     // weapons, ammo, held weapons). A weapon picked up during play is registered later than the
     // level's own, so a fresh load numbers it differently: index and base name of each, in order.
     std::vector<std::pair<std::uint32_t,std::string>> weapons;
+    // The same holds for the other tables a level fills as it registers things (models, effects,
+    // materials, localized strings, tags, shell shocks): configstring index and text of each entry.
+    std::vector<std::pair<std::uint32_t,std::string>> tables;
 };
+// [first, count) ranges of the index tables in the configstrings (entry 0 of each is unused).
+constexpr std::uint32_t kIndexTables[][2]={{515,1023},{1568,512},{2080,196},{2532,16},{3115,32},{0xA14,144}};
 template<class T>bool Put_SP(std::FILE* f,const T& v){return std::fwrite(&v,sizeof(T),1,f)==1;}
 template<class T>bool Get_SP(std::FILE* f,T& v){return std::fread(&v,sizeof(T),1,f)==1;}
 // Header only (map, skill) when image is null: RESUME GAME's check, no need to read megabytes.
@@ -140,6 +150,9 @@ bool ReadDiskCheckpoint_SP(DiskCheckpoint_SP& out,bool full){
         std::uint32_t weaponCount=0;ok=ok&&Get_SP(f,weaponCount)&&weaponCount<=4096u;
         for(std::uint32_t i=0;ok&&i<weaponCount;++i){std::uint32_t index=0,len=0;ok=Get_SP(f,index)&&Get_SP(f,len)&&len&&len<128;
             if(ok){std::string name(len,'\0');ok=std::fread(name.data(),1,len,f)==len;out.weapons.emplace_back(index,std::move(name));}}
+        std::uint32_t tableCount=0;ok=ok&&Get_SP(f,tableCount)&&tableCount<=4096u;
+        for(std::uint32_t i=0;ok&&i<tableCount;++i){std::uint32_t index=0,len=0;ok=Get_SP(f,index)&&index<MAX_CONFIGSTRINGS&&Get_SP(f,len)&&len&&len<1024;
+            if(ok){std::string text(len,'\0');ok=std::fread(text.data(),1,len,f)==len;out.tables.emplace_back(index,std::move(text));}}
     }
     std::fclose(f);return ok;
 }
@@ -158,6 +171,9 @@ void WriteDiskCheckpoint_SP(std::shared_ptr<DiskCheckpoint_SP> save){
     const std::uint32_t weaponCount=static_cast<std::uint32_t>(save->weapons.size());ok=ok&&Put_SP(f,weaponCount);
     for(const auto& w:save->weapons){const std::uint32_t len=static_cast<std::uint32_t>(w.second.size());
         ok=ok&&Put_SP(f,w.first)&&Put_SP(f,len)&&std::fwrite(w.second.data(),1,len,f)==len;}
+    const std::uint32_t tableCount=static_cast<std::uint32_t>(save->tables.size());ok=ok&&Put_SP(f,tableCount);
+    for(const auto& t:save->tables){const std::uint32_t len=static_cast<std::uint32_t>(t.second.size());
+        ok=ok&&Put_SP(f,t.first)&&Put_SP(f,len)&&std::fwrite(t.second.data(),1,len,f)==len;}
     ok=std::fclose(f)==0&&ok;
     std::error_code ec;if(ok)std::filesystem::rename(tmp,path,ec);if(!ok||ec)std::filesystem::remove(tmp,ec);
     Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"write\",\"ok\":%s,\"map\":\"%s\",\"bytes\":%u}\n",ok&&!ec?"true":"false",save->map.c_str(),imageSize);
@@ -177,6 +193,9 @@ void QueueDiskCheckpoint_SP(){
     save->image=committedImage;
     for(unsigned index=1;index<BG_GetNumWeapons();++index){const WeaponVariantDef* def=BG_GetWeaponVariantDef(index);
         if(def&&def->iVariantCount>=0&&def->szInternalName)save->weapons.emplace_back(index,def->szInternalName);}
+    for(const auto& range:kIndexTables)for(std::uint32_t i=1;i<range[1];++i){const std::uint32_t index=range[0]+i;
+        const unsigned str=sv.configstrings[index];if(!str||str==scr_const._)break;
+        const char* text=SL_ConvertToString(str,SCRIPTINSTANCE_SERVER);if(text&&*text&&std::strlen(text)<1024)save->tables.emplace_back(index,text);}
     std::thread(WriteDiskCheckpoint_SP,std::move(save)).detach();
 }
 void DeleteDiskCheckpoint_SP(const char* why){
@@ -198,7 +217,7 @@ bool LoadDiskCheckpoint_SP(){
     committedResources.stringName=[](std::uint16_t id){return SL_ConvertToString(id,SCRIPTINSTANCE_SERVER);};
     for(auto root:save.scriptRoots)if(root)committedResources.BindScript(root,root);
     committedImage=std::move(save.image);std::memcpy(committedOrigin,save.origin,sizeof(committedOrigin));committedId=nextSaveId++;
-    diskWeapons=std::move(save.weapons);
+    diskWeapons=std::move(save.weapons);diskTables=std::move(save.tables);
     Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"load\",\"ok\":true,\"map\":\"%s\",\"bytes\":%u,\"resources\":%u}\n",save.map.c_str(),
         static_cast<unsigned>(committedImage.size()),static_cast<unsigned>(kinds.size()));
     return true;
@@ -212,13 +231,23 @@ void G_CheckpointArmDiskResume_SP(){diskResumeArmed=true;}
 // After G_SetupWeaponDef, before the level's scripts register their weapons: register the saved
 // checkpoint's weapons first, in its order, so every saved weapon number means the same weapon.
 void G_CheckpointRegisterSavedWeapons_SP(){
-    if(!diskRestorePending||diskWeapons.empty())return;
+    if(!diskRestorePending)return;
     int mismatched=0;
+    // Index tables first: weapon registration adds models and effects, and must find them at the
+    // saved numbers. Nothing is connected yet, so this sends nothing; the game state carries it.
+    for(const auto& t:diskTables){const unsigned now=sv.configstrings[t.first];
+        const char* existing=now&&now!=scr_const._?SL_ConvertToString(now,SCRIPTINSTANCE_SERVER):"";
+        if(existing&&*existing&&I_stricmp(existing,t.second.c_str())){++mismatched;
+            Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"table\",\"index\":%u,\"saved\":\"%s\",\"now\":\"%s\"}\n",t.first,t.second.c_str(),existing);continue;}
+        if(!existing||!*existing)SV_SetConfigstring(t.first,const_cast<char*>(t.second.c_str()));
+        if(t.first>1568&&t.first<1568+512)cached_models[t.first-1568]=SV_XModelGet(const_cast<char*>(t.second.c_str()));}
+    Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"tables\",\"count\":%u,\"mismatched\":%i}\n",static_cast<unsigned>(diskTables.size()),mismatched);
+    diskTables.clear();
     for(const auto& w:diskWeapons){const int index=G_GetWeaponIndexForName(const_cast<char*>(w.second.c_str()));
         if(index!=static_cast<int>(w.first)){++mismatched;Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"weapon\",\"name\":\"%s\",\"saved\":%u,\"now\":%i}\n",w.second.c_str(),w.first,index);}}
     Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"weapons\",\"count\":%u,\"mismatched\":%i}\n",static_cast<unsigned>(diskWeapons.size()),mismatched);
     // A weapon that does not get its saved number would restore as another weapon: start the level over.
-    if(mismatched){diskRestorePending=false;Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"load\",\"ok\":false,\"reason\":\"weapon numbers\"}\n");}
+    if(mismatched){diskRestorePending=false;Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"load\",\"ok\":false,\"reason\":\"asset or weapon numbers\"}\n");}
     diskWeapons.clear();
 }
 void G_CheckpointInit_SP(){

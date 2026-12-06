@@ -47,6 +47,8 @@ extern unsigned holdrand;
 extern TIMED_RADIUS_DAMAGE g_timed_radius_damage[512];
 extern vehicle_custom_path_t gCustomPaths[10];
 namespace {
+#include <server/sv_game.h>
+extern XModel *cached_models[512];   // g_utils_mp.cpp (T5Jool)
 #include "checkpoint_world_fields.inc"
 #include "checkpoint_nitrous_fields.inc"
 template<class V>void WorldFields(V& v,objective_t& x){
@@ -262,7 +264,9 @@ void G_CheckpointApplyWorld_SP(const std::vector<checkpoint::NativeRecord>& reco
             // state forever (resume after quitting to the menu in the same run). Keep the live ones.
             for(unsigned i=4;i<MAX_CONFIGSTRINGS;++i){const char* text=globals.configstrings[i]?globals.configstrings[i]:"";
                 const char* existing=sv.configstrings[i]?SL_ConvertToString(sv.configstrings[i],SCRIPTINSTANCE_SERVER):"";
-                if(std::strcmp(existing?existing:"",text))SV_SetConfigstring(i,const_cast<char*>(text));}
+                if(std::strcmp(existing?existing:"",text)){SV_SetConfigstring(i,const_cast<char*>(text));
+                    // T5Jool: a model slot that changes needs the server's model too (G_ModelIndex keeps both)
+                    if(i>1568&&i<1568+512)cached_models[i-1568]=*text?SV_XModelGet(const_cast<char*>(text)):nullptr;}}
             G_SetTargetsFromCheckpoint(globals.targets);
             break;}
         default:throw std::runtime_error("unsupported live world record");
