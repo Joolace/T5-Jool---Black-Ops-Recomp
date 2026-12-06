@@ -619,10 +619,56 @@ bool Directory_ZombiesPrepareMenus(UiContext *dc)
     return true;
 }
 
+// T5Jool: the Campaign pause menu has no SAVE AND QUIT here (it needs a signed-in storage device),
+// but checkpoints are kept on disk and RESUME GAME continues from the last one. Say so on QUIT.
+// The menu asset is shared with Zombies maps: the original label is restored there.
+namespace
+{
+struct QuitLabel { itemDef_s *item; const char *text; textExp_s *exp; };
+std::vector<QuitLabel> quitLabels;
+void PatchCampaignQuit(menuDef_t *menu)
+{
+    if (!Named(menu->window.name, "pausedmenu")) return;
+    const bool campaign = !Com_IsMenuLevel(nullptr) && !Com_IsZombieMap(Dvar_GetString("mapname"));
+    for (auto &q : quitLabels)
+        if (!campaign) { q.item->typeData.textDef->text = q.text; q.item->typeData.textDef->textExpData = q.exp; }
+    if (!campaign) { quitLabels.clear(); return; }
+    for (int i = 0; i < menu->itemCount; ++i)
+    {
+        itemDef_s *item = menu->items[i];
+        if (!Item_IsTextDefType(item) || !item->typeData.textDef || !item->typeData.textDef->text) continue;
+        const char *raw = item->typeData.textDef->text;
+        const char *shown = raw[0] == '@' ? UI_SafeTranslateString(raw + 1) : raw;
+        if (!shown || I_stricmp(shown, "QUIT")) continue;
+        bool known = false;
+        for (auto &q : quitLabels) known = known || q.item == item;
+        if (!known) quitLabels.push_back({item, raw, item->typeData.textDef->textExpData});
+        item->typeData.textDef->text = "QUIT (SAVED AT LAST CHECKPOINT)";
+        item->typeData.textDef->textExpData = nullptr;
+        Com_Printf(14, "T5Jool pause menu: QUIT item %d ('%s') relabelled\n", i, raw);
+    }
+    static bool listed = false;
+    if (quitLabels.empty() && !listed)
+    {
+        // no QUIT found: list the labels once, so a log shows what the menu calls it
+        listed = true;
+        for (int i = 0; i < menu->itemCount; ++i)
+        {
+            const itemDef_s *item = menu->items[i];
+            if (Item_IsTextDefType(item) && item->typeData.textDef)
+                Com_Printf(14, "T5Jool pause menu item %d '%s' text '%s'%s\n", i, item->window.name ? item->window.name : "",
+                           item->typeData.textDef->text ? item->typeData.textDef->text : "",
+                           item->typeData.textDef->textExpData ? " (expression)" : "");
+        }
+    }
+}
+}
+
 void Directory_MenuOpening(int localClientNum, UiContext *dc, menuDef_t *menu)
 {
     if (localClientNum || !menu) return;
     PatchEntry(menu);
+    PatchCampaignQuit(menu);
     if (Named(menu->window.name, "main_online") || Named(menu->window.name, "menu_xboxlive"))
         Directory_ZombiesPrepareMenus(dc);
     if (Named(menu->window.name, "main_online") && !startingHost)
