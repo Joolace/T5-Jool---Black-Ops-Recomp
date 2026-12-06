@@ -1,9 +1,17 @@
 # Changelog
 
-## Unreleased
+## v0.18-alpha
+*December 2026*
 
-### Fixes
-- **Crash in Kino der Toten while looking at something you can use**: a use hint with no text crashed while the game measured it (seen on a Snapdragon 7+ Gen 3)
+> Campaign checkpoints saved to disk with RESUME GAME, LAN co-op for Zombies, the Jool Menu (an optional built-in mod menu), Sight and Scope zoom with FOV up to 120, mods installed from the launcher (zip, 7z, exe), much smoother OpenGL ES (draw merging, shaders kept between updates and warmed up per map), logs sent straight to Discord, and crash fixes for Mali GPUs and Kino der Toten.
+
+### Campaign
+- The pause menu's **Quit** reads **Quit (saved at last checkpoint)**: there is no Save and Quit here, but the last checkpoint is kept and **Resume Game** continues from it
+- **Checkpoints are saved to disk, and RESUME GAME continues from the last one**, as on PC. Before, checkpoints only lived in memory: closing the game or quitting to the menu lost them, and RESUME GAME restarted the mission from its beginning. Every checkpoint is now written to `players/campaign_checkpoint.t5ck` in the game's home folder; RESUME GAME loads its mission with the difficulty it was saved on and puts you back at that checkpoint. Starting a mission any other way (new game, mission select, the next mission) replaces it. Quitting from the pause menu keeps it: SAVE AND QUIT stays hidden as before, it is not needed
+
+### Co-op
+- **Quit from the pause menu on someone else's Zombies server** did nothing: the menu restarts the level, which only the host can do. Now you leave the server and go back to the menu
+- **LAN for Zombies**: a new **LAN** row on the Zombies page, under Custom maps, with **Host a LAN game** and **Find LAN games**. Games on the same Wi-Fi or hotspot are found automatically and joined directly, without internet. A LAN game is not listed online; everyone needs the same T5Jool version. LAN games also show up first in the online server browser, as **LAN: name**
 
 ### Mod menu
 - **Jool Menu**, a mod menu built in as a mod you install from the launcher (**Settings > Mods > Jool Menu**, off by default), for your own games: Zombies solo or as host, Campaign, and Multiplayer against bots only (it stays off on someone else's server, and in a Multiplayer match with other people). Opens with **L3 + R3** on a pad, the **JOOL** button of the touch controls, or `t5_modmenu` in the console
@@ -12,21 +20,11 @@
   - **Game**: kill all enemies, freeze AI, stop AI spawning, time scale, gravity
   - **View and position**: third person, save a position and go back to it
 
-### Launcher
-- **Report a problem** sends the logs straight away: **Send to Discord** opens the Discord app with the zip and your device info attached, **Share with another app** works with Telegram, mail, Drive and others, and **Save the logs somewhere else** lets you pick the folder (SD card, Drive...). The zip is still saved in Download too
-- **About** redone in the style of the new home screen: version, build (ARMv8.2-A or generic), renderer in use, engine and license. The old card still listed out-of-date components
-
-### Graphics
-- **Flickering moon in Der Riese** (seen on Adreno 710 with every driver tried): the sun/moon visibility test alternates two GPU queries and one of them kept reading almost nothing, so the moon flashed between full, a dark disc and nothing. The higher of the two readings is used now
-
-### OpenGL ES renderer
-- **Fewer hitches**: compiled shader programs are kept across updates (they were compiled again after every new version), and each map loads the programs it used last time during the loading screen. Only effects never seen before still compile in game, once
-- Choosing OpenGL ES in the launcher lowers an FPS limit above 60 (or unlimited) to **60**: above it the frame time jumped between ~8 and 20-30 ms, at 60 it stays flat
-- **Draw merging**: a draw that continues the previous one with nothing changed in between is sent to the GPU together with it. About a third of the draws in Kino der Toten (5000-7000 a frame) join the one before, which lowers the CPU time spent sending them. `T5_GL_MERGE=0` turns it off
-
-### Co-op
-- **Quit from the pause menu on someone else's Zombies server** did nothing: the menu restarts the level, which only the host can do. Now you leave the server and go back to the menu
-- **LAN for Zombies**: a new **LAN** row on the Zombies page, under Custom maps, with **Host a LAN game** and **Find LAN games**. Games on the same Wi-Fi or hotspot are found automatically and joined directly, without internet. A LAN game is not listed online; everyone needs the same T5Jool version. LAN games also show up first in the online server browser, as **LAN: name**
+### Mods and custom maps
+- **Mods in a folder with spaces in its name work** (for example "Project 115"): every map stopped with "file sum/name mismatch", because the game separates its list of files with spaces. The launcher now renames such a folder (spaces become `_`) before starting the game
+- **Mods that build weapons from attachment files work** (T5 Bot Warfare and others): building a weapon from its base and attachment files read the second file over the list of file names, so every such weapon failed ("Could not load base or attachment file weapons/mp/\displayName\...") and the game ran out of its 15 MB working memory. That memory is now 64 MB
+- **The installer also opens .7z archives and Windows .exe installers** that are a 7-Zip or zip archive inside (most mod installers). Inno Setup and NSIS installers and .rar archives still need extracting on a PC or with ZArchiver; the launcher says which kind it found
+- **Install mods and custom maps from the launcher**: Settings > Mods > Install a mod or custom map. Pick the .zip you downloaded, the mod's files, or a folder you already extracted; the launcher finds the mod inside (a `mods/<name>/` folder, a folder with the .ff files, or the files at the archive's root) and copies it into `mods/`, then offers to use it. .7z and .rar archives need extracting first (for example with ZArchiver); for Windows .exe installers it explains what to do
 
 ### Controls
 - **Sight zoom and Scope zoom**, as in Black Ops 2: in the game's options under Field of view, and in the launcher. How much the view zooms when aiming, 50-150%: sight = iron sights and red dots, scope = weapons with a scope overlay (snipers). 100% is each weapon's own zoom. Dvars `bo1_sight_zoom` and `bo1_scope_zoom` (0.5-1.5)
@@ -36,23 +34,33 @@
 ### Touch controls
 - **AIM+FIRE keeps firing pistols, shotguns and burst weapons** while held: they fire once per trigger pull, so holding the button shot a single round. For those it now pulls and releases the trigger on its own; full-auto weapons are unchanged
 
-### Renderer
+### OpenGL ES renderer
+- **Fewer hitches**: compiled shader programs are kept across updates (they were compiled again after every new version), and each map loads the programs it used last time during the loading screen. Only effects never seen before still compile in game, once
+- Choosing OpenGL ES in the launcher lowers an FPS limit above 60 (or unlimited) to **60**: above it the frame time jumped between ~8 and 20-30 ms, at 60 it stays flat
+- **Draw merging**: a draw that continues the previous one with nothing changed in between is sent to the GPU together with it. About a third of the draws in Kino der Toten (5000-7000 a frame) join the one before, which lowers the CPU time spent sending them. `T5_GL_MERGE=0` turns it off
 - **OpenGL ES: fewer driver calls per draw**: the program, viewport, depth range and scissor are only set when they change, instead of on every draw. Busy maps make 4000-5000 draws a frame (Call of the Dead), and with OpenGL ES the draw path, not the GPU, was most of the frame
 - **No crash loading a Campaign or Zombies map with OpenGL ES on Mali GPUs** (Exynos 1380 / Mali-G68 and similar): the driver crashed reading the GPU frame timer. The timer is now off on Mali and on drivers without the timer extension, and turns itself off if it cannot start; the overlay then shows no GPU time
 
+### Graphics
+- **Flickering moon in Der Riese** (seen on Adreno 710 with every driver tried): the sun/moon visibility test alternates two GPU queries and one of them kept reading almost nothing, so the moon flashed between full, a dark disc and nothing. The higher of the two readings is used now
+
 ### Launcher
+- **Report a problem** sends the logs straight away: **Send to Discord** opens the Discord app with the zip and your device info attached, **Share with another app** works with Telegram, mail, Drive and others, and **Save the logs somewhere else** lets you pick the folder (SD card, Drive...). The zip is still saved in Download too
+- **About** redone in the style of the new home screen: version, build (ARMv8.2-A or generic), renderer in use, engine and license. The old card still listed out-of-date components
 - **Warns when the game copy is not up to date** before starting a mod: without `zone/english/common_zombie_patch.ff` custom Zombies maps stop with "Could not find script ..." (`_zombiemode_ffotd`, `zombie_jump_down_127`)
 - **Empty game files stop the launch** instead of showing their warning behind a game that then quits with "Missing game file"; "Play anyway" is still there. The warning recognizes the Switch version's (OpenBLOPS-NX) folder, whose zones are emptied after its own conversion, and explains to copy the zone folder from the PC instead
 
-### Mods and custom maps
-- **Mods in a folder with spaces in its name work** (for example "Project 115"): every map stopped with "file sum/name mismatch", because the game separates its list of files with spaces. The launcher now renames such a folder (spaces become `_`) before starting the game
-- **Mods that build weapons from attachment files work** (T5 Bot Warfare and others): building a weapon from its base and attachment files read the second file over the list of file names, so every such weapon failed ("Could not load base or attachment file weapons/mp/\displayName\...") and the game ran out of its 15 MB working memory. That memory is now 64 MB
-- **The installer also opens .7z archives and Windows .exe installers** that are a 7-Zip or zip archive inside (most mod installers). Inno Setup and NSIS installers and .rar archives still need extracting on a PC or with ZArchiver; the launcher says which kind it found
-- **Install mods and custom maps from the launcher**: Settings > Mods > Install a mod or custom map. Pick the .zip you downloaded, the mod's files, or a folder you already extracted; the launcher finds the mod inside (a `mods/<name>/` folder, a folder with the .ff files, or the files at the archive's root) and copies it into `mods/`, then offers to use it. .7z and .rar archives need extracting first (for example with ZArchiver); for Windows .exe installers it explains what to do
+### Fixes
+- **Crash in Kino der Toten while looking at something you can use**: a use hint with no text crashed while the game measured it (seen on a Snapdragon 7+ Gen 3)
 
-### Campaign
-- The pause menu's **Quit** reads **Quit (saved at last checkpoint)**: there is no Save and Quit here, but the last checkpoint is kept and **Resume Game** continues from it
-- **Checkpoints are saved to disk, and RESUME GAME continues from the last one**, as on PC. Before, checkpoints only lived in memory: closing the game or quitting to the menu lost them, and RESUME GAME restarted the mission from its beginning. Every checkpoint is now written to `players/campaign_checkpoint.t5ck` in the game's home folder; RESUME GAME loads its mission with the difficulty it was saved on and puts you back at that checkpoint. Starting a mission any other way (new game, mission select, the next mission) replaces it. Quitting from the pause menu keeps it: SAVE AND QUIT stays hidden as before, it is not needed
+### Known issues and in progress
+- **Black screen after dying on Victor Charlie** (Vietnam): the checkpoint reloads, but the screen can stay dark. The log now records what covers the screen after a reload; send it if it happens
+- **Mounted machine guns in Hue City** reported broken after a reload on older test builds; please retest with this version
+- **PS4 controllers over Bluetooth** reported not working on some phones: send a log with the pad connected before starting the game
+- **More Perks and Weapons** mod: missing textures reported, a log is needed
+- **Weak GPUs on OpenGL ES** (Adreno 610, Mali-G52 and similar): heavy maps stay slow; on Adreno try Vulkan with a Turnip driver
+- **Jool Menu**: Zombies points, perks and round change come next; a given weapon must be selected by switching weapons
+- Planned: Inno Setup installers in the mod installer, auto fire for touch, dedicated servers
 
 ## v0.17-alpha
 *December 2026*

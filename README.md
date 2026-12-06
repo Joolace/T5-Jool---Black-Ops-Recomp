@@ -7,7 +7,7 @@
 A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux and Android</p>
 
 <p align="center">
-  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.17--alpha-e2242a?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.18--alpha-e2242a?style=for-the-badge" alt="Download"></a>
   <a href="https://discord.gg/rcMeKZcShx"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge" alt="Discord"></a>
   <a href="https://joolace.github.io/T5Jool/"><img src="https://img.shields.io/badge/website-visit-111114?style=for-the-badge" alt="Website"></a>
 </p>
@@ -121,13 +121,17 @@ installer must be extracted first (on a PC, or with 7-Zip), then their `mods/<na
 
 ## What's new
 
-See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.17-alpha**:
-- **CUSTOM MAPS** in the Zombies menu: lists the maps of every mod and starts the one you pick; the launcher also offers a mod's map directly
-- **More custom maps load**: maps shipped inside a mod's folder, much higher asset limits (as LinkerMod on PC), missing textures, water and builtins of later engines no longer stop them
-- **View distance** with fog, for weak GPUs on big maps
-- **AIM+FIRE** touch button (optional): aims and fires with one finger
-- Launcher settings past the 32nd command now apply (graphics, Effects, View distance, extra command line)
-- Fixes: braking vehicles (Vorkuta), dragging sliders, objectives in the pause menu, use prompts without text, black screen on OpenBLOPS servers, A in the menus
+See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.18-alpha**:
+- **Campaign checkpoints saved to disk**: RESUME GAME continues from the last one after closing the game
+- **LAN for Zombies**: host or find games on the same Wi-Fi or hotspot, no internet needed
+- **Jool Menu**, an optional built-in mod menu for your own games (Settings > Mods)
+- **Sight zoom and Scope zoom**, Field of view up to 120, in the game's options and in the launcher
+- **Install mods and custom maps from the launcher** (.zip, .7z, .exe installers, folders)
+- **Smoother OpenGL ES**: draw merging, shaders kept between updates and loaded per map, 60 FPS by default
+- **Report a problem** sends the logs to Discord or any app; new About screen
+- Fixes: Mali crash when loading maps, Kino der Toten use-hint crash, flickering moon in Der Riese, Quit on someone else's server
+
+**v0.17-alpha**: CUSTOM MAPS in the Zombies menu, higher asset limits, View distance, AIM+FIRE button.
 
 **v0.16-alpha**: custom maps and mods with their own weapons start again, memory overwrites fixed, second Fire button and D-pad in the launcher's layout editor.
 
@@ -215,6 +219,7 @@ In the launcher use **Report a bug** (home screen) or Settings > Help and about 
 - [x] T5Jool server directory and relay, Crash Site boats, OpenGL ES upscaler (v0.15)
 - [x] Custom maps and mods with their own weapons, memory fixes (v0.16)
 - [x] CUSTOM MAPS menu, higher asset limits, View distance, AIM+FIRE button (v0.17)
+- [x] Campaign saves to disk, Zombies LAN, Jool Menu, sight/scope zoom, mod installer (v0.18)
 - [ ] Textures converted for OpenGL ES (faster big maps on weak GPUs)
 - [ ] v0.8 features on the new engine: solo saves, Zombies co-op online
 
