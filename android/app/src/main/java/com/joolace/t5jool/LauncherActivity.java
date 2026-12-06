@@ -1313,10 +1313,12 @@ public class LauncherActivity extends Activity {
                     which -> mSettings.mod = which == 0 ? "" : mods.get(which - 1));
         }
         section("VIEW");
-        slider("Field of view", "Wider view in game. At 65 the game's own setting is used", 65, 110, mSettings.fov, "\u00b0",
+        slider("Field of view", "Wider view in game. At 65 the game's own setting is used", 65, 120, mSettings.fov, "\u00b0",
             v -> mSettings.fov = v);
-        slider("Aim zoom", "How much the view zooms when aiming, for every weapon. 100% is each weapon's own zoom, lower zooms less", 50, 150,
-            mSettings.adsZoom, "%", v -> mSettings.adsZoom = v);
+        slider("Sight zoom", "Zoom when aiming with sights (iron sights, red dot). 100% is each weapon's own zoom, lower zooms less. Also in the game's options", 50, 150,
+            mSettings.sightZoom, "%", v -> mSettings.sightZoom = v);
+        slider("Scope zoom", "Zoom when aiming with scopes (snipers). 100% is each weapon's own zoom. Also in the game's options", 50, 150,
+            mSettings.scopeZoom, "%", v -> mSettings.scopeZoom = v);
 
         section("RENDERER", "Vulkan through DXVK is the default. OpenGL ES is experimental: try it on GPUs whose Vulkan driver cannot run the game");
         choice("Renderer", "Graphics API the game draws with", T5Settings.RENDERER_LABELS, mSettings.renderer,

@@ -1,3 +1,5 @@
+#include <cmath>
+#include <list>
 #include <openblops_directory/directory_engine.h>
 #include <cgame/cg_splitscreen_hud.h>
 #include "ui_shared.h"
@@ -4929,6 +4931,134 @@ static void UI_SP_SimplifyResumeVisibility(menuDef_t *menu)
     }
 }
 #endif
+#ifdef T5_POSIX
+// T5Jool: the options menu's FIELD OF VIEW slider goes to 120, and two rows like BO2's follow it:
+// SIGHT ZOOM and SCOPE ZOOM (bo1_sight_zoom / bo1_scope_zoom, see CG_GetViewFov). The rows are
+// copies of the FOV row one and two rows down; everything below moves down by two rows.
+namespace
+{
+struct T5OptItem
+{
+    itemDef_s item;
+    textDef_s text;
+    focusItemDef_s focus;
+    editFieldDef_s edit;
+};
+struct T5OptMenu
+{
+    menuDef_t *menu;
+    std::list<T5OptItem> owned;
+    std::vector<itemDef_s *> items;
+};
+std::list<T5OptMenu> t5OptMenus;
+
+void T5_PatchFovOptions(menuDef_t *menu)
+{
+    if (!menu || !menu->items || menu->itemCount <= 0)
+        return;
+    for (auto &m : t5OptMenus)
+        if (m.menu == menu && menu->items == m.items.data())
+            return;
+    itemDef_s *fov = nullptr;
+    for (int i = 0; i < menu->itemCount && !fov; ++i)
+        if (menu->items[i] && menu->items[i]->dvar && !I_stricmp(menu->items[i]->dvar, "cg_fov_default"))
+            fov = menu->items[i];
+    if (!fov)
+        return;
+    _Dvar_RegisterFloat("bo1_sight_zoom", 1.0f, 0.5f, 1.5f, 1, "Sight zoom: 1 = each weapon's own zoom, below 1 less, above more");
+    _Dvar_RegisterFloat("bo1_scope_zoom", 1.0f, 0.5f, 1.5f, 1, "Scope zoom (weapons with a scope overlay): 1 = own zoom");
+    auto editOf = [](itemDef_s *item) -> editFieldDef_s * {
+        if (!Item_IsTextDefType(item) || !item->typeData.textDef || !item->typeData.textDef->textTypeData.focusItemDef)
+            return nullptr;
+        return item->typeData.textDef->textTypeData.focusItemDef->focusTypeData.editField;
+    };
+    if (editFieldDef_s *edit = editOf(fov))
+        if (edit->maxVal < 120.0f)
+        {
+            edit->maxVal = 120.0f;
+            edit->range = edit->maxVal - edit->minVal;
+        }
+    const float fovY = fov->window.rect.y, fovH = fov->window.rect.h > 0 ? fov->window.rect.h : 20.0f;
+    // Row spacing: the nearest row below the FOV row.
+    float rowH = 0;
+    for (int i = 0; i < menu->itemCount; ++i)
+    {
+        const float dy = menu->items[i]->window.rect.y - fovY;
+        if (dy > fovH * 0.5f && (rowH == 0 || dy < rowH))
+            rowH = dy;
+    }
+    if (rowH <= 0 || rowH > fovH * 3)
+        rowH = fovH;
+    t5OptMenus.push_back({menu, {}, {}});
+    auto &patch = t5OptMenus.back();
+    std::vector<itemDef_s *> row;
+    for (int i = 0; i < menu->itemCount; ++i)
+    {
+        itemDef_s *item = menu->items[i];
+        const float y = item->window.rect.y;
+        if (std::fabs(y - fovY) < fovH * 0.5f && std::fabs(item->window.rect.h - fovH) < fovH)
+            row.push_back(item);
+        else if (y > fovY + fovH * 0.5f)
+        {
+            item->window.rect.y += 2 * rowH;
+            item->window.rectClient.y += 2 * rowH;
+        }
+        patch.items.push_back(item);
+    }
+    static const char *const dvars[2] = {"bo1_sight_zoom", "bo1_scope_zoom"};
+    static const char *const labels[2] = {"SIGHT ZOOM", "SCOPE ZOOM"};
+    for (int k = 0; k < 2; ++k)
+        for (itemDef_s *source : row)
+        {
+            patch.owned.emplace_back();
+            T5OptItem &copy = patch.owned.back();
+            copy.item = *source;
+            copy.item.parent = menu;
+            copy.item.animInfo = nullptr;
+            copy.item.window.rect.y += (k + 1) * rowH;
+            copy.item.window.rectClient.y += (k + 1) * rowH;
+            copy.item.window.name = nullptr;   // names belong to the FOV row's own scripts
+            copy.item.onEvent = nullptr;
+            const bool slider = source == fov;
+            if (Item_IsTextDefType(source) && source->typeData.textDef)
+            {
+                copy.text = *source->typeData.textDef;
+                copy.item.typeData.textDef = &copy.text;
+                copy.text.textRect[0] = {};
+                if (copy.text.textTypeData.focusItemDef)
+                {
+                    copy.focus = *copy.text.textTypeData.focusItemDef;
+                    copy.text.textTypeData.focusItemDef = &copy.focus;
+                    if (slider && copy.focus.focusTypeData.editField)
+                    {
+                        copy.edit = *copy.focus.focusTypeData.editField;
+                        copy.edit.minVal = 0.5f;
+                        copy.edit.maxVal = 1.5f;
+                        copy.edit.defVal = 1.0f;
+                        copy.edit.range = 1.0f;
+                        copy.focus.focusTypeData.editField = &copy.edit;
+                    }
+                }
+                if (copy.text.text || copy.text.textExpData)
+                {
+                    copy.text.text = labels[k];
+                    copy.text.textExpData = nullptr;
+                }
+            }
+            if (slider)
+                copy.item.dvar = dvars[k];
+            else if (copy.item.dvar)
+                copy.item.dvar = nullptr;
+            patch.items.push_back(&copy.item);
+        }
+    menu->items = patch.items.data();
+    menu->itemCount = int(patch.items.size());
+    Com_Printf(14, "T5Jool options: FOV up to 120, SIGHT ZOOM and SCOPE ZOOM added to '%s' (%u items in the FOV row, row %.0f)\n",
+               menu->window.name ? menu->window.name : "", unsigned(row.size()), rowH);
+}
+}
+#endif
+
 void __cdecl Menus_Open(int localClientNum, UiContext *dc, menuDef_t *menu)
 {
     // MP: common_mp carries its own copies of the options menus, and loading it
@@ -4953,6 +5083,10 @@ void __cdecl Menus_Open(int localClientNum, UiContext *dc, menuDef_t *menu)
     }
 #endif
     Directory_MenuOpening(localClientNum, dc, menu);
+#ifdef T5_POSIX
+    if (!localClientNum)
+        T5_PatchFovOptions(menu);
+#endif
 #ifdef KISAK_MP
     if (UI_IsCustomBotMenu(menu))
     {

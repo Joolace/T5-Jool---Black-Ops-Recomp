@@ -15,7 +15,8 @@
 - **LAN for Zombies**: a new **LAN** row on the Zombies page, under Custom maps, with **Host a LAN game** and **Find LAN games**. Games on the same Wi-Fi or hotspot are found automatically and joined directly, without internet. A LAN game is not listed online; everyone needs the same T5Jool version. LAN games also show up first in the online server browser, as **LAN: name**
 
 ### Controls
-- **Aim zoom** (launcher, Settings next to Field of view): how much the view zooms when aiming, 50-150%. 100% is each weapon's own zoom; lower zooms less, higher more, for every weapon and scope. Dvar `bo1_ads_zoom` (0.5-1.5)
+- **Sight zoom and Scope zoom**, as in Black Ops 2: in the game's options under Field of view, and in the launcher. How much the view zooms when aiming, 50-150%: sight = iron sights and red dots, scope = weapons with a scope overlay (snipers). 100% is each weapon's own zoom. Dvars `bo1_sight_zoom` and `bo1_scope_zoom` (0.5-1.5)
+- **Field of view up to 120**, in the game's options and in the launcher
 - **Vibration on handhelds with built-in controls** (AYN Odin, Retroid, Anbernic and others): their controls show up as a pad without a motor of its own, so the game's rumble went nowhere. Pads that cannot rumble now vibrate the device instead
 
 ### Touch controls

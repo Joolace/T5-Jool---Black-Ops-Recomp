@@ -570,7 +570,7 @@ void __cdecl CG_RegisterDvars()
                                          65.0,
                                          65.0,
 #ifdef T5_POSIX
-                                         110.0, // T5Jool: wider screens and handhelds
+                                         120.0, // T5Jool: wider screens and handhelds (BO2 also goes to 120)
 #else
                                          80.0,
 #endif

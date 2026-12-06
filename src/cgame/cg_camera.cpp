@@ -994,13 +994,16 @@ double __cdecl CG_GetViewFov(int localClientNum)
             }
         }
 #ifdef T5_POSIX
-        // T5Jool: Aim zoom (launcher): scales how much every weapon zooms when aiming. 1 = the weapon's
-        // own zoom; 0.5 zooms half as much (as a power of the zoom factor), 1.5 more. cg_fovMin is
-        // only the lowest FOV allowed, not this.
+        // T5Jool: Sight zoom / Scope zoom (options menu and launcher, as in BO2): scale how much the
+        // view zooms when aiming. Scope = weapons with a full-screen overlay (snipers), sight = the rest.
+        // 1 = the weapon's own zoom; 0.5 zooms half as much (as a power of the zoom factor), 1.5 more.
+        // cg_fovMin is only the lowest FOV allowed, not this.
         {
-            static const dvar_t *adsZoom = _Dvar_RegisterFloat("bo1_ads_zoom", 1.0f, 0.5f, 1.5f, 1,
-                                                               "Aim zoom: 1 = each weapon's own zoom, below 1 less, above more");
-            const float scale = adsZoom->current.value;
+            static const dvar_t *sightZoom = _Dvar_RegisterFloat("bo1_sight_zoom", 1.0f, 0.5f, 1.5f, 1,
+                                                                 "Sight zoom: 1 = each weapon's own zoom, below 1 less, above more");
+            static const dvar_t *scopeZoom = _Dvar_RegisterFloat("bo1_scope_zoom", 1.0f, 0.5f, 1.5f, 1,
+                                                                 "Scope zoom (weapons with a scope overlay): 1 = own zoom");
+            const float scale = (weapVariantDef->overlayMaterial ? scopeZoom : sightZoom)->current.value;
             if (scale != 1.0f && weaponFov > 0.0f && weaponFov < viewFov)
             {
                 const float zoom = powf(viewFov / weaponFov, scale);
