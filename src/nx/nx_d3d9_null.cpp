@@ -1,3 +1,4 @@
+#include <string>
 #include <chrono>
 // nx_d3d9_null.cpp -- null Direct3D 9 implementation for the Switch build.
 //
@@ -3954,11 +3955,10 @@ static const char *nxProgramCacheDir(void)
     static char dir[512];
     if (!dir[0]) {
         const char *base = getenv("DXVK_STATE_CACHE_PATH");
-        // One folder per build: __DATE__ and __TIME__ change with every compile of this file.
-        unsigned h = 2166136261u;
-        for (const char *c = __DATE__ " " __TIME__; *c; ++c)
-            h = (h ^ (unsigned char)*c) * 16777619u;
-        snprintf(dir, sizeof(dir), "%s/gl-%08x", base && base[0] ? base : ".", h);
+        // T5Jool: one folder for every build. It was one per build, so each update compiled every
+        // program again on first sight (90-115 ms hitches). The key already hashes the GLSL and the
+        // attribute bindings, and a binary the driver refuses is deleted and built again.
+        snprintf(dir, sizeof(dir), "%s/gl-programs", base && base[0] ? base : ".");
     }
     return dir;
 }
@@ -4067,6 +4067,83 @@ static void nxGlStoreProgramBinary(GLuint prog, uint64_t key)
     free(data);
 }
 
+// T5Jool: program warm-up. Each map keeps the keys of the programs it used (map-<name>.keys in the
+// cache folder). When a map loads, those binaries are loaded during the loading screen, so a program
+// seen on an earlier run costs nothing at first sight in game. The engine names the map
+// (NX_GlNoteMap, from CG_Init on the main thread); the GL thread does the loading at its next present.
+static std::mutex s_warmLock;
+static std::string s_warmWanted, s_warmMap;
+static std::unordered_map<uint64_t, GLuint> s_warmPrograms;
+static std::unordered_set<uint64_t> s_warmKnown;   // keys already in the map's list
+extern "C" void NX_GlNoteMap(const char *map)
+{
+    std::lock_guard<std::mutex> lock(s_warmLock);
+    s_warmWanted = map ? map : "";
+}
+static void nxWarmKeysPath(const std::string &map, char *path, size_t size)
+{
+    snprintf(path, size, "%s/map-%s.keys", NX_PROGRAM_CACHE_DIR, map.c_str());
+}
+static void nxGlWarmFrame(void)
+{
+    std::string wanted;
+    {
+        std::lock_guard<std::mutex> lock(s_warmLock);
+        wanted = s_warmWanted;
+    }
+    if (!s_progCacheOn || wanted == s_warmMap)
+        return;
+    s_warmMap = wanted;
+    s_warmKnown.clear();
+    for (auto &w : s_warmPrograms)
+        glDeleteProgram(w.second);   // a previous map's, never used
+    s_warmPrograms.clear();
+    if (wanted.empty() || wanted.find_first_of("/\\.") != std::string::npos)
+        return;
+    char path[512];
+    nxWarmKeysPath(wanted, path, sizeof(path));
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    const auto t0 = std::chrono::steady_clock::now();
+    unsigned loaded = 0, missing = 0;
+    unsigned long long key;
+    while (fscanf(f, "%llx", &key) == 1 && s_warmKnown.size() < 4096) {
+        if (!s_warmKnown.insert(key).second)
+            continue;
+        GLuint prog = nxGlLoadProgramBinary(key);
+        if (prog) {
+            s_warmPrograms[key] = prog;
+            ++loaded;
+        } else
+            ++missing;
+    }
+    fclose(f);
+    printf("[t5-gl] program warm-up for %s: %u loaded, %u not in the cache, %.0f ms\n", wanted.c_str(), loaded, missing,
+           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+// A program the current map uses: taken from the warm-up if loaded there, and added to the map's list.
+static GLuint nxGlWarmTake(uint64_t key)
+{
+    auto it = s_warmPrograms.find(key);
+    if (it == s_warmPrograms.end())
+        return 0;
+    GLuint prog = it->second;
+    s_warmPrograms.erase(it);
+    return prog;
+}
+static void nxGlWarmNote(uint64_t key)
+{
+    if (s_warmMap.empty() || s_warmMap.find_first_of("/\\.") != std::string::npos || !s_warmKnown.insert(key).second)
+        return;
+    char path[512];
+    nxWarmKeysPath(s_warmMap, path, sizeof(path));
+    if (FILE *f = fopen(path, "a")) {
+        fprintf(f, "%016llx\n", (unsigned long long)key);
+        fclose(f);
+    }
+}
+
 static const NxProgram *nxGlProgram(void)
 {
     if (!s_vs || !s_ps) { ++s_frame.fallbackNoShader; return nullptr; }
@@ -4099,7 +4176,9 @@ static const NxProgram *nxGlProgram(void)
     GLuint prog = 0;
     if (s_progCacheOn && s_vs->glsl && s_ps->glsl) {
         binKey = nxProgramCacheKey(s_vs, s_ps);
-        prog = nxGlLoadProgramBinary(binKey);
+        prog = nxGlWarmTake(binKey);
+        if (!prog)
+            prog = nxGlLoadProgramBinary(binKey);
     }
     if (prog) {
         ++s_progCacheHits;
@@ -4137,6 +4216,8 @@ static const NxProgram *nxGlProgram(void)
         if (binKey)
             nxGlStoreProgramBinary(prog, binKey);
     }
+    if (binKey)
+        nxGlWarmNote(binKey);
     p.name = prog;
     p.alphaFunc = glGetUniformLocation(prog, "uAlphaTestFunc");
     p.alphaRef = glGetUniformLocation(prog, "uAlphaRef");
@@ -6934,6 +7015,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
                s_nSwapPresent + 1);
     }
     nxFramePacingNote((s_nSwapPresent % 600) == 1, s_frame.draws);
+    nxGlWarmFrame();
     nxMergeCensusFrame((s_nSwapPresent % 600) == 1);
     memset(&s_frame, 0, sizeof(s_frame));   // the next frame starts here
 

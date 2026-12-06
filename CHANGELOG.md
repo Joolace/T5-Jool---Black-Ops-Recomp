@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### OpenGL ES renderer
+- **Fewer hitches**: compiled shader programs are kept across updates (they were compiled again after every new version), and each map loads the programs it used last time during the loading screen. Only effects never seen before still compile in game, once
+- Choosing OpenGL ES in the launcher lowers an FPS limit above 60 (or unlimited) to **60**: above it the frame time jumped between ~8 and 20-30 ms, at 60 it stays flat
 - **Draw merging**: a draw that continues the previous one with nothing changed in between is sent to the GPU together with it. About a third of the draws in Kino der Toten (5000-7000 a frame) join the one before, which lowers the CPU time spent sending them. `T5_GL_MERGE=0` turns it off
 
 ### Co-op

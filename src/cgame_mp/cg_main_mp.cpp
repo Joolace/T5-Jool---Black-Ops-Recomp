@@ -3331,8 +3331,16 @@ static void CG_RegisterHudMaterials_SP()
 }
 #endif
 
+#ifdef T5_POSIX
+// T5Jool: the OpenGL ES backend loads the programs this map used last time (Android GL build only).
+extern "C" void NX_GlNoteMap(const char *map) __attribute__((weak));
+#endif
 void __cdecl CG_Init(int localClientNum, int serverMessageNum, int serverCommandSequence, int clientNum)
 {
+#ifdef T5_POSIX
+    if (NX_GlNoteMap)
+        NX_GlNoteMap(Dvar_GetString("mapname"));
+#endif
     unsigned __int16 t; // [esp+1Ch] [ebp-64h]
     cg_s *cgameGlob; // [esp+20h] [ebp-60h]
     cgs_t *cgs; // [esp+28h] [ebp-58h]
