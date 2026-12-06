@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### OpenGL ES renderer
+- **Draw merging**: a draw that continues the previous one with nothing changed in between is sent to the GPU together with it. About a third of the draws in Kino der Toten (5000-7000 a frame) join the one before, which lowers the CPU time spent sending them. `T5_GL_MERGE=0` turns it off
+
 ### Co-op
 - **Quit from the pause menu on someone else's Zombies server** did nothing: the menu restarts the level, which only the host can do. Now you leave the server and go back to the menu
 - **LAN for Zombies**: a new **LAN** row on the Zombies page, under Custom maps, with **Host a LAN game** and **Find LAN games**. Games on the same Wi-Fi or hotspot are found automatically and joined directly, without internet. A LAN game is not listed online; everyone needs the same T5Jool version. LAN games also show up first in the online server browser, as **LAN: name**
