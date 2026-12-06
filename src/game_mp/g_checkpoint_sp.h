@@ -11,4 +11,5 @@ bool G_CheckpointRecentlyLoaded_SP();
 // the next campaign map restore it once the player is in.
 bool G_CheckpointDiskSave_SP(char* map,int mapSize,int* skill);
 void G_CheckpointArmDiskResume_SP();
+void G_CheckpointRegisterSavedWeapons_SP();
 #endif

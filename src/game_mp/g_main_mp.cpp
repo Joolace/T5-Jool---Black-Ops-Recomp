@@ -912,6 +912,9 @@ void __cdecl    G_InitGame(int levelTime, int randomSeed, int restart, int regis
     // === IDA OMITTED BELOW THIS === 
     // (to get around it, I undefined the code and just created a new function where it was stopping)
     G_SetupWeaponDef();
+#ifdef KISAK_SP
+    G_CheckpointRegisterSavedWeapons_SP();   // T5Jool: disk checkpoints keep weapon numbers
+#endif
     G_ProcessIPBans();
     UI_Gametype_CustomGameModeDataToDvars();
 
