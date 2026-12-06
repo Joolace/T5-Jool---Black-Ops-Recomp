@@ -123,6 +123,9 @@ inline const char *Directory_Status()
 #if defined(OPENBLOPS_NO_STEAM_AUTH) && defined(KISAK_SP)
 bool Directory_ZombiesPrepareMenus(UiContext *dc);
 bool Directory_StartZombieMapNotify(int localClientNum, const char *notify);
+// T5Jool: the Zombies browser/host were opened from the LAN menu (local network only)
+bool Directory_ZombiesLanMode();
 #else
 inline bool Directory_StartZombieMapNotify(int, const char *) { return false; }
+inline bool Directory_ZombiesLanMode() { return false; }
 #endif

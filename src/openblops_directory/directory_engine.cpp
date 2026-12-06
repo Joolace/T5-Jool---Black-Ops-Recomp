@@ -108,7 +108,8 @@ uint64_t RevisionSum()
     uint64_t r = 0;
     for (int i = 0; i < kDirs; ++i)
         r |= uint64_t(dirClients[i] ? dirClients[i]->Revision() + 1u : 0u) << (32 * i);
-    return r ^ (uint64_t(lanRevision) * 0x9E3779B97F4A7C15ull);
+    // the LAN menu's list differs from the online one: switching rebuilds the rows
+    return r ^ (uint64_t(lanRevision) * 0x9E3779B97F4A7C15ull) ^ (Directory_ZombiesLanMode() ? 0x5A5A5A5A00000001ull : 0);
 }
 bool SameMatch(const Row &a, const Row &b)
 {
@@ -119,6 +120,7 @@ bool SameMatch(const Row &a, const Row &b)
 // other directory that matches one of ours (one for one) is shown once.
 void Merge()
 {
+    const bool lanOnly = Directory_ZombiesLanMode();
     const uint64_t rev = RevisionSum();
     if (rev == mergedFrom)
         return;
@@ -126,6 +128,8 @@ void Merge()
     merged.clear();
     for (size_t i = 0; i < lanGames.size(); ++i)
         merged.push_back({kLan, i});
+    if (lanOnly)
+        return;   // the LAN menu lists the local network only
     auto onLan = [](const Row &r) {
         for (const auto &g : lanGames)
             if (SameMatch(g.row, r))
@@ -519,7 +523,8 @@ bool Directory_HandleControllerKey(int localClientNum, UiContext *dc, menuDef_t 
     // Switch only; the PC keeps its mouse/native handling.
 #ifdef KISAK_NX
     // T5Jool: the CUSTOM MAPS list is built the same way
-    const bool zombieHost = !I_stricmp(name, "openblops_zombie_host") || !I_stricmp(name, "t5jool_custom_maps_menu");
+    const bool zombieHost = !I_stricmp(name, "openblops_zombie_host") || !I_stricmp(name, "t5jool_custom_maps_menu")
+                            || !I_stricmp(name, "t5jool_lan_menu");
 #else
     const bool zombieHost = false;
 #endif
@@ -909,9 +914,10 @@ void Directory_Frame()
     }
     else
         lastHostSummary.clear();
+    // A LAN game answers on the local network only and stays out of the online lists.
     for (auto &c : dirClients)
         if (c)
-            c->SetHost(hosting, host, now);
+            c->SetHost(hosting && !Directory_ZombiesLanMode(), host, now);
     if (hosting)
         for (const auto &to : lanQueries)
             Send(to, "T5LR1 " + HostJson(host, selectedCohort, "pc", gameMode));
@@ -942,6 +948,10 @@ void Directory_Frame()
         (shownStatus.ends_with(" public multiplayer hosts") || shownStatus == "No public multiplayer hosts"))
         shownStatus = MergedCount() ? std::to_string(MergedCount()) + " public multiplayer hosts"
                                     : "No public multiplayer hosts";
+    if (Directory_ZombiesLanMode() && !joining)
+        shownStatus = lanSearching ? "Searching the local network..."
+                      : lanGames.empty() ? "No LAN games found (same Wi-Fi and same T5Jool version needed)"
+                      : std::to_string(lanGames.size()) + " LAN game(s)";
     if (shownStatus != lastStatus)
     {
         lastStatus = shownStatus;
@@ -983,9 +993,10 @@ bool Directory_Refresh(int source)
     if (AnyClient())
     {
         StartLanSearch(Now());
-        for (auto &c : dirClients)
-            if (c)
-                c->Refresh(Now());
+        if (!Directory_ZombiesLanMode())
+            for (auto &c : dirClients)
+                if (c)
+                    c->Refresh(Now());
         UpdateRows();
         cls.waitdwfindsessionsresponse = 1;
         cls.pingUpdateSource = 0;

@@ -30,6 +30,10 @@ constexpr const char *hostName = "openblops_zombie_host";
 constexpr const char *passwordName = "join_password_popmenu";
 constexpr const char *customMenuName = "t5jool_custom_maps_menu";
 constexpr const char *customButtonName = "t5jool_custom_maps";
+// T5Jool: LAN row on the Zombies page and its small menu (host / find on the local network)
+constexpr const char *lanButtonName = "t5jool_lan";
+constexpr const char *lanMenuName = "t5jool_lan_menu";
+bool lanMode = false;   // the browser and the host menu were opened from LAN
 bool choosingMap = false, configuringHost = false, startingHost = false;
 std::string selectedMap = "zombie_theater", runningHostMap;
 char mapCaption[128] = "", hostNotice[192] = "";
@@ -310,28 +314,38 @@ void PatchEntry(menuDef_t *menu)
                 if (!bar && it != solo && sameRow && (w.background || w.style == 1) && !Item_IsTextDefType(it))
                     bar = it;
             }
+            // focus scripts are kept by pointer: string literals, never va()
+            struct ExtraRow { const char *name, *hl, *label, *focus, *leave; };
+            static const ExtraRow extra[] = {
+                {customButtonName, "t5jool_custom_maps_hl", "CUSTOM MAPS",
+                 "play uin_navigation_over ; setLocalVarInt ui_highlight 0 ; show t5jool_custom_maps_hl ;", "hide t5jool_custom_maps_hl ;"},
+                {lanButtonName, "t5jool_lan_hl", "LAN",
+                 "play uin_navigation_over ; setLocalVarInt ui_highlight 0 ; show t5jool_lan_hl ;", "hide t5jool_lan_hl ;"}};
+            for (int n = 0; n < 2; ++n)
+            {
+            const float down = soloH * float(n + 1), downClient = solo->window.rectClient.h * float(n + 1);
             if (bar)
             {
                 auto &hl = Copy(copy.owned, bar, menu);
                 Ungate(hl.item);
-                hl.item.window.name = "t5jool_custom_maps_hl";
-                hl.item.window.rect.y += soloH;
-                hl.item.window.rectClient.y += soloH;
+                hl.item.window.name = extra[n].hl;
+                hl.item.window.rect.y += down;
+                hl.item.window.rectClient.y += down;
                 hl.item.onEvent = nullptr;
                 hl.item.window.dynamicFlags[0] = 0;   // hidden until the row has the focus
                 copy.items.push_back(&hl.item);
             }
             auto &part = Copy(copy.owned, solo, menu);
             auto &row = part.item;
-            row.window.name = customButtonName;
-            row.window.rect.y += solo->window.rect.h;
-            row.window.rectClient.y += solo->window.rectClient.h;
+            row.window.name = extra[n].name;
+            row.window.rect.y += down;
+            row.window.rectClient.y += downClient;
             row.onEvent = nullptr;
             Event(part, 0, "action", "play uin_navigation_click ;");
             if (bar)
             {
-                Event(part, 1, "onFocus", "play uin_navigation_over ; setLocalVarInt ui_highlight 0 ; show t5jool_custom_maps_hl ;");
-                Event(part, 2, "leaveFocus", "hide t5jool_custom_maps_hl ;");
+                Event(part, 1, "onFocus", extra[n].focus);
+                Event(part, 2, "leaveFocus", extra[n].leave);
             }
             else
             {
@@ -339,9 +353,10 @@ void PatchEntry(menuDef_t *menu)
                 Event(part, 1, "onFocus", "play uin_navigation_over ; setLocalVarInt ui_highlight 0 ; setcolor forecolor .953 .722 .212 1 ;");
                 Event(part, 2, "leaveFocus", "setcolor forecolor 1 1 1 1 ;");
             }
-            part.text.text = "CUSTOM MAPS";
+            part.text.text = extra[n].label;
             part.text.textExpData = nullptr;
             copy.items.push_back(&row);
+            }
         }
     }
     menu->items = copy.items.data(); menu->itemCount = int(copy.items.size());
@@ -473,6 +488,41 @@ void T5_CustomMapsOpen(UiContext *dc)
         customRegistered = true;
     }
     Menus_OpenByName(0, dc, customMenuName);
+}
+
+// --- T5Jool: LAN menu: host or find a game on the local network ------------------------------------
+namespace
+{
+Menu lanMenu;
+bool lanRegistered = false;
+}
+bool Directory_ZombiesLanMode() { return lanMode; }
+void T5_LanMenuOpen(UiContext *dc)
+{
+    if (!dc) return;
+    auto *source = Menus_FindByName(dc, "mods_menu");
+    if (!source) return;
+    const itemDef_s *text = nullptr;
+    for (int i = 0; i < source->itemCount; ++i)
+        if (source->items[i]->type == 3 && source->items[i]->typeData.textDef) text = source->items[i];
+    if (!text) return;
+    if (!lanRegistered && dc->menuCount + 1 > int(sizeof(dc->Menus) / sizeof(dc->Menus[0]))) return;
+    lanMenu.owned.clear(); lanMenu.items.clear();
+    Panel(lanMenu, source, lanMenuName, "LAN");
+    Control(lanMenu, text, "t5jool_lan_host", "HOST A LAN GAME", 48, 96, 544, 28);
+    Control(lanMenu, text, "t5jool_lan_find", "FIND LAN GAMES", 48, 130, 544, 28);
+    Control(lanMenu, text, "t5jool_lan_notice",
+            "Play with friends on the same Wi-Fi or hotspot, no internet needed. Everyone needs the same T5Jool version.",
+            48, 180, 544, 56, 1).item.window.staticFlags |= 0x800000;
+    Control(lanMenu, text, "directory_back", "@MENU_BACK", 500, 434, 108, 28);
+    lanMenu.open.action = "setFocus t5jool_lan_host ;";
+    Finish(lanMenu);
+    if (!lanRegistered)
+    {
+        dc->Menus[dc->menuCount++] = &lanMenu.menu;
+        lanRegistered = true;
+    }
+    Menus_OpenByName(0, dc, lanMenuName);
 }
 
 bool Directory_ZombiesPrepareMenus(UiContext *dc)
@@ -616,8 +666,28 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
     {
         Menus_CloseByName(0, dc, customMenuName); return true;
     }
+    if (Named(menu, lanMenuName) && (Named(event, "onESC") || (action && Named(name, "directory_back"))))
+    {
+        Menus_CloseByName(0, dc, lanMenuName); return true;
+    }
     if (!action) return false;
     if (Named(menu, "main_online") && Named(name, customButtonName)) { T5_CustomMapsOpen(dc); return true; }
+    if (Named(menu, "main_online") && Named(name, lanButtonName)) { T5_LanMenuOpen(dc); return true; }
+    if (Named(menu, lanMenuName) && Named(name, "t5jool_lan_host"))
+    {
+        lanMode = true;
+        Menus_CloseByName(0, dc, lanMenuName);
+        OpenHost(dc); return true;
+    }
+    if (Named(menu, lanMenuName) && Named(name, "t5jool_lan_find"))
+    {
+        lanMode = true;
+        ResetLocalSplit(); CancelHostSelection();
+        Menus_CloseByName(0, dc, lanMenuName);
+        Dvar_SetBoolByName("bo1_directory_enabled", true);
+        if (Directory_ZombiesPrepareMenus(dc)) Menus_OpenByName(0, dc, browserName);
+        return true;
+    }
     if (Named(menu, customMenuName) && name && !std::strncmp(name, "t5jool_map_", 11))
     {
         const int index = std::atoi(name + 11);
@@ -627,6 +697,7 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
     if (Named(menu, "main_online")) CancelHostSelection();
     if (Named(menu, "main_online") && Named(name, "online_button1"))
     {
+        lanMode = false;
         ResetLocalSplit();
         Dvar_SetBoolByName("bo1_directory_publish", false);
         Dvar_SetBoolByName("onlinegame", false); Dvar_SetBoolByName("systemlink", false);
@@ -636,12 +707,13 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
     }
     if (Named(name, "directory_zombie_browser"))
     {
+        lanMode = false;
         ResetLocalSplit(); CancelHostSelection();
         Dvar_SetBoolByName("bo1_directory_enabled", true);
         if (Directory_ZombiesPrepareMenus(dc)) Menus_OpenByName(0, dc, browserName);
         return true;
     }
-    if (Named(name, "directory_zombie_host")) { OpenHost(dc); return true; }
+    if (Named(name, "directory_zombie_host")) { lanMode = false; OpenHost(dc); return true; }
     if (Named(menu, browserName))
     {
         if (Named(name, "directory_refresh")) { UI_StartServerRefresh(0, dc->contextIndex, 1); return true; }
