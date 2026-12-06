@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Co-op
+- **LAN games on the same Wi-Fi**: the server browser now also finds Zombies co-op (and Multiplayer) games hosted on your local network, listed first as **LAN: name** with their ping. Joining connects straight to the host, without the directory or the relay, and works without internet. Host from Zombies as usual; everyone needs the same T5Jool version. The same game is not shown twice when it is also in the online list
+
 ### Controls
 - **Vibration on handhelds with built-in controls** (AYN Odin, Retroid, Anbernic and others): their controls show up as a pad without a motor of its own, so the game's rumble went nowhere. Pads that cannot rumble now vibrate the device instead
 

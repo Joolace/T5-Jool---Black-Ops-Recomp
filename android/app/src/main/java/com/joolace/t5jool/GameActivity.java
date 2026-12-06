@@ -29,9 +29,23 @@ public class GameActivity extends SDLActivity {
         return getIntent().getBooleanExtra(EXTRA_MP, false) ? "main_mp" : "main";
     }
 
+    private android.net.wifi.WifiManager.MulticastLock mLanLock;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         mSettings = T5Settings.load(this);
+        // LAN games: many phones drop Wi-Fi broadcasts unless an app holds this lock,
+        // and the host must hear the "is anyone hosting?" query of the other players
+        try {
+            android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            if (wifi != null) {
+                mLanLock = wifi.createMulticastLock("t5jool-lan");
+                mLanLock.setReferenceCounted(false);
+                mLanLock.acquire();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "lan lock: " + e);
+        }
         // "partita in corso": il gioco lo cancella all'uscita pulita; se resta, il lanciatore salva i log del crash
         try {
             new FileOutputStream(T5Settings.marker(this)).close();
@@ -110,6 +124,7 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        try { if (mLanLock != null) mLanLock.release(); } catch (Exception e) { }
         super.onDestroy();
         // il motore non si puo' riavviare nello stesso processo
         Process.killProcess(Process.myPid());

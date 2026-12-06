@@ -65,6 +65,28 @@ struct RowRef
 };
 std::vector<RowRef> merged;
 uint64_t mergedFrom = ~0ull;
+// T5Jool: games on the local network. The browser broadcasts a query on the
+// game ports; a host answers with the same JSON it sends to the directories.
+// LAN rows are listed first (merged dir index kLan) and joined directly.
+constexpr int kLan = kDirs;
+constexpr unsigned short kLanPortFirst = 3074, kLanPorts = 6;
+struct LanGame
+{
+    Row row;
+    Endpoint address;
+    int ping = -1;
+};
+std::vector<LanGame> lanGames;
+unsigned lanRevision = 0;
+uint64_t lanQueryAt = 0;
+int lanQueriesSent = 0;
+bool lanSearching = false;
+bool PrivateAddress(const Endpoint &e)
+{
+    const auto &a = e.ip;
+    return a[0] == 10 || (a[0] == 172 && (a[1] & 0xF0) == 16) || (a[0] == 192 && a[1] == 168) ||
+           (a[0] == 169 && a[1] == 254) || a[0] == 127;
+}
 bool AnyClient()
 {
     for (auto &c : dirClients)
@@ -74,6 +96,8 @@ bool AnyClient()
 }
 bool AnyRefreshing()
 {
+    if (lanSearching)
+        return true;
     for (auto &c : dirClients)
         if (c && c->Refreshing())
             return true;
@@ -84,7 +108,7 @@ uint64_t RevisionSum()
     uint64_t r = 0;
     for (int i = 0; i < kDirs; ++i)
         r |= uint64_t(dirClients[i] ? dirClients[i]->Revision() + 1u : 0u) << (32 * i);
-    return r;
+    return r ^ (uint64_t(lanRevision) * 0x9E3779B97F4A7C15ull);
 }
 bool SameMatch(const Row &a, const Row &b)
 {
@@ -100,12 +124,21 @@ void Merge()
         return;
     mergedFrom = rev;
     merged.clear();
+    for (size_t i = 0; i < lanGames.size(); ++i)
+        merged.push_back({kLan, i});
+    auto onLan = [](const Row &r) {
+        for (const auto &g : lanGames)
+            if (SameMatch(g.row, r))
+                return true;
+        return false;
+    };
     std::vector<bool> used;
     if (dirClients[1])
     {
         used.assign(dirClients[1]->Rows().size(), false);
         for (size_t i = 0; i < dirClients[1]->Rows().size(); ++i)
-            merged.push_back({1, i});
+            if (!onLan(dirClients[1]->Rows()[i]))
+                merged.push_back({1, i});
     }
     if (dirClients[0])
         for (size_t i = 0; i < dirClients[0]->Rows().size(); ++i)
@@ -115,12 +148,14 @@ void Merge()
             for (size_t k = 0; k < used.size() && !dup; ++k)
                 if (!used[k] && SameMatch(dirClients[1]->Rows()[k], r))
                     used[k] = dup = true;
-            if (!dup)
+            if (!dup && !onLan(r))
                 merged.push_back({0, i});
         }
 }
 const Row &MergedRow(size_t i)
 {
+    if (merged[i].dir == kLan)
+        return lanGames[merged[i].row].row;
     return dirClients[merged[i].dir]->Rows()[merged[i].row];
 }
 size_t MergedCount()
@@ -304,7 +339,13 @@ void UpdateRows()
         s.ping = -1;
         s.gotInfo = 1;
         s.dirty = 1;
-        I_strncpyz(s.hostName, r.name.c_str(), sizeof(s.hostName));
+        if (merged[i].dir == kLan)
+        {
+            I_strncpyz(s.hostName, ("LAN: " + r.name).c_str(), sizeof(s.hostName));
+            s.ping = lanGames[merged[i].row].ping;
+        }
+        else
+            I_strncpyz(s.hostName, r.name.c_str(), sizeof(s.hostName));
         I_strncpyz(s.mapName, r.map.c_str(), sizeof(s.mapName));
         I_strncpyz(s.gameType, r.gametype.c_str(), sizeof(s.gameType));
         I_strncpyz(s.game, r.mod.empty() ? "" : ("mods/" + r.mod).c_str(), sizeof(s.game));
@@ -340,6 +381,64 @@ bool TryOpenBrowser()
         UI_StartServerRefresh(0, ui->uiDC.contextIndex, 1);
     Com_Printf(14, "Directory: opened community Unranked browser\n");
     return true;
+}
+void SendLanQuery()
+{
+    const std::string query = "T5LQ1 " + selectedCohort;
+    for (unsigned short i = 0; i < kLanPorts; ++i)
+    {
+        netadr_t n{};
+        n.type = NA_BROADCAST;
+        n.port = BigShort(kLanPortFirst + i);
+        n.addrHandleIndex = -1;
+        NET_SendPacket(NS_CLIENT1, (unsigned)query.size(), (unsigned char *)query.data(), n);
+    }
+    ++lanQueriesSent;
+}
+void StartLanSearch(uint64_t now)
+{
+    lanGames.clear();
+    ++lanRevision;
+    lanQueriesSent = 0;
+    lanQueryAt = now;
+    lanSearching = true;
+    SendLanQuery();
+    Com_Printf(14, "Directory LAN: searching the local network\n");
+}
+// Broadcasts can be lost on Wi-Fi: ask three times, then stop after 2.5 s.
+void LanSearchFrame(uint64_t now)
+{
+    if (!lanSearching)
+        return;
+    if (lanQueriesSent < 3 && now - lanQueryAt >= uint64_t(600 * lanQueriesSent))
+        SendLanQuery();
+    if (now - lanQueryAt >= 2500)
+    {
+        lanSearching = false;
+        Com_Printf(14, "Directory LAN: %d game(s) on the local network\n", int(lanGames.size()));
+    }
+}
+void LanAnswerReceived(const Endpoint &from, const std::string &bytes, uint64_t now)
+{
+    if (!lanSearching)
+        return;
+    Json json;
+    Row row;
+    if (!Parse(bytes.data() + 6, bytes.size() - 6, json) || !ReadRow(json, row, selectedCohort, false, gameMode))
+        return;
+    row.id = "lan:" + from.Text();
+    for (auto &g : lanGames)
+        if (g.address == from)
+        {
+            g.row = row;
+            ++lanRevision;
+            return;
+        }
+    if (lanGames.size() >= 32)
+        return;
+    lanGames.push_back({row, from, int(std::max<uint64_t>(1, now - lanQueryAt))});
+    ++lanRevision;
+    Com_Printf(14, "Directory LAN: found %s on %s\n", row.map.c_str(), from.Text().c_str());
 }
 } // namespace
 void Directory_Init()
@@ -532,6 +631,20 @@ void Directory_TransportReset()
 }
 bool Directory_Packet(const netadr_t &from, const unsigned char *bytes, int size)
 {
+    // T5Jool LAN query/answer: only from private addresses, never relayed.
+    const bool lanQuery = size >= 6 && !std::memcmp(bytes, "T5LQ1 ", 6);
+    const bool lanAnswer = size >= 6 && !std::memcmp(bytes, "T5LR1 ", 6);
+    if (lanQuery || lanAnswer)
+    {
+        if (size <= 1200 && from.type == NA_IP && PrivateAddress(Portable(from)))
+        {
+            std::lock_guard<std::mutex> lock(inboxMutex);
+            if (inbox.size() < 64)
+                inbox.push_back({Portable(from), std::string((const char *)bytes, size),
+                                 generation.load(std::memory_order_relaxed)});
+        }
+        return true;
+    }
     const bool json = size >= 6 && !std::memcmp(bytes, "T5IX1 ", 6);
     const bool ack = size >= 6 && !std::memcmp(bytes, "T5RA1 ", 6);
     if ((size >= 4 && !std::memcmp(bytes, "T5P1", 4)) || (size >= 6 && !std::memcmp(bytes, "T5RB1 ", 6)))
@@ -718,11 +831,26 @@ void Directory_Frame()
         notices.swap(connectionNotices);
     }
     // Each client ignores packets that are not from its own directory/relay.
+    std::vector<Endpoint> lanQueries;
     for (auto &p : packets)
+    {
+        if (p.bytes.compare(0, 6, "T5LQ1 ") == 0)
+        {
+            if (p.bytes.compare(6, std::string::npos, selectedCohort) == 0 && lanQueries.size() < 16)
+                lanQueries.push_back(p.from);
+            continue;
+        }
+        if (p.bytes.compare(0, 6, "T5LR1 ") == 0)
+        {
+            LanAnswerReceived(p.from, p.bytes, now);
+            continue;
+        }
         if (p.generation == gen)
             for (auto &c : dirClients)
                 if (c)
                     c->Receive(p.from, p.bytes.data(), p.bytes.size(), now);
+    }
+    LanSearchFrame(now);
     for (const auto &notice : notices)
     {
         Endpoint e;
@@ -784,6 +912,9 @@ void Directory_Frame()
     for (auto &c : dirClients)
         if (c)
             c->SetHost(hosting, host, now);
+    if (hosting)
+        for (const auto &to : lanQueries)
+            Send(to, "T5LR1 " + HostJson(host, selectedCohort, "pc", gameMode));
     // A frontend listen client is already CA_ACTIVE; it must not count as
     // success before the queued remote connect command actually starts.
     bool connected = false;
@@ -851,6 +982,7 @@ bool Directory_Refresh(int source)
     }
     if (AnyClient())
     {
+        StartLanSearch(Now());
         for (auto &c : dirClients)
             if (c)
                 c->Refresh(Now());
@@ -867,6 +999,7 @@ void Directory_CancelRefresh()
         for (auto &c : dirClients)
             if (c)
                 c->CancelRefresh();
+        lanSearching = false;
         cls.waitdwfindsessionsresponse = 0;
     }
 }
@@ -954,6 +1087,15 @@ bool Directory_Join(int source, int index)
     for (int i = 0; i < kDirs; ++i)
         if (dirClients[i] && i != ref.dir)
             dirClients[i]->CancelJoin();
+    if (ref.dir == kLan)
+    {
+        // Same network: connect straight to the host, no directory or relay.
+        const Endpoint to = lanGames[ref.row].address;
+        Com_Printf(14, "Directory LAN: joining %s\n", to.Text().c_str());
+        Cbuf_AddText(0, va("set onlinegame 0; set systemlink 1; set xblive_basictraining 0; connect %s\n",
+                           to.Text().c_str()));
+        return true;
+    }
     dirClients[ref.dir]->Join(ref.row, relay->current.enabled, forceRelay->current.enabled, Now());
     return true;
 }
