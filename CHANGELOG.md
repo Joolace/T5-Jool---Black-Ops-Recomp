@@ -13,6 +13,7 @@
 ### Mods and custom maps
 - **Mods in a folder with spaces in its name work** (for example "Project 115"): every map stopped with "file sum/name mismatch", because the game separates its list of files with spaces. The launcher now renames such a folder (spaces become `_`) before starting the game
 - **Mods that build weapons from attachment files work** (T5 Bot Warfare and others): building a weapon from its base and attachment files read the second file over the list of file names, so every such weapon failed ("Could not load base or attachment file weapons/mp/\displayName\...") and the game ran out of its 15 MB working memory. That memory is now 64 MB
+- **The installer also opens .7z archives and Windows .exe installers** that are a 7-Zip or zip archive inside (most mod installers). Inno Setup and NSIS installers and .rar archives still need extracting on a PC or with ZArchiver; the launcher says which kind it found
 - **Install mods and custom maps from the launcher**: Settings > Mods > Install a mod or custom map. Pick the .zip you downloaded, the mod's files, or a folder you already extracted; the launcher finds the mod inside (a `mods/<name>/` folder, a folder with the .ff files, or the files at the archive's root) and copies it into `mods/`, then offers to use it. .7z and .rar archives need extracting first (for example with ZArchiver); for Windows .exe installers it explains what to do
 
 ### Campaign

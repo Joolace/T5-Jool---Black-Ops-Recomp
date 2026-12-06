@@ -1888,10 +1888,10 @@ public class LauncherActivity extends Activity {
     private void pickModSource() {
         new AlertDialog.Builder(this, dialogTheme())
             .setTitle("Install a mod or custom map")
-            .setMessage("Pick the .zip you downloaded, or the mod's files (mod.ff, the map's .ff and the rest), "
-                + "or a folder you already extracted.\n\n.7z and .rar archives: extract them first, for example with ZArchiver, "
-                + "then pick the folder. Windows .exe installers: run them on a PC (or open them with 7-Zip) and copy the "
-                + "mods folder they create.")
+            .setMessage("Pick what you downloaded: a .zip, a .7z, or a Windows .exe installer (most are a 7-Zip or zip archive "
+                + "inside), or the mod's files (mod.ff, the map's .ff and the rest), or a folder you already extracted.\n\n"
+                + ".rar archives and some installers (Inno Setup, NSIS) cannot be opened here: extract them first, "
+                + "with ZArchiver or on a PC, then pick the folder.")
             .setPositiveButton("Zip or files", (d, w) -> {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1933,18 +1933,16 @@ public class LauncherActivity extends Activity {
         String unsupported = null;
         for (Uri u : uris) {
             String n = displayName(u), l = n.toLowerCase(Locale.US);
-            if (l.endsWith(".zip")) { zips.add(u); zipNames.add(n); }
-            else if (l.endsWith(".7z") || l.endsWith(".rar") || l.endsWith(".exe")) unsupported = n;
+            // 0.18: .7z archives and self-extracting .exe installers (7-Zip or zip inside) open here too
+            if (l.endsWith(".zip") || l.endsWith(".7z") || l.endsWith(".exe")) { zips.add(u); zipNames.add(n); }
+            else if (l.endsWith(".rar")) unsupported = n;
             else { loose.add(u); looseNames.add(n); }
         }
         if (zips.isEmpty() && loose.isEmpty() && unsupported != null) {
-            boolean exe = unsupported.toLowerCase(Locale.US).endsWith(".exe");
             new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Extract it first")
-                .setMessage(exe
-                    ? unsupported + " is a Windows installer. Run it on a PC (pointing it at any folder) or open it with 7-Zip, "
-                        + "then copy the mods/<name> folder it creates to this device and install that folder."
-                    : unsupported + " has to be extracted first, for example with ZArchiver. Then come back and pick the folder.")
+                .setMessage(unsupported + " is a RAR archive, which this cannot open. Extract it first, for example with "
+                    + "ZArchiver, then come back and pick the folder.")
                 .setPositiveButton("OK", null)
                 .show();
             return;
@@ -1954,8 +1952,30 @@ public class LauncherActivity extends Activity {
                 ModInstaller.Result all = new ModInstaller.Result();
                 for (int k = 0; k < zips.size(); ++k) {
                     final Uri u = zips.get(k);
-                    ModInstaller.Result r = ModInstaller.installZip(() -> getContentResolver().openInputStream(u),
-                        zipNames.get(k), modsDir(), progress);
+                    final String n = zipNames.get(k), l = n.toLowerCase(Locale.US);
+                    ModInstaller.Result r;
+                    if (l.endsWith(".zip"))
+                        r = ModInstaller.installZip(() -> getContentResolver().openInputStream(u), n, modsDir(), progress);
+                    else {
+                        // 7-Zip needs to seek, and an .exe is searched for its archive: work on a local copy
+                        File tmp = new File(getCacheDir(), "mod-install.tmp");
+                        try {
+                            progress.step("Copying " + n);
+                            try (java.io.InputStream in = getContentResolver().openInputStream(u);
+                                 java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
+                                byte[] buf = new byte[1 << 16];
+                                for (int c; (c = in.read(buf)) > 0; )
+                                    out.write(buf, 0, c);
+                            }
+                            r = l.endsWith(".7z") ? ModInstaller.install7z(tmp, 0, n, modsDir(), progress)
+                                                  : ModInstaller.installExe(tmp, n, modsDir(), progress);
+                        } catch (Exception e) {
+                            r = new ModInstaller.Result();
+                            r.error = "Copying " + n + " failed: " + e.getMessage();
+                        } finally {
+                            tmp.delete();
+                        }
+                    }
                     all.installed.addAll(r.installed);
                     all.warnings.addAll(r.warnings);
                     if (r.error != null)

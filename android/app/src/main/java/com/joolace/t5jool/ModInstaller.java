@@ -258,6 +258,158 @@ final class ModInstaller {
         return r;
     }
 
+    // ------------------------------------------------------------------ archives inside a Windows .exe
+    // A mod's .exe is usually a self-extracting archive: a small Windows program with the archive
+    // appended. A 7-Zip or zip archive is found by its signature and opened from there; Inno Setup,
+    // NSIS and RAR installers use formats this does not read, so they get an explanation instead.
+    private static final byte[] SIG_7Z = { '7', 'z', (byte) 0xBC, (byte) 0xAF, 0x27, 0x1C };
+    private static final byte[] SIG_ZIP = { 'P', 'K', 3, 4 };
+    private static final byte[] SIG_RAR = { 'R', 'a', 'r', '!', 0x1A, 0x07 };
+    private static final byte[] SIG_INNO = "Inno Setup Setup Data".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] SIG_NSIS = "NullsoftInst".getBytes(StandardCharsets.US_ASCII);
+
+    /** First offsets (or -1) of each signature, in a single pass. */
+    static long[] scanSignatures(File f, Progress progress) throws IOException {
+        byte[][] sigs = { SIG_7Z, SIG_ZIP, SIG_RAR, SIG_INNO, SIG_NSIS };
+        long[] at = { -1, -1, -1, -1, -1 };
+        byte[] buf = new byte[1 << 20];
+        int keep = 32;
+        long base = 0;
+        int have = 0;
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            for (int n; (n = in.read(buf, have, buf.length - have)) > 0; ) {
+                int len = have + n;
+                for (int s = 0; s < sigs.length; ++s) {
+                    if (at[s] >= 0)
+                        continue;
+                    byte[] sig = sigs[s];
+                    outer:
+                    for (int i = 0; i + sig.length <= len; ++i) {
+                        for (int k = 0; k < sig.length; ++k)
+                            if (buf[i + k] != sig[k])
+                                continue outer;
+                        if (base + i == 0 && s == 1)
+                            continue;   // a plain zip renamed .exe is not an installer, but still fine below
+                        at[s] = base + i;
+                        break;
+                    }
+                }
+                int carry = Math.min(keep, len);
+                System.arraycopy(buf, len - carry, buf, 0, carry);
+                base += len - carry;
+                have = carry;
+                if (base % (64L << 20) < (1 << 20))
+                    progress.step("Looking inside the installer: " + (base >> 20) + " MB");
+            }
+        }
+        return at;
+    }
+
+    /** A read-only channel over [offset, end) of a file, so an archive inside an .exe opens as its own file. */
+    private static final class OffsetChannel implements java.nio.channels.SeekableByteChannel {
+        private final java.nio.channels.FileChannel ch;
+        private final long offset;
+        private long pos;
+        OffsetChannel(File f, long offset) throws IOException {
+            this.ch = new java.io.RandomAccessFile(f, "r").getChannel();
+            this.offset = offset;
+        }
+        @Override public int read(java.nio.ByteBuffer dst) throws IOException {
+            int n = ch.read(dst, offset + pos);
+            if (n > 0) pos += n;
+            return n;
+        }
+        @Override public int write(java.nio.ByteBuffer src) throws IOException { throw new java.nio.channels.NonWritableChannelException(); }
+        @Override public long position() { return pos; }
+        @Override public java.nio.channels.SeekableByteChannel position(long p) { pos = p; return this; }
+        @Override public long size() throws IOException { return ch.size() - offset; }
+        @Override public java.nio.channels.SeekableByteChannel truncate(long size) { throw new java.nio.channels.NonWritableChannelException(); }
+        @Override public boolean isOpen() { return ch.isOpen(); }
+        @Override public void close() throws IOException { ch.close(); }
+    }
+
+    static Result install7z(File file, long offset, String archiveName, File modsDir, Progress progress) {
+        Result r = new Result();
+        List<String> names = new ArrayList<>();
+        try (org.apache.commons.compress.archivers.sevenz.SevenZFile z = org.apache.commons.compress.archivers.sevenz.SevenZFile
+                 .builder().setSeekableByteChannel(new OffsetChannel(file, offset)).get()) {
+            for (org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry e : z.getEntries())
+                if (!e.isDirectory())
+                    names.add(e.getName().replace('\\', '/'));
+        } catch (Exception e) {
+            r.error = archiveName + " could not be read as a 7-Zip archive: " + e.getMessage();
+            return r;
+        }
+        Map<String, String> roots = roots(names, stem(archiveName));
+        if (roots.isEmpty()) {
+            r.error = archiveName + " has no .ff file, so it is not a Black Ops mod or map.";
+            return r;
+        }
+        long files = 0;
+        byte[] buf = new byte[1 << 16];
+        try (org.apache.commons.compress.archivers.sevenz.SevenZFile z = org.apache.commons.compress.archivers.sevenz.SevenZFile
+                 .builder().setSeekableByteChannel(new OffsetChannel(file, offset)).get()) {
+            for (org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry e; (e = z.getNextEntry()) != null; ) {
+                if (e.isDirectory())
+                    continue;
+                String path = e.getName().replace('\\', '/');
+                for (Map.Entry<String, String> root : roots.entrySet()) {
+                    String rel = inside(path, root.getKey());
+                    if (rel == null)
+                        continue;
+                    File out = new File(new File(modsDir, root.getValue()), rel);
+                    out.getParentFile().mkdirs();
+                    if (++files % 20 == 1)
+                        progress.step(root.getValue() + ": " + rel);
+                    try (OutputStream o = new FileOutputStream(out)) {
+                        for (int n; (n = z.read(buf)) > 0; )
+                            o.write(buf, 0, n);
+                    }
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            r.error = "Copying " + archiveName + " failed: " + e.getMessage();
+            return r;
+        }
+        finish(r, roots.values(), modsDir);
+        return r;
+    }
+
+    /** A Windows .exe (already copied to a local file): open the archive inside it if it is one we read. */
+    static Result installExe(File exe, String exeName, File modsDir, Progress progress) {
+        Result r = new Result();
+        long[] at;
+        try {
+            at = scanSignatures(exe, progress);
+        } catch (IOException e) {
+            r.error = "Reading " + exeName + " failed: " + e.getMessage();
+            return r;
+        }
+        if (at[0] >= 0) {
+            Result z = install7z(exe, at[0], exeName, modsDir, progress);
+            if (z.error == null || at[1] < 0)
+                return z;
+        }
+        if (at[1] >= 0) {
+            final long off = at[1];
+            return installZip(() -> {
+                InputStream in = new java.io.FileInputStream(exe);
+                for (long left = off; left > 0; ) {
+                    long k = in.skip(left);
+                    if (k <= 0) throw new IOException("short file");
+                    left -= k;
+                }
+                return in;
+            }, exeName, modsDir, progress);
+        }
+        String kind = at[3] >= 0 ? "an Inno Setup installer" : at[4] >= 0 ? "an NSIS installer"
+            : at[2] >= 0 ? "a RAR self-extracting archive" : "a Windows program with no archive this can read";
+        r.error = exeName + " is " + kind + ". Run it on a PC (pointing it at any folder) or open it there with 7-Zip, "
+            + "then copy the mods/<name> folder it creates to this device and install that folder.";
+        return r;
+    }
+
     private static void finish(Result r, Iterable<String> names, File modsDir) {
         for (String name : names) {
             File dir = new File(modsDir, name);
