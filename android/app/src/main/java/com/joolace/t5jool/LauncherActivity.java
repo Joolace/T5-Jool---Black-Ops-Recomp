@@ -1573,50 +1573,81 @@ public class LauncherActivity extends Activity {
 
     private static final int DISCORD_BLURPLE = Color.rgb(88, 101, 242);
 
-    /** T5Jool: logo, nome, versione in una "pillola", componenti e autore, su un fondo rosso sfumato */
+    /** T5Jool: About nello stile della home: carta scura con filo rosso a sinistra, logo, nome spaziato,
+     *  pillola squadrata e testo mono; sotto, righe chiave/valore (versione, build, renderer, motore, licenza) */
     private void aboutHero() {
+        LinearLayout outer = new LinearLayout(this);
+        outer.setBackgroundColor(CARD);
+        View stripe = new View(this);
+        stripe.setBackgroundColor(ACCENT);
+        outer.addView(stripe, new LinearLayout.LayoutParams(dp(3), -1));
         LinearLayout c = new LinearLayout(this);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(dp(22), dp(18), dp(22), dp(18));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[] { Color.rgb(70, 16, 14), Color.rgb(28, 14, 14) });
-        bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1), ACCENT_DIM);
-        c.setBackground(bg);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(18), dp(20), dp(16));
+        outer.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         Bitmap logo = drawable("logo_t5");
         if (logo != null) {
             ImageView lv = new ImageView(this);
             lv.setImageBitmap(logo);
             lv.setAdjustViewBounds(true);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(72));
-            lp.rightMargin = dp(18);
-            c.addView(lv, lp);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, dp(52));
+            llp.rightMargin = dp(16);
+            header.addView(lv, llp);
         }
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = text("T5JOOL", 28, TEXT, true);
-        name.setLetterSpacing(0.08f);
-        titleRow.addView(name);
-        TextView pill = text(("ALPHA " + versionName().replace("-alpha", "")).toUpperCase(Locale.US), 11, TEXT, true);
-        pill.setLetterSpacing(0.08f);
-        pill.setPadding(dp(10), dp(3), dp(10), dp(3));
-        pill.setBackground(box(ACCENT, ACCENT, 0, 20));
+        TextView title = text("T5JOOL", 26, TEXT, true);
+        title.setLetterSpacing(0.18f);
+        titleRow.addView(title);
+        TextView pill = mono(("ALPHA " + versionName().replace("-alpha", "")).toUpperCase(Locale.US), 10, Color.rgb(11, 11, 12));
+        pill.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        pill.setPadding(dp(8), dp(3), dp(8), dp(3));
+        pill.setBackgroundColor(ACCENT);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
         plp.leftMargin = dp(12);
         titleRow.addView(pill, plp);
-        col.addView(titleRow);
-        col.addView(text("Black Ops Recomp", 14, Color.rgb(235, 200, 196), false));
-        TextView parts = text("DXVK 2.5.3  •  SDL 2.30  •  Turnip  •  lsfg-vk", 12, TEXT_DIM, false);
-        parts.setPadding(0, dp(8), 0, 0);
-        col.addView(parts);
-        col.addView(text("Made by Joolace  •  fan project, not affiliated with Activision or Treyarch", 11,
-            Color.rgb(140, 128, 128), false));
-        c.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        titles.addView(titleRow);
+        titles.addView(mono("BLACK OPS RECOMP // NATIVE ARM64", 10, TEXT_DIM));
+        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(header);
+
+        View rule = new View(this);
+        rule.setBackgroundColor(Color.rgb(32, 34, 37));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, dp(1));
+        rlp.topMargin = dp(14);
+        rlp.bottomMargin = dp(10);
+        c.addView(rule, rlp);
+
+        String[][] rows = {
+            { "VERSION", versionName() },
+            { "BUILD", "arm64" + ("v8.2".equals(BuildConfig.CPU_VARIANT) ? " · ARMv8.2-A" : " · generic") },
+            { "RENDERER", mSettings.renderer == 1 ? "OpenGL ES" : "Vulkan · DXVK" },
+            { "ENGINE", "OpenBLOPS-NX, native port" },
+            { "LICENSE", "GPL-3.0 · source on GitHub" },
+        };
+        for (String[] r : rows) {
+            LinearLayout line = new LinearLayout(this);
+            line.setPadding(0, dp(3), 0, dp(3));
+            TextView key = mono(r[0], 10, TEXT_DIM);
+            key.setLetterSpacing(0.12f);
+            line.addView(key, new LinearLayout.LayoutParams(dp(110), -2));
+            line.addView(mono(r[1], 11, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+            c.addView(line);
+        }
+        TextView credits = mono("MADE BY JOOLACE · FAN PROJECT, NOT AFFILIATED WITH ACTIVISION OR TREYARCH", 9,
+            Color.rgb(120, 112, 108));
+        credits.setLetterSpacing(0.06f);
+        credits.setPadding(0, dp(12), 0, 0);
+        c.addView(credits);
+
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(8);
-        mList.addView(c, lp);
+        mList.addView(outer, lp);
     }
 
     /** nome commerciale del SoC e della GPU dal modello (Build.SOC_MODEL): "CQ8725S" -> Snapdragon 8 Elite, Adreno 830 */

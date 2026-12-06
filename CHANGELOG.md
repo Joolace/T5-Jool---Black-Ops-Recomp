@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Launcher
+- **About** redone in the style of the new home screen: version, build (ARMv8.2-A or generic), renderer in use, engine and license. The old card still listed out-of-date components
+
 ### Graphics
 - **Flickering moon in Der Riese** (seen on Adreno 710 with every driver tried): the sun/moon visibility test alternates two GPU queries and one of them kept reading almost nothing, so the moon flashed between full, a dark disc and nothing. The higher of the two readings is used now
 
