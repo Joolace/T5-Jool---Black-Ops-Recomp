@@ -75,6 +75,7 @@ bool diskRestorePending=false;
 unsigned diskRestoreReadyAt=0;
 std::vector<std::pair<std::uint32_t,std::string>> diskWeapons;   // registration order of the disk checkpoint
 std::vector<std::pair<std::uint32_t,std::string>> diskTables;    // and its asset index tables
+std::vector<std::pair<std::string,std::string>> diskDvars;         // and its SAVED dvars, set once restored
 std::mutex diskMutex;
 // Persists across a full map reload, but never across application launches.
 unsigned deathTestStage;
@@ -112,7 +113,7 @@ void ReportCheckpointSaveFailure_SP(const char* error){
         committedId,committedImage.empty()?"false":"true");
 }
 constexpr std::uint32_t kDiskMagic=0x4B433554u;   // "T5CK"
-constexpr std::uint32_t kDiskVersion=3u;   // 2: the weapon registration order, 3: the asset index tables
+constexpr std::uint32_t kDiskVersion=4u;   // 2: weapon order, 3: asset index tables, 4: saved dvars
 std::string DiskCheckpointPath_SP(){
     const char* home=Dvar_GetString("fs_homepath");
     std::filesystem::path dir=home&&*home?std::filesystem::path(home):std::filesystem::path(".");
@@ -129,6 +130,10 @@ struct DiskCheckpoint_SP {
     // The same holds for the other tables a level fills as it registers things (models, effects,
     // materials, localized strings, tags, shell shocks): configstring index and text of each entry.
     std::vector<std::pair<std::uint32_t,std::string>> tables;
+    // Dvars with the SAVED flag (SetSavedDvar: the HUD, the compass, aim and move speeds a level
+    // changes as it goes). Retail kept them in its save game; a fresh load has the level's
+    // opening values (Cuba: no HUD, slow turning), so they are put back after the restore.
+    std::vector<std::pair<std::string,std::string>> dvars;
 };
 // [first, count) ranges of the index tables in the configstrings (entry 0 of each is unused).
 constexpr std::uint32_t kIndexTables[][2]={{515,1023},{1568,512},{2080,196},{2532,16},{3115,32},{0xA14,144}};
@@ -153,6 +158,10 @@ bool ReadDiskCheckpoint_SP(DiskCheckpoint_SP& out,bool full){
         std::uint32_t tableCount=0;ok=ok&&Get_SP(f,tableCount)&&tableCount<=4096u;
         for(std::uint32_t i=0;ok&&i<tableCount;++i){std::uint32_t index=0,len=0;ok=Get_SP(f,index)&&index<MAX_CONFIGSTRINGS&&Get_SP(f,len)&&len&&len<1024;
             if(ok){std::string text(len,'\0');ok=std::fread(text.data(),1,len,f)==len;out.tables.emplace_back(index,std::move(text));}}
+        std::uint32_t dvarCount=0;ok=ok&&Get_SP(f,dvarCount)&&dvarCount<=4096u;
+        for(std::uint32_t i=0;ok&&i<dvarCount;++i){std::uint32_t nameLen=0,valueLen=0;ok=Get_SP(f,nameLen)&&nameLen&&nameLen<128&&Get_SP(f,valueLen)&&valueLen<1024;
+            if(ok){std::string name(nameLen,'\0'),value(valueLen,'\0');ok=std::fread(name.data(),1,nameLen,f)==nameLen&&(!valueLen||std::fread(value.data(),1,valueLen,f)==valueLen);
+                out.dvars.emplace_back(std::move(name),std::move(value));}}
     }
     std::fclose(f);return ok;
 }
@@ -174,6 +183,9 @@ void WriteDiskCheckpoint_SP(std::shared_ptr<DiskCheckpoint_SP> save){
     const std::uint32_t tableCount=static_cast<std::uint32_t>(save->tables.size());ok=ok&&Put_SP(f,tableCount);
     for(const auto& t:save->tables){const std::uint32_t len=static_cast<std::uint32_t>(t.second.size());
         ok=ok&&Put_SP(f,t.first)&&Put_SP(f,len)&&std::fwrite(t.second.data(),1,len,f)==len;}
+    const std::uint32_t dvarCount=static_cast<std::uint32_t>(save->dvars.size());ok=ok&&Put_SP(f,dvarCount);
+    for(const auto& d:save->dvars){const std::uint32_t nameLen=static_cast<std::uint32_t>(d.first.size()),valueLen=static_cast<std::uint32_t>(d.second.size());
+        ok=ok&&Put_SP(f,nameLen)&&Put_SP(f,valueLen)&&std::fwrite(d.first.data(),1,nameLen,f)==nameLen&&(!valueLen||std::fwrite(d.second.data(),1,valueLen,f)==valueLen);}
     ok=std::fclose(f)==0&&ok;
     std::error_code ec;if(ok)std::filesystem::rename(tmp,path,ec);if(!ok||ec)std::filesystem::remove(tmp,ec);
     Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"write\",\"ok\":%s,\"map\":\"%s\",\"bytes\":%u}\n",ok&&!ec?"true":"false",save->map.c_str(),imageSize);
@@ -196,6 +208,10 @@ void QueueDiskCheckpoint_SP(){
     for(const auto& range:kIndexTables)for(std::uint32_t i=1;i<range[1];++i){const std::uint32_t index=range[0]+i;
         const unsigned str=sv.configstrings[index];if(!str||str==scr_const._)break;
         const char* text=SL_ConvertToString(str,SCRIPTINSTANCE_SERVER);if(text&&*text&&std::strlen(text)<1024)save->tables.emplace_back(index,text);}
+    Dvar_ForEach([](const dvar_s* dvar,void* user){
+        if(!dvar||!(dvar->flags&0x1000)||!dvar->name)return;
+        const char* value=Dvar_DisplayableValue(dvar);if(!value||std::strlen(value)>=1024||std::strlen(dvar->name)>=128)return;
+        static_cast<DiskCheckpoint_SP*>(user)->dvars.emplace_back(dvar->name,value);},save.get());
     std::thread(WriteDiskCheckpoint_SP,std::move(save)).detach();
 }
 void DeleteDiskCheckpoint_SP(const char* why){
@@ -217,7 +233,7 @@ bool LoadDiskCheckpoint_SP(){
     committedResources.stringName=[](std::uint16_t id){return SL_ConvertToString(id,SCRIPTINSTANCE_SERVER);};
     for(auto root:save.scriptRoots)if(root)committedResources.BindScript(root,root);
     committedImage=std::move(save.image);std::memcpy(committedOrigin,save.origin,sizeof(committedOrigin));committedId=nextSaveId++;
-    diskWeapons=std::move(save.weapons);diskTables=std::move(save.tables);
+    diskWeapons=std::move(save.weapons);diskTables=std::move(save.tables);diskDvars=std::move(save.dvars);
     Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"load\",\"ok\":true,\"map\":\"%s\",\"bytes\":%u,\"resources\":%u}\n",save.map.c_str(),
         static_cast<unsigned>(committedImage.size()),static_cast<unsigned>(kinds.size()));
     return true;
@@ -442,7 +458,10 @@ void RestoreCheckpointMain_SP(){
     const bool applied=G_CheckpointApplyServer_SP(image,savedRefs,error)&&G_CheckpointApplyClient_SP(client->bytes,error);
     float originError=0;for(int i=0;i<3;++i)originError+=std::fabs(level.clients[0].ps.origin[i]-(snapshotTest?testOrigin[i]:committedOrigin[i]));
     Com_Printf(15,"CHECKPOINT_RESTORE {\"stage\":\"applied\",\"ok\":%s,\"time\":%i,\"health\":%i,\"generation\":%u,\"origin_error\":%.4f,\"checkpoint_id\":%i}\n",applied?"true":"false",level.time,g_entities[0].health,mapGeneration,originError,snapshotTest?0:committedId);
-    if(!applied){Com_Printf(15,"CHECKPOINT_RESTORE_ERROR apply: %s\n",error.c_str());Cbuf_AddText(0,"quit\n");return;}loadedWallTime=static_cast<unsigned>(Sys_Milliseconds());if(test)restoredAt=static_cast<unsigned>(level.time);
+    if(!applied){Com_Printf(15,"CHECKPOINT_RESTORE_ERROR apply: %s\n",error.c_str());Cbuf_AddText(0,"quit\n");return;}
+    if(!diskDvars.empty()){int set=0;for(const auto& d:diskDvars)if(const dvar_s* dv=Dvar_FindVar(d.first.c_str());dv&&(dv->flags&0x1000)){
+            Dvar_SetFromStringByNameFromSource(d.first.c_str(),const_cast<char*>(d.second.c_str()),DVAR_SOURCE_SCRIPT,0);++set;}
+        Com_Printf(15,"CHECKPOINT_DISK {\"stage\":\"dvars\",\"set\":%i}\n",set);diskDvars.clear();}loadedWallTime=static_cast<unsigned>(Sys_Milliseconds());if(test)restoredAt=static_cast<unsigned>(level.time);
     // Retail SP 0x0046BE71: the level's save-restored callbacks run on the world entity once
     // the game is back, so missions can re-apply what the save does not hold (client dvars,
     // extra cameras, vision sets).
