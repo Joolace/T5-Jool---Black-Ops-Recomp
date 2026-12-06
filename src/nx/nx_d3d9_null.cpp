@@ -4806,6 +4806,41 @@ static void nxGlApplyDepthStencil(void)
     }
 }
 
+// T5Jool: draw-merge census. Counts how many draws could join the one before them into a single
+// glDrawElements: nothing but the draw in between (strict), only shader constants rewritten in
+// between (constants), or same state but a non-adjacent index range (gap). Reported every 600
+// frames; it measures, it changes nothing.
+static unsigned s_mergeStateGen, s_mergeConstGen;
+static struct { unsigned stateGen, constGen, start, count; INT base; GLenum mode; bool valid; } s_mergePrev;
+static unsigned long long s_mergeDraws, s_mergeStrict, s_mergeConst, s_mergeGap;
+static unsigned s_mergeFrames;
+static void nxMergeCensus(GLenum mode, INT base, unsigned start, unsigned count)
+{
+    ++s_mergeDraws;
+    auto &p = s_mergePrev;
+    if (p.valid && p.stateGen == s_mergeStateGen && p.mode == mode && p.base == base
+        && (mode == GL_TRIANGLES || mode == GL_LINES)) {
+        if (p.start + p.count == start)
+            ++(p.constGen == s_mergeConstGen ? s_mergeStrict : s_mergeConst);
+        else if (p.constGen == s_mergeConstGen)
+            ++s_mergeGap;
+    }
+    p = {s_mergeStateGen, s_mergeConstGen, start, count, base, mode, true};
+}
+static void nxMergeCensusFrame(bool print)
+{
+    ++s_mergeFrames;
+    s_mergePrev.valid = false;
+    if (!print || !s_mergeFrames || !s_mergeDraws)
+        return;
+    printf("[t5-gl] draw merge census: %.0f draws/frame; joinable with the previous: %.1f%% as is, "
+           "%.1f%% after constants, %.1f%% same state but not adjacent\n",
+           double(s_mergeDraws) / s_mergeFrames, 100.0 * s_mergeStrict / s_mergeDraws,
+           100.0 * s_mergeConst / s_mergeDraws, 100.0 * s_mergeGap / s_mergeDraws);
+    s_mergeDraws = s_mergeStrict = s_mergeConst = s_mergeGap = 0;
+    s_mergeFrames = 0;
+}
+
 static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
                             UINT startIndex, UINT primCount)
 {
@@ -5005,6 +5040,7 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
                              (const void *)(uintptr_t)(startIndex * idxSize),
                              baseVertexIndex);
     }
+    nxMergeCensus(mode, baseVertexIndex, startIndex, count);
     nxGlMaybeFlush();
     GLenum err = GL_NO_ERROR;
     if (checkErrors) { NxProfScope p(NXP_GETERROR); err = glGetError(); }
@@ -6142,6 +6178,7 @@ HRESULT IDirect3DDevice9::ColorFill(IDirect3DSurface9 *surface, const RECT *rect
 // streams: the engine keeps every target alive for as long as it is set.
 HRESULT IDirect3DDevice9::SetRenderTarget(DWORD index, IDirect3DSurface9 *renderTarget)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     if (index) {
         // Multiple render targets. Nothing the menus draw uses them, and the
         // built-in program writes one colour anyway.
@@ -6177,6 +6214,7 @@ HRESULT IDirect3DDevice9::GetRenderTarget(DWORD index, IDirect3DSurface9 **rende
 }
 HRESULT IDirect3DDevice9::SetDepthStencilSurface(IDirect3DSurface9 *depthStencil)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     s_ds = (NxSurface *)depthStencil;
     return D3D_OK;
 }
@@ -6195,6 +6233,7 @@ HRESULT IDirect3DDevice9::EndScene() { return D3D_OK; }
 HRESULT IDirect3DDevice9::Clear(
     DWORD rectCount, const D3DRECT *rects, DWORD flags, D3DCOLOR color, float depth, DWORD stencil)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nClear;
     s_lastClearColor = color;
     s_lastClearFlags = flags;
@@ -6285,6 +6324,7 @@ HRESULT IDirect3DDevice9::Clear(
 }
 HRESULT IDirect3DDevice9::SetViewport(const D3DVIEWPORT9 *viewport)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     if (viewport)
         s_vp = *viewport;
     return D3D_OK;
@@ -6301,6 +6341,7 @@ HRESULT IDirect3DDevice9::GetViewport(D3DVIEWPORT9 *viewport)
 // to all of them.
 HRESULT IDirect3DDevice9::SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetRenderState;
     if ((unsigned)state < NX_RS_COUNT)
         s_rs[state] = value;
@@ -6321,6 +6362,7 @@ HRESULT IDirect3DDevice9::GetRenderState(D3DRENDERSTATETYPE state, DWORD *value)
 // takes none -- the engine holds every bound image alive itself.
 HRESULT IDirect3DDevice9::SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetTexture;
     if (stage >= NX_VTX_SAMPLER_STAGE0 && stage < NX_VTX_SAMPLER_STAGE0 + (unsigned)NX_SHADER_VS_SAMPLERS) {
         // A vertex texture slot: only a translated vertex shader reads these.
@@ -6357,6 +6399,7 @@ HRESULT IDirect3DDevice9::SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE, 
 // ones, and nothing drawn yet reads them.
 HRESULT IDirect3DDevice9::SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     if (sampler < NX_MAX_SAMPLERS && (unsigned)type < NX_SAMP_COUNT
      && s_samp[sampler][type] != value) {
         s_samp[sampler][type] = value;
@@ -6366,6 +6409,7 @@ HRESULT IDirect3DDevice9::SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE typ
 }
 HRESULT IDirect3DDevice9::SetScissorRect(const RECT *rect)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     if (rect)
         s_scissor = *rect;
     return D3D_OK;
@@ -6386,12 +6430,14 @@ HRESULT IDirect3DDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE, UINT, const void *, 
 // reference taken here would only change when the object dies, not whether.
 HRESULT IDirect3DDevice9::SetVertexDeclaration(IDirect3DVertexDeclaration9 *decl)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     s_vdecl = (NxVDecl *)decl;
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::SetFVF(DWORD) { return D3D_OK; }
 HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9 *shader)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetVertexShader;
     s_vs = (NxShader *)shader;
     return D3D_OK;
@@ -6400,6 +6446,7 @@ HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9 *shader)
 // registers out of this file are the transform the flat-colour program uses.
 HRESULT IDirect3DDevice9::SetVertexShaderConstantF(UINT startRegister, const float *data, UINT count)
 {
+    ++s_mergeConstGen;   // T5Jool: draw-merge census
     if (!data)
         return D3D_OK;
     bool changed = false;
@@ -6436,6 +6483,7 @@ HRESULT IDirect3DDevice9::SetVertexShaderConstantF(UINT startRegister, const flo
 // Kept only so the draw path can ask which samplers it declares.
 HRESULT IDirect3DDevice9::SetPixelShader(IDirect3DPixelShader9 *shader)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetPixelShader;
     s_ps = (NxShader *)shader;
     return D3D_OK;
@@ -6443,6 +6491,7 @@ HRESULT IDirect3DDevice9::SetPixelShader(IDirect3DPixelShader9 *shader)
 // Recorded like the vertex file; a translated pixel shader reads it as psc[].
 HRESULT IDirect3DDevice9::SetPixelShaderConstantF(UINT startRegister, const float *data, UINT count)
 {
+    ++s_mergeConstGen;   // T5Jool: draw-merge census
     if (!data)
         return D3D_OK;
     bool changed = false;
@@ -6460,6 +6509,7 @@ HRESULT IDirect3DDevice9::SetPixelShaderConstantF(UINT startRegister, const floa
 HRESULT IDirect3DDevice9::SetStreamSource(UINT streamNumber, IDirect3DVertexBuffer9 *vb,
                                           UINT offsetInBytes, UINT stride)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetStreamSource;
     if (streamNumber < NX_MAX_STREAMS) {
         s_streamVB[streamNumber] = (NxBuffer *)vb;
@@ -6470,6 +6520,7 @@ HRESULT IDirect3DDevice9::SetStreamSource(UINT streamNumber, IDirect3DVertexBuff
 }
 HRESULT IDirect3DDevice9::SetIndices(IDirect3DIndexBuffer9 *ib)
 {
+    ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetIndices;
     s_indexBuf = (NxBuffer *)ib;
     return D3D_OK;
@@ -6766,6 +6817,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
         printf("[nx-trace] ===== frame %u: every draw, clear and blit in order =====\n",
                s_nSwapPresent + 1);
     }
+    nxMergeCensusFrame((s_nSwapPresent % 600) == 1);
     memset(&s_frame, 0, sizeof(s_frame));   // the next frame starts here
 
     if (!nxGlAcquire()) {
