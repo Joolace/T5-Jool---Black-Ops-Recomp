@@ -86,6 +86,7 @@ final class T5Settings {
     boolean touchButtonLook = true; // bo1_touch_button_look: dragging on Fire / Aim turns the camera
     boolean touchAdsFire = false;   // bo1_touch_adsfire: the AIM+FIRE button
     int fov = 65;       // 65 = impostazione del gioco, fino a 110
+    int adsZoom = 100;  // zoom in mira, % dello zoom di ogni arma (50-150)
     String extraArgs;
     String playerName;
     String mod = "";    // cartella in <gioco>/mods, "" = gioco base
@@ -217,6 +218,7 @@ final class T5Settings {
         s.touchButtonLook = p.getBoolean("touchButtonLook", true);
         s.touchAdsFire = p.getBoolean("touchAdsFire", false);
         s.fov = Math.max(65, Math.min(110, p.getInt("fov", 65)));
+        s.adsZoom = Math.max(50, Math.min(150, p.getInt("adsZoom", 100)));
         s.extraArgs = p.getString("extraArgs", "");
         s.playerName = p.getString("playerName", "Player");
         s.mod = p.getString("mod", "");
@@ -267,6 +269,7 @@ final class T5Settings {
             .putInt("touchScale", touchScale)
             .putInt("touchLook", touchLook)
             .putInt("fov", fov)
+            .putInt("adsZoom", adsZoom)
             .putInt("touchSmooth", touchSmooth)
             .putBoolean("touchButtonLook", touchButtonLook)
             .putBoolean("touchAdsFire", touchAdsFire)
@@ -424,6 +427,7 @@ final class T5Settings {
         set(a, "bo1_touch_adsfire", touchAdsFire ? "1" : "0");
         if (fov > 65)
             set(a, "cg_fov_default", String.valueOf(fov));
+        set(a, "bo1_ads_zoom", String.format(java.util.Locale.US, "%.2f", adsZoom / 100f));
         set(a, "bo1_rumble", rumble ? "1" : "0");
         set(a, "bo1_rumble_strength", String.valueOf(rumbleStrength / 100.0f));
         // 0.9: the engine's motion aim (pad gyro, or the device's own on Android)

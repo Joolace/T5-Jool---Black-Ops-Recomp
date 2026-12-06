@@ -1,3 +1,4 @@
+#include <cmath>
 #include <universal/local_client_limits.h>
 #ifdef KISAK_SP
 #include <cgame_mp/cg_animscripted_mp.h>
@@ -992,6 +993,23 @@ double __cdecl CG_GetViewFov(int localClientNum)
                 weaponFov = v11;
             }
         }
+#ifdef T5_POSIX
+        // T5Jool: Aim zoom (launcher): scales how much every weapon zooms when aiming. 1 = the weapon's
+        // own zoom; 0.5 zooms half as much (as a power of the zoom factor), 1.5 more. cg_fovMin is
+        // only the lowest FOV allowed, not this.
+        {
+            static const dvar_t *adsZoom = _Dvar_RegisterFloat("bo1_ads_zoom", 1.0f, 0.5f, 1.5f, 1,
+                                                               "Aim zoom: 1 = each weapon's own zoom, below 1 less, above more");
+            const float scale = adsZoom->current.value;
+            if (scale != 1.0f && weaponFov > 0.0f && weaponFov < viewFov)
+            {
+                const float zoom = powf(viewFov / weaponFov, scale);
+                weaponFov = viewFov / zoom;
+                if (weaponFov < 1.0f) weaponFov = 1.0f;
+                if (weaponFov > viewFov) weaponFov = viewFov;
+            }
+        }
+#endif
         if ( (_S1_1 & 1) == 0 )
         {
             _S1_1 |= 1u;

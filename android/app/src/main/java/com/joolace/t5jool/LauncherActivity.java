@@ -1315,6 +1315,8 @@ public class LauncherActivity extends Activity {
         section("VIEW");
         slider("Field of view", "Wider view in game. At 65 the game's own setting is used", 65, 110, mSettings.fov, "\u00b0",
             v -> mSettings.fov = v);
+        slider("Aim zoom", "How much the view zooms when aiming, for every weapon. 100% is each weapon's own zoom, lower zooms less", 50, 150,
+            mSettings.adsZoom, "%", v -> mSettings.adsZoom = v);
 
         section("RENDERER", "Vulkan through DXVK is the default. OpenGL ES is experimental: try it on GPUs whose Vulkan driver cannot run the game");
         choice("Renderer", "Graphics API the game draws with", T5Settings.RENDERER_LABELS, mSettings.renderer,
