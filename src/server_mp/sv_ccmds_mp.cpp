@@ -1,4 +1,5 @@
 #include "sv_ccmds_mp.h"
+#include <client/client.h>
 #include <qcommon/files.h>
 #include <server/server.h>
 #include "sv_main_mp.h"
@@ -133,6 +134,15 @@ void __cdecl SV_MapRestart(int fast_restart)
     else
     {
         Com_Printf(0, "Server is not running.\n");
+#if defined(KISAK_SP) && defined(T5_POSIX)
+        // T5Jool: the Zombies pause menu ends the game with a level restart, which only a host
+        // can do. A player on someone else's server got nothing; leave the server instead.
+        if (CL_GetLocalClientConnectionState(0) >= CA_CONNECTED)
+        {
+            Com_Printf(14, "T5Jool: restart on a remote server, leaving it\n");
+            Cbuf_AddText(0, "disconnect\n");
+        }
+#endif
     }
 }
 

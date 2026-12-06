@@ -2449,6 +2449,12 @@ void __cdecl Script_ExecHandler(
 
     if ( Command_Parse(args, val, 1023) )
     {
+#if defined(KISAK_SP) && defined(T5_POSIX)
+        // T5Jool: during a mission, name each command a menu button runs (a pause menu Quit on
+        // someone else's Zombies server did nothing)
+        if (!Com_IsMenuLevel(nullptr))
+            Com_Printf(14, "T5Jool menu exec: %s\n", val);
+#endif
         I_strncat(val, 1024, "\n");
         textCallback(localClientNum, controllerIndex, item, val);
     }

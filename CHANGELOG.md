@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Co-op
+- **Quit from the pause menu on someone else's Zombies server** did nothing: the menu restarts the level, which only the host can do. Now you leave the server and go back to the menu
 - **LAN games on the same Wi-Fi**: the server browser now also finds Zombies co-op (and Multiplayer) games hosted on your local network, listed first as **LAN: name** with their ping. Joining connects straight to the host, without the directory or the relay, and works without internet. Host from Zombies as usual; everyone needs the same T5Jool version. The same game is not shown twice when it is also in the online list
 
 ### Controls
