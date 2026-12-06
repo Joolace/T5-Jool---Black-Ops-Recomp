@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Touch controls
+- **AIM+FIRE keeps firing pistols, shotguns and burst weapons** while held: they fire once per trigger pull, so holding the button shot a single round. For those it now pulls and releases the trigger on its own; full-auto weapons are unchanged
+
 ### Renderer
 - **OpenGL ES: fewer driver calls per draw**: the program, viewport, depth range and scissor are only set when they change, instead of on every draw. Busy maps make 4000-5000 draws a frame (Call of the Dead), and with OpenGL ES the draw path, not the GPU, was most of the frame
 - **No crash loading a Campaign or Zombies map with OpenGL ES on Mali GPUs** (Exynos 1380 / Mali-G68 and similar): the driver crashed reading the GPU frame timer. The timer is now off on Mali and on drivers without the timer extension, and turns itself off if it cannot start; the overlay then shows no GPU time

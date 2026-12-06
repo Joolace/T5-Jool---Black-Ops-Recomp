@@ -12,6 +12,7 @@
 #include <client/client.h>
 #include <client/cl_keys.h>
 #include <client_mp/cl_main_mp.h>
+#include <bgame/bg_weapons.h>
 #include <cgame_mp/cg_newDraw_mp.h>
 #include <gfx_d3d/r_font.h>
 #include <gfx_d3d/r_init.h>
@@ -1018,8 +1019,23 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
                 // aim first, fire after the first part of the raise so the shots go down the sights
                 constexpr unsigned kAdsFireDelayMs = 140;
                 pad->bLeftTrigger = 255;
-                if (SDL_GetTicks() - f.t0 >= kAdsFireDelayMs)
-                    pad->bRightTrigger = 255;
+                const unsigned held = SDL_GetTicks() - f.t0;
+                if (held >= kAdsFireDelayMs)
+                {
+                    // A pistol, a shotgun or a burst rifle fires once per pull: held down they shot a
+                    // single round. For those, pull and release the trigger again (70 ms on, 50 off);
+                    // the game's own fire rate still sets the pace. Full-auto weapons keep it held.
+                    bool pulse = false;
+                    if (const clientActive_t *cl = CL_GetLocalClientGlobals(0))
+                    {
+                        const unsigned weapon = cl->snap.ps.weapon;
+                        if (weapon && weapon < BG_GetNumWeapons())
+                            if (const WeaponDef *def = BG_GetWeaponDef(weapon))
+                                pulse = def->fireType != WEAPON_FIRETYPE_FULLAUTO && def->fireType != WEAPON_FIRETYPE_MINIGUN;
+                    }
+                    if (!pulse || (held - kAdsFireDelayMs) % 120u < 70u)
+                        pad->bRightTrigger = 255;
+                }
             }
         }
         else if (f.role == ROLE_STICK)
