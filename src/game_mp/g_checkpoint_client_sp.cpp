@@ -217,6 +217,10 @@ bool G_CheckpointApplyClient_SP(const std::vector<std::uint8_t>& bytes,std::stri
         char* names[]={cg.visionNameNaked,cg.visionNameNight,cg.visionNameFlare,cg.visionNameInfrared,cg.visionNameTvguided,cg.visionNameExtraCam,cg.visionNameLastStand,cg.visionNameDeath,cg.visionNameLowHealth,cg.visionNameUnderwater};for(int i=0;i<10;++i)std::memcpy(names[i],saved.names[i],64);
         for(int i=0;i<3;++i){cl.viewangles[i]=saved.viewangles[i];cg.refdef.vieworg[i]=saved.viewOrg[i];cg.movieCameraOrigin[i]=saved.movieOrigin[i];cg.movieCameraAngles[i]=saved.movieAngles[i];cg.movieCameraVelocity[i]=saved.movieVelocity[i];}
         cl.stance=saved.stance;cl.stancePosition=saved.stancePosition;cl.stanceTime=saved.stanceTime;cl.cgameUserCmdWeapon=saved.weapon;cl.cgameUserCmdOffHandIndex=saved.offhand;cl.savedUserCmdValid=false;
+        // T5Jool: cgame's own selection decides the weapon of the next user commands. After a death it
+        // already matched; a checkpoint from disk is applied on a fresh level, where it still names
+        // the opening weapon, so the player swapped between the two until changing weapon by hand.
+        cg.weaponSelect=saved.weapon;cg.weaponSelectTime=static_cast<int>(level.time);cg.weaponForcedSelect=false;
         cl.serverTime=cl.oldServerTime=cl.oldFrameServerTime=cl.oldSnapServerTime=static_cast<int>(level.time);cl.serverTimeDelta=cl.serverTime-cls.realtime;cl.snap.serverTime=static_cast<int>(level.time);cl.snap.ps=level.clients[0].ps;cl.snap.valid=true;cl.extrapolatedSnapshot=cl.newSnapshots=0;for(auto& snap:cl.snapshots)snap.valid=false;
         // T5Jool: with every snapshot gone, a delta request against the last one made the server send deltas the
         // client threw away ("Delta from invalid frame"): the view stayed black and vehicles (river's boats) were
