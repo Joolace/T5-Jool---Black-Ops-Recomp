@@ -103,6 +103,34 @@ gentity_s *HostPlayer()
 
 const char *OnOff(bool b) { return b ? "ON" : "OFF"; }
 
+// Dvars read and flipped whatever their type: cg_thirdPerson is an int (0-2), not a bool, and
+// Dvar_GetBool on it asserted and then crashed reading a missing string.
+bool DvarOn(const char *name)
+{
+    const dvar_t *d = Dvar_FindVar(name);
+    if (!d) return false;
+    switch (d->type)
+    {
+    case DVAR_TYPE_BOOL: return d->current.enabled;
+    case DVAR_TYPE_INT: return d->current.integer != 0;
+    case DVAR_TYPE_FLOAT: return d->current.value != 0.0f;
+    default: return false;
+    }
+}
+void DvarToggle(const char *name)
+{
+    const dvar_t *d = Dvar_FindVar(name);
+    if (!d) return;
+    const bool on = DvarOn(name);
+    switch (d->type)
+    {
+    case DVAR_TYPE_BOOL: Dvar_SetBoolByName(name, !on); break;
+    case DVAR_TYPE_INT: Dvar_SetIntByName(name, on ? 0 : 1); break;
+    case DVAR_TYPE_FLOAT: Dvar_SetFloatByName(name, on ? 0.0f : 1.0f); break;
+    default: break;
+    }
+}
+
 int NumWeapons()
 {
     const int n = (int)BG_GetNumWeapons();
@@ -166,8 +194,8 @@ void Build(gentity_s *ent)
     }
     case GAME:
         add("Kill all enemies", "", KILL_ALL);
-        add("Freeze AI", OnOff(!Dvar_GetBool("g_ai")), FREEZE_AI);
-        add("Stop AI spawning", OnOff(Dvar_GetBool("ai_disableSpawn")), NO_SPAWN);
+        add("Freeze AI", OnOff(!DvarOn("g_ai")), FREEZE_AI);
+        add("Stop AI spawning", OnOff(DvarOn("ai_disableSpawn")), NO_SPAWN);
         {
             char t[16];
             snprintf(t, sizeof(t), "x%g", kTimes[s_timeStep]);
@@ -177,7 +205,7 @@ void Build(gentity_s *ent)
         add("Back", "", BACK);
         break;
     case VIEW:
-        add("Third person", OnOff(Dvar_GetBool("cg_thirdPerson")), THIRD);
+        add("Third person", OnOff(DvarOn("cg_thirdPerson")), THIRD);
         add("Save position", "", SAVE_POS);
         add("Go to saved position", s_havePos ? "" : "(none)", LOAD_POS);
         add("Back", "", BACK);
@@ -288,8 +316,8 @@ void Activate(gentity_s *ent, int id, int dir)
         Notice("Killed " + std::to_string(killed));
         return;
     }
-    case FREEZE_AI: Dvar_SetBoolByName("g_ai", !Dvar_GetBool("g_ai")); return;
-    case NO_SPAWN: Dvar_SetBoolByName("ai_disableSpawn", !Dvar_GetBool("ai_disableSpawn")); return;
+    case FREEZE_AI: DvarToggle("g_ai"); return;
+    case NO_SPAWN: DvarToggle("ai_disableSpawn"); return;
     case TIMESCALE:
         s_timeStep = (s_timeStep + (dir < 0 ? 3 : 1)) % 4;
         Dvar_SetFloatByName("timescale", kTimes[s_timeStep]);
@@ -298,7 +326,7 @@ void Activate(gentity_s *ent, int id, int dir)
         s_gravityStep = (s_gravityStep + (dir < 0 ? 2 : 1)) % 3;
         Dvar_SetFloatByName("bg_gravity", (float)kGravity[s_gravityStep]);
         return;
-    case THIRD: Dvar_SetBoolByName("cg_thirdPerson", !Dvar_GetBool("cg_thirdPerson")); return;
+    case THIRD: DvarToggle("cg_thirdPerson"); return;
     case SAVE_POS:
         memcpy(s_pos, ent->client->ps.origin, sizeof(s_pos));
         memcpy(s_ang, ent->client->ps.viewangles, sizeof(s_ang));
