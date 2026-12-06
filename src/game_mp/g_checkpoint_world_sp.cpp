@@ -46,9 +46,9 @@ extern HunkUser* g_pieceArrayHunk;
 extern unsigned holdrand;
 extern TIMED_RADIUS_DAMAGE g_timed_radius_damage[512];
 extern vehicle_custom_path_t gCustomPaths[10];
-namespace {
 #include <server/sv_game.h>
-extern XModel *cached_models[512];   // g_utils_mp.cpp (T5Jool)
+extern XModel *cached_models[512];   // g_utils_mp.cpp (T5Jool), outside the anonymous namespace
+namespace {
 #include "checkpoint_world_fields.inc"
 #include "checkpoint_nitrous_fields.inc"
 template<class V>void WorldFields(V& v,objective_t& x){
