@@ -5511,6 +5511,9 @@ void    CG_DrawCursorhint(
                             }
                         }
                         scrPlace = &scrPlaceView[localClientNum];
+                        // T5Jool: icon 3 drew the text without checking it. A hint with no string (no
+                        // hint string index, or not the health pickup) crashed in R_TextWidth (Kino der Toten)
+                        if (!displayString) return;
                         if (cgameGlob->cursorHintIcon == 3)
                         {
                             length = (float)UI_TextWidth(displayString, 0, font, fontscale);
