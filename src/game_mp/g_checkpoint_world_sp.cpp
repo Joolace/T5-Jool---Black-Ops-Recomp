@@ -256,7 +256,11 @@ void G_CheckpointApplyWorld_SP(const std::vector<checkpoint::NativeRecord>& reco
         case 10:continue; // Vehicle models must exist before physics owners are initialized.
         case 8:{std::vector<checkpoint::ResourceDescriptor> catalog;checkpoint::ResourceCatalogFields(reader,catalog);break;}
         case 9:{SavedGlobals globals;GlobalFields(reader,globals);std::memcpy(g_path.pathLinkInfoArray,globals.blockers,sizeof(globals.blockers));g_path.pathLinkInfoArrayInited=globals.blockersInitialized;g_threatBias=globals.threat;holdrand=globals.random;physGlob.timeLastSnapshot=globals.physicsSnapshot;physGlob.timeLastUpdate=globals.physicsUpdate;G_SetAILimit_SP(globals.aiLimit);
-            for(unsigned i=0;i<MAX_CONFIGSTRINGS;++i){const char* text=globals.configstrings[i]?globals.configstrings[i]:"";
+            // T5Jool: 0-3 describe this server session (server and system info, the server id the client
+            // must echo back). Within one run they never differ; from a disk checkpoint saved by an
+            // earlier map load they are stale, and an old server id made the server resend the game
+            // state forever (resume after quitting to the menu in the same run). Keep the live ones.
+            for(unsigned i=4;i<MAX_CONFIGSTRINGS;++i){const char* text=globals.configstrings[i]?globals.configstrings[i]:"";
                 const char* existing=sv.configstrings[i]?SL_ConvertToString(sv.configstrings[i],SCRIPTINSTANCE_SERVER):"";
                 if(std::strcmp(existing?existing:"",text))SV_SetConfigstring(i,const_cast<char*>(text));}
             G_SetTargetsFromCheckpoint(globals.targets);
