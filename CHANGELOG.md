@@ -7,6 +7,7 @@
 - **No crash loading a Campaign or Zombies map with OpenGL ES on Mali GPUs** (Exynos 1380 / Mali-G68 and similar): the driver crashed reading the GPU frame timer. The timer is now off on Mali and on drivers without the timer extension, and turns itself off if it cannot start; the overlay then shows no GPU time
 
 ### Launcher
+- **Warns when the game copy is not up to date** before starting a mod: without `zone/english/common_zombie_patch.ff` custom Zombies maps stop with "Could not find script ..." (`_zombiemode_ffotd`, `zombie_jump_down_127`)
 - **Empty game files stop the launch** instead of showing their warning behind a game that then quits with "Missing game file"; "Play anyway" is still there. The warning recognizes the Switch version's (OpenBLOPS-NX) folder, whose zones are emptied after its own conversion, and explains to copy the zone folder from the PC instead
 
 ### Mods and custom maps

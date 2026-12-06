@@ -2242,6 +2242,28 @@ public class LauncherActivity extends Activity {
         File kbz = new File(game, "kbz");
         List<File> all = new ArrayList<>();
         findZones(new File(game, "zone"), all);
+        // 0.18: an incomplete or old copy of the game (common_zombie.ff without the update's
+        // common_zombie_patch.ff) runs the stock Zombies maps, but custom maps stop at once with
+        // "Could not find script ..." (maps/_zombiemode_ffotd, animscripts/traverse/zombie_jump_down_127)
+        if (!anyway && mSettings.mod != null && !mSettings.mod.isEmpty()) {
+            boolean zombie = false, patch = false;
+            for (File ff : all) {
+                String n = ff.getName().toLowerCase(Locale.US);
+                zombie |= n.equals("common_zombie.ff");
+                patch |= n.equals("common_zombie_patch.ff");
+            }
+            if (zombie && !patch) {
+                new AlertDialog.Builder(this, dialogTheme())
+                    .setTitle("Game not up to date")
+                    .setMessage("zone/english/common_zombie_patch.ff is missing: this copy of Black Ops is incomplete or "
+                        + "older than the last update. Custom Zombies maps need it and stop with \"Could not find script\". "
+                        + "Copy the whole, up-to-date game folder from a PC with the Steam version.")
+                    .setPositiveButton(android.R.string.ok, null)
+                    .setNeutralButton("Play anyway", (d, w) -> ensureZones(then, true))
+                    .show();
+                return;
+            }
+        }
         // each target: the game's zones go to kbz/<name>.kbz, a mod's next to its .ff (mods/<mod>/mod.kbz):
         // the engine looks there, and every mod has its own "mod" zone
         List<File> todo = new ArrayList<>();
