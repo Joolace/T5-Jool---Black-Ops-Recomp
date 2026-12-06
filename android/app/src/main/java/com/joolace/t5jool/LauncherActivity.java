@@ -1297,6 +1297,9 @@ public class LauncherActivity extends Activity {
         section("MODS", "Community mods and custom maps made with the Black Ops mod tools");
         card("Install a mod or custom map", "From a .zip you downloaded, its .ff files or an extracted folder",
             "Pick", chevron(), v -> pickModSource());
+        toggle("T5Jool Mod Menu", "Built-in mod. On: open it with L3 + R3 or the MOD touch button, only in your own games "
+            + "(solo, as host, campaign, Multiplayer vs bots). Off: not installed, nothing in the game",
+            mSettings.modMenu, v -> mSettings.modMenu = v != 0);
         {
             List<String> mods = T5Settings.mods(mSettings.gameDir);
             String[] labels = new String[mods.size() + 1];

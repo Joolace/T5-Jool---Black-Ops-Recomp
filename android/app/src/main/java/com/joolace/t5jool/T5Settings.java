@@ -85,6 +85,7 @@ final class T5Settings {
     int touchSmooth = 50; // 0..100 (bo1_touch_smooth = /100)
     boolean touchButtonLook = true; // bo1_touch_button_look: dragging on Fire / Aim turns the camera
     boolean touchAdsFire = false;   // bo1_touch_adsfire: the AIM+FIRE button
+    boolean modMenu = false;        // bo1_modmenu: the built-in mod menu, installed from Settings > Mods
     int fov = 65;       // 65 = impostazione del gioco, fino a 120
     int sightZoom = 100; // zoom in mira con i mirini, % dello zoom di ogni arma (50-150)
     int scopeZoom = 100; // zoom con le ottiche (cecchini)
@@ -218,6 +219,7 @@ final class T5Settings {
         s.touchSmooth = Math.max(0, Math.min(100, p.getInt("touchSmooth", 50)));
         s.touchButtonLook = p.getBoolean("touchButtonLook", true);
         s.touchAdsFire = p.getBoolean("touchAdsFire", false);
+        s.modMenu = p.getBoolean("modMenu", false);
         s.fov = Math.max(65, Math.min(120, p.getInt("fov", 65)));
         s.sightZoom = Math.max(50, Math.min(150, p.getInt("sightZoom", 100)));
         s.scopeZoom = Math.max(50, Math.min(150, p.getInt("scopeZoom", 100)));
@@ -276,6 +278,7 @@ final class T5Settings {
             .putInt("touchSmooth", touchSmooth)
             .putBoolean("touchButtonLook", touchButtonLook)
             .putBoolean("touchAdsFire", touchAdsFire)
+            .putBoolean("modMenu", modMenu)
             .putString("extraArgs", extraArgs)
             .putString("playerName", playerName)
             .putString("mod", mod)
@@ -428,6 +431,7 @@ final class T5Settings {
         set(a, "bo1_touch_smooth", String.valueOf(touchSmooth / 100.0f));
         set(a, "bo1_touch_button_look", touchButtonLook ? "1" : "0");
         set(a, "bo1_touch_adsfire", touchAdsFire ? "1" : "0");
+        set(a, "bo1_modmenu", modMenu ? "1" : "0");
         if (fov > 65)
             set(a, "cg_fov_default", String.valueOf(fov));
         // 100 = leave the in-game setting (Options > Sight zoom / Scope zoom) alone

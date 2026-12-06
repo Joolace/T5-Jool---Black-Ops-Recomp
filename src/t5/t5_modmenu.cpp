@@ -83,8 +83,17 @@ void Notice(const std::string &s)
 }
 
 // The player is the host (or alone): a server runs here, in a level, and local client 0 plays on it.
+// Installed or not: the launcher's Settings > Mods > T5Jool Mod Menu (bo1_modmenu, off by default).
+bool Installed()
+{
+    static const dvar_t *on = _Dvar_RegisterBool("bo1_modmenu", false, 1, "T5Jool: the built-in mod menu is installed");
+    return on && on->current.enabled;
+}
+
 gentity_s *HostPlayer()
 {
+    if (!Installed())
+        return nullptr;
     if (!com_sv_running || !com_sv_running->current.enabled || sv.state != SS_GAME || Com_IsMenuLevel(nullptr))
         return nullptr;
     if (CL_GetLocalClientConnectionState(0) != CA_ACTIVE)
@@ -408,6 +417,8 @@ static void RegisterCommand()
 void T5_ModMenu_Toggle()
 {
     if (s_open) { s_open = false; return; }
+    if (!Installed())
+        return;   // not installed: the combo and the command do nothing
     if (!HostPlayer())
     {
         Notice(com_sv_running && com_sv_running->current.enabled ? "Mod menu: not available here"
