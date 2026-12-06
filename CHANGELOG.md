@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Launcher
+- **Report a problem** sends the logs straight away: **Send to Discord** opens the Discord app with the zip and your device info attached, **Share with another app** works with Telegram, mail, Drive and others, and **Save the logs somewhere else** lets you pick the folder (SD card, Drive...). The zip is still saved in Download too
 - **About** redone in the style of the new home screen: version, build (ARMv8.2-A or generic), renderer in use, engine and license. The old card still listed out-of-date components
 
 ### Graphics

@@ -76,6 +76,7 @@ public class LauncherActivity extends Activity {
     private static final int REQ_LSFG_DLL = 3;
     private static final int REQ_MOD_FILES = 4;
     private static final int REQ_MOD_FOLDER = 5;
+    private static final int REQ_SAVE_LOGS = 6;
 
     // tema (0.13, "tactical HUD"): quasi nero con una griglia tenue, pannelli squadrati, rosso per selezione e azioni
     private static final int BG = Color.rgb(7, 8, 10);
@@ -2667,23 +2668,80 @@ public class LauncherActivity extends Activity {
      * Segnalazione: salva i log in Download e apre una issue GitHub gia' compilata o il Discord (con le informazioni
      * del dispositivo copiate negli appunti). Lo zip va allegato a mano: Android non permette di allegarlo da qui.
      */
+    private File mReportZip;   // the zip "Save to..." copies
+
     private void reportBug(boolean afterCrash) {
         File zip = buildLogsZip();
         String where = zip != null ? "Download/" + zip.getName() : "(no logs found)";
-        String msg = (afterCrash ? "T5Jool closed unexpectedly last time. " : "")
-            + "Your logs were saved to:\n" + where + "\n\n"
-            + "Open a GitHub issue or post on Discord, describe what happened and attach that zip file.";
+        if (zip == null) {
+            new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Report a problem").setMessage("No logs found yet: play once, then try again.")
+                .setPositiveButton("OK", null).show();
+            return;
+        }
+        mReportZip = zip;
+        String[] items = {
+            "Send to Discord",
+            "Share with another app (Telegram, mail, Drive...)",
+            "Save the logs somewhere else...",
+            "Open a GitHub issue",
+        };
+        TextView head = text((afterCrash ? "T5Jool closed unexpectedly last time.\n" : "")
+            + "Logs saved to " + where + ". Describe what happened and send the logs:", 13, TEXT_DIM, false);
+        head.setPadding(dp(24), dp(12), dp(24), dp(4));
         new AlertDialog.Builder(this, dialogTheme())
             .setTitle(afterCrash ? "Send a crash report?" : "Report a problem")
-            .setMessage(msg)
-            .setPositiveButton("GitHub issue", (d, w) -> openIssue(where, afterCrash))
-            .setNeutralButton("Discord", (d, w) -> {
-                copyToClipboard(deviceInfo() + "Logs: " + where);
-                toast("Device info copied: paste it in your message and attach the zip");
-                openDiscord();
+            .setView(head)
+            .setItems(items, (d, w) -> {
+                switch (w) {
+                    case 0: shareLogs(zip, true); break;
+                    case 1: shareLogs(zip, false); break;
+                    case 2: saveLogsAs(zip); break;
+                    default: openIssue(where, afterCrash); break;
+                }
             })
             .setNegativeButton(afterCrash ? "Not now" : "Cancel", null)
             .show();
+    }
+
+    /** The zip and the device info go to Discord (its own app if installed) or to any app picked in the share sheet. */
+    private void shareLogs(File zip, boolean discord) {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("application/zip");
+        send.putExtra(Intent.EXTRA_STREAM, LogsProvider.uriFor(zip));
+        send.putExtra(Intent.EXTRA_TEXT, "T5Jool " + versionName() + " - what happened:\n\n" + deviceInfo());
+        send.putExtra(Intent.EXTRA_SUBJECT, "T5Jool logs");
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        copyToClipboard(deviceInfo());
+        if (discord) {
+            send.setPackage("com.discord");
+            try {
+                startActivity(send);
+                toast("Pick the T5Jool server's support channel, add what happened and send");
+                return;
+            } catch (Exception e) {
+                send.setPackage(null);   // no Discord app: the share sheet, and the server in the browser
+                toast("Discord app not found: share the zip from the list, or attach it on discord.com");
+            }
+        }
+        try {
+            startActivity(Intent.createChooser(send, "Send T5Jool logs"));
+        } catch (Exception e) {
+            toast("No app can share files: the zip is in Download");
+        }
+    }
+
+    /** "Save to...": the system file picker, so the zip can go to any folder, SD card or Drive. */
+    private void saveLogsAs(File zip) {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/zip");
+        i.putExtra(Intent.EXTRA_TITLE, zip.getName());
+        try {
+            startActivityForResult(i, REQ_SAVE_LOGS);
+        } catch (Exception e) {
+            toast("No file picker: the zip is in Download");
+        }
     }
 
     private void openIssue(String logs, boolean crash) {
@@ -2776,6 +2834,18 @@ public class LauncherActivity extends Activity {
         }
         if (result != RESULT_OK || data == null || data.getData() == null)
             return;
+        if (request == REQ_SAVE_LOGS) {
+            if (mReportZip == null || !mReportZip.isFile())
+                return;
+            try (InputStream in = new FileInputStream(mReportZip);
+                 OutputStream os = getContentResolver().openOutputStream(data.getData())) {
+                copy(in, os);
+                toast("Logs saved");
+            } catch (Exception e) {
+                toast("Could not save: " + e.getMessage());
+            }
+            return;
+        }
         if (request == REQ_MOD_FOLDER) {
             String path = treeUriToPath(data.getData());
             runModInstall("Installing from " + new File(path).getName(),

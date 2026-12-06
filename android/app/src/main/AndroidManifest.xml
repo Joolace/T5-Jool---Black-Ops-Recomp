@@ -30,6 +30,12 @@
         android:appCategory="game"
         android:isGame="true">
 
+        <!-- logs zip shared from Report a problem (Discord, Telegram, mail...) -->
+        <provider
+            android:name=".LogsProvider"
+            android:authorities="com.joolace.t5jool.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name=".LauncherActivity"
             android:exported="true"
