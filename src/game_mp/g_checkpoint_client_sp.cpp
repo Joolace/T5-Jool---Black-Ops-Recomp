@@ -202,6 +202,10 @@ bool G_CheckpointApplyClient_SP(const std::vector<std::uint8_t>& bytes,std::stri
         cg.timeScaleTimeStart=saved.scaleStartTime?std::bit_cast<int>(static_cast<unsigned>(saved.scaleStartTime)+wallDelta):0;
         cg.timeScaleTimeEnd=saved.scaleStartTime?std::bit_cast<int>(static_cast<unsigned>(saved.scaleEndTime)+wallDelta):0;
         Com_SetTimeScale(saved.timeScale);Dvar_SetBoolByName("hud_missionFailed",saved.missionFailed);
+        // T5Jool: what the screen looks like right after the restore (a report of a black screen after
+        // dying on Victor Charlie: fade, time scale and vision say which part stayed dark)
+        Com_Printf(15,"CHECKPOINT_RESTORE_SCREEN {\"fade_target\":%.2f,\"fade_current\":%.2f,\"fade_ms\":%i,\"time_scale\":%.2f,\"vision\":\"%s\",\"underwater\":%i,\"mission_failed\":%i}\n",
+            fade.targetAlpha,fade.currentAlpha,fade.duration,saved.timeScale,cg.visionNameNaked?cg.visionNameNaked:"",saved.underwater?1:0,saved.missionFailed?1:0);
         cg.viewFade=0;cg.v_dmg_time=0;std::memset(cg.viewDamage,0,sizeof(cg.viewDamage));CG_ClearGenericFilter(&cg);CG_ClearScriptedBlur_SP(0);CG_ResetViewModelHidden_SP(0);CG_InitLocalEntities(0);
         // Swimming state from the moment of death, as a fresh load has it: a
         // death underwater left the swim arms and water effects linked to the
