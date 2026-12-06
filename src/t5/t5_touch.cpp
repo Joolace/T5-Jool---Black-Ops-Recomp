@@ -8,6 +8,7 @@
 // Se si usa un controller vero i comandi spariscono; tornano al primo tocco.
 // Dvar: bo1_touch (0/1), bo1_touch_opacity, bo1_touch_scale, bo1_touch_look (sensibilita' della mira).
 #include "t5_touch.h"
+#include "t5_modmenu.h"
 
 #include <client/client.h>
 #include <client/cl_keys.h>
@@ -840,6 +841,22 @@ bool BO1Touch_HandleEvent(const SDL_Event *e)
         return false;
     }
     s_hidden = false;
+    // T5Jool: the mod menu's MOD button and rows (src/t5/t5_modmenu.cpp) take their own taps
+    {
+        static SDL_FingerID s_modFinger = -1;
+        if (e->type == SDL_FINGERDOWN && T5_ModMenu_Covers(x, y))
+        {
+            s_modFinger = e->tfinger.fingerId;
+            T5_ModMenu_Tap(x, y);
+            return true;
+        }
+        if (s_modFinger != -1 && e->tfinger.fingerId == s_modFinger)
+        {
+            if (e->type == SDL_FINGERUP)
+                s_modFinger = -1;
+            return true;
+        }
+    }
     if (e->type == SDL_FINGERDOWN)
     {
         if (s_fingerCount >= 10)

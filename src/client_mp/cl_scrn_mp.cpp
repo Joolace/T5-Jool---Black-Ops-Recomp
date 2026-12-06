@@ -5,6 +5,9 @@
 #include <nx/nx_stall_scope.h>
 #endif
 #include "cl_scrn_mp.h"
+#ifdef T5_POSIX
+#include <t5/t5_modmenu.h>
+#endif
 #include <gfx_d3d/r_font.h>
 #include <gfx_d3d/r_rendercmds.h>
 #ifdef KISAK_SP
@@ -897,6 +900,18 @@ LABEL_31:
                 UI_Refresh(localClientNum);
 #ifdef T5_TOUCH
             BO1Touch_Draw(localClientNum);   // T5Jool: touch controls over the game (Android, src/t5/t5_touch.cpp)
+#endif
+#ifdef T5_POSIX
+            // T5Jool: mod menu over the game (src/t5/t5_modmenu.cpp); the MOD button only with touch controls on
+            if (CL_GetLocalClientConnectionState(localClientNum) == CA_ACTIVE && !Key_IsCatcherActive(localClientNum, 0x11))
+            {
+#ifdef T5_TOUCH
+                const bool touchButton = Dvar_GetBool("bo1_touch");
+#else
+                const bool touchButton = false;
+#endif
+                T5_ModMenu_Draw(localClientNum, (float)cls.vidConfig.displayWidth, (float)cls.vidConfig.displayHeight, touchButton);
+            }
 #endif
             if ( net_showprofile->current.integer )
                 Net_DisplayProfile(localClientNum);

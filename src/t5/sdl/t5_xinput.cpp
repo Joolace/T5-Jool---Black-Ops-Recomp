@@ -3,6 +3,7 @@
 // Switch Pro, pad Bluetooth su Android, i comandi integrati delle console portatili Android...).
 #if !defined(_WIN32)
 
+#include <t5/t5_modmenu.h>
 #include <windows.h>
 #include <XInput.h>
 #include "../t5_win32_extra.h"
@@ -263,6 +264,9 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
             }
         }
     }
+    // T5Jool: L3 + R3 opens the mod menu; while it is open it takes the buttons
+    if (user == 0)
+        T5_ModMenu_Pad(&g);
     if (memcmp(&g, &p.last, sizeof(g)) != 0) { ++p.packet; p.last = g; }
     state->dwPacketNumber = p.packet;
     state->Gamepad = g;

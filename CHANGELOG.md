@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Mod menu
+- **Mod menu** for your own games: Zombies solo or as host, Campaign, and Multiplayer against bots only (it stays off on someone else's server, and in a Multiplayer match with other people). Opens with **L3 + R3** on a pad, the **MOD** button of the touch controls, or `t5_modmenu` in the console
+  - **Player**: god mode, demi-god, infinite ammo, no target, noclip, UFO, speed, refill health
+  - **Weapons**: refill ammo, Pack-a-Punch the current weapon, give any weapon of the map, take the current one
+  - **Game**: kill all enemies, freeze AI, stop AI spawning, time scale, gravity
+  - **View and position**: third person, save a position and go back to it
+
 ### Launcher
 - **Report a problem** sends the logs straight away: **Send to Discord** opens the Discord app with the zip and your device info attached, **Share with another app** works with Telegram, mail, Drive and others, and **Save the logs somewhere else** lets you pick the folder (SD card, Drive...). The zip is still saved in Download too
 - **About** redone in the style of the new home screen: version, build (ARMv8.2-A or generic), renderer in use, engine and license. The old card still listed out-of-date components

@@ -1,0 +1,493 @@
+// T5Jool mod menu: player, weapon, game and view options for the player who runs the game
+// (solo, campaign, offline bots, or the host of a co-op / LAN / online game). On someone else's
+// server it stays closed: the server is not ours to change.
+//
+// Opens with L3 + R3 on a pad, or the MOD button of the touch controls. Pad: up/down move,
+// left/right change a value, A selects, B goes back. Touch: tap a row.
+//
+// Everything runs on the main thread, between frames, straight on the server's entities.
+#include "t5_modmenu.h"
+
+#include <bgame/bg_local.h>
+#include <bgame/bg_weapons.h>
+#include <bgame/bg_weapons_def.h>
+#include <client/client.h>
+#include <client_mp/cl_main_mp.h>
+#include <game/g_weapon.h>
+#include <game_mp/g_combat_mp.h>
+#include <game_mp/g_main_mp.h>
+#include <game_mp/g_misc_mp.h>
+#include <gfx_d3d/r_font.h>
+#include <gfx_d3d/r_material.h>
+#include <gfx_d3d/r_rendercmds.h>
+#include <qcommon/common.h>
+#include <server_mp/sv_main_mp.h>
+#include <universal/dvar.h>
+#include <qcommon/cmd.h>
+#include <server_mp/sv_init_mp.h>
+#include <win32/win_shared.h>
+
+#include <windows.h>
+#include <XInput.h>
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+int Add_Ammo(gentity_s *ent, unsigned int weaponIndex, unsigned __int8 weaponModel, int count, int fillClip);
+
+namespace
+{
+enum Page { MAIN, PLAYER, WEAPONS, GIVE, GAME, VIEW };
+struct Row
+{
+    std::string label, value;
+    int id;
+};
+
+bool s_open;
+Page s_page = MAIN;
+int s_cursor, s_giveFirst;
+bool s_infiniteAmmo;
+int s_speedStep, s_timeStep, s_gravityStep;
+bool s_havePos;
+float s_pos[3], s_ang[3];
+unsigned s_ammoAt;
+std::string s_notice;
+unsigned s_noticeUntil;
+WORD s_prevButtons;
+std::vector<Row> s_rows;
+float s_rowX, s_rowY, s_rowW, s_rowH;   // last drawn layout, for touch
+float s_btnX, s_btnY, s_btnS;            // the MOD button (touch)
+
+const int kSpeeds[] = { 190, 285, 380 };
+const float kTimes[] = { 1.0f, 0.5f, 0.25f, 2.0f };
+const int kGravity[] = { 800, 400, 200 };
+
+enum Id
+{
+    GO_PLAYER = 1, GO_WEAPONS, GO_GAME, GO_VIEW, CLOSE, BACK,
+    GOD, DEMIGOD, AMMO_INF, NOTARGET, NOCLIP, UFO, SPEED, HEAL,
+    REFILL, PAP, GO_GIVE, TAKE, GIVE_PREV, GIVE_NEXT,
+    KILL_ALL, FREEZE_AI, NO_SPAWN, TIMESCALE, GRAVITY,
+    THIRD, SAVE_POS, LOAD_POS,
+    GIVE_WEAPON = 1000,
+};
+
+void Notice(const std::string &s)
+{
+    s_notice = s;
+    s_noticeUntil = Sys_Milliseconds() + 2500;
+}
+
+// The player is the host (or alone): a server runs here, in a level, and local client 0 plays on it.
+gentity_s *HostPlayer()
+{
+    if (!com_sv_running || !com_sv_running->current.enabled || sv.state != SS_GAME || Com_IsMenuLevel(nullptr))
+        return nullptr;
+    if (CL_GetLocalClientConnectionState(0) != CA_ACTIVE)
+        return nullptr;
+    gentity_s *ent = &g_entities[0];
+    if (!ent->r.inuse || !ent->client)
+        return nullptr;
+#ifdef KISAK_MP
+    // Multiplayer: only against bots. With another person in the match it would be cheating on them.
+    if (svs.clients)
+        for (int i = 1; i < sv_maxclients->current.integer; ++i)
+            if (svs.clients[i].header.state >= CS_CONNECTED && !svs.clients[i].bIsTestClient)
+                return nullptr;
+#endif
+    return ent;
+}
+
+const char *OnOff(bool b) { return b ? "ON" : "OFF"; }
+
+int NumWeapons()
+{
+    const int n = (int)BG_GetNumWeapons();
+    return n > 1 ? n : 1;
+}
+
+const char *WeaponName(int index)
+{
+    const WeaponVariantDef *v = BG_GetWeaponVariantDef(index);
+    return v && v->szInternalName ? v->szInternalName : "";
+}
+
+void Build(gentity_s *ent)
+{
+    s_rows.clear();
+    auto add = [](const std::string &l, const std::string &v, int id) { s_rows.push_back({ l, v, id }); };
+    switch (s_page)
+    {
+    case MAIN:
+        add("Player", ">", GO_PLAYER);
+        add("Weapons", ">", GO_WEAPONS);
+        add("Game", ">", GO_GAME);
+        add("View and position", ">", GO_VIEW);
+        add("Close", "", CLOSE);
+        break;
+    case PLAYER:
+        add("God mode", OnOff(ent->flags & 1), GOD);
+        add("Demi-god (take damage, never die)", OnOff(ent->flags & 2), DEMIGOD);
+        add("Infinite ammo", OnOff(s_infiniteAmmo), AMMO_INF);
+        add("No target (enemies ignore you)", OnOff(ent->flags & 4), NOTARGET);
+        add("Noclip (fly through walls)", OnOff(ent->client->flags & 1), NOCLIP);
+        add("UFO (fly)", OnOff(ent->client->flags & 2), UFO);
+        add("Speed", std::to_string(kSpeeds[s_speedStep]), SPEED);
+        add("Refill health", "", HEAL);
+        add("Back", "", BACK);
+        break;
+    case WEAPONS:
+        add("Refill ammo", "", REFILL);
+        add("Pack-a-Punch this weapon", "", PAP);
+        add("Give a weapon", ">", GO_GIVE);
+        add("Take this weapon", "", TAKE);
+        add("Back", "", BACK);
+        break;
+    case GIVE:
+    {
+        const int per = 8, n = NumWeapons();
+        if (s_giveFirst >= n) s_giveFirst = 1;
+        int shown = 0, i = s_giveFirst;
+        for (; i < n && shown < per; ++i)
+        {
+            const char *name = WeaponName(i);
+            if (!name[0] || !BG_CanPlayerHaveWeapon(i))
+                continue;
+            add(name, "", GIVE_WEAPON + i);
+            ++shown;
+        }
+        if (s_giveFirst > 1) add("Previous", "<", GIVE_PREV);
+        if (i < n) add("Next", ">", GIVE_NEXT);
+        add("Back", "", BACK);
+        break;
+    }
+    case GAME:
+        add("Kill all enemies", "", KILL_ALL);
+        add("Freeze AI", OnOff(!Dvar_GetBool("g_ai")), FREEZE_AI);
+        add("Stop AI spawning", OnOff(Dvar_GetBool("ai_disableSpawn")), NO_SPAWN);
+        {
+            char t[16];
+            snprintf(t, sizeof(t), "x%g", kTimes[s_timeStep]);
+            add("Time scale", t, TIMESCALE);
+        }
+        add("Gravity", std::to_string(kGravity[s_gravityStep]), GRAVITY);
+        add("Back", "", BACK);
+        break;
+    case VIEW:
+        add("Third person", OnOff(Dvar_GetBool("cg_thirdPerson")), THIRD);
+        add("Save position", "", SAVE_POS);
+        add("Go to saved position", s_havePos ? "" : "(none)", LOAD_POS);
+        add("Back", "", BACK);
+        break;
+    }
+    if (s_cursor >= (int)s_rows.size()) s_cursor = (int)s_rows.size() - 1;
+    if (s_cursor < 0) s_cursor = 0;
+}
+
+void Go(Page p)
+{
+    s_page = p;
+    s_cursor = 0;
+}
+
+void RefillAmmo(gentity_s *ent)
+{
+    for (int slot = 0; slot < 15; ++slot)
+        if (ent->client->ps.heldWeapons[slot].weapon)
+            Add_Ammo(ent, ent->client->ps.heldWeapons[slot].weapon, 0, 998, 1);
+}
+
+void Give(gentity_s *ent, int index)
+{
+    renderOptions_s options{};
+    G_GivePlayerWeapon(&ent->client->ps, index, 0, options);
+    Add_Ammo(ent, index, 0, 998, 1);
+    Notice(std::string("Given: ") + WeaponName(index) + " (switch weapon to use it)");
+}
+
+void Activate(gentity_s *ent, int id, int dir)
+{
+    const bool change = dir != 0;
+    switch (id)
+    {
+    case GO_PLAYER: Go(PLAYER); return;
+    case GO_WEAPONS: Go(WEAPONS); return;
+    case GO_GAME: Go(GAME); return;
+    case GO_VIEW: Go(VIEW); return;
+    case GO_GIVE: s_giveFirst = 1; Go(GIVE); return;
+    case CLOSE: s_open = false; return;
+    case BACK: Go(s_page == GIVE ? WEAPONS : MAIN); return;
+    case GOD: ent->flags ^= 1; return;
+    case DEMIGOD: ent->flags ^= 2; return;
+    case NOTARGET: ent->flags ^= 4; return;
+    case NOCLIP: ent->client->flags ^= 1; return;
+    case UFO: ent->client->flags ^= 2; return;
+    case AMMO_INF: s_infiniteAmmo = !s_infiniteAmmo; return;
+    case SPEED:
+        s_speedStep = (s_speedStep + (dir < 0 ? 2 : 1)) % 3;
+        Dvar_SetIntByName("g_speed", kSpeeds[s_speedStep]);
+        return;
+    case HEAL:
+        ent->health = ent->client->ps.stats[2] > 0 ? ent->client->ps.stats[2] : 100;
+        Notice("Health refilled");
+        return;
+    case REFILL: RefillAmmo(ent); Notice("Ammo refilled"); return;
+    case PAP:
+    {
+        const int cur = ent->client->ps.weapon;
+        std::string base = WeaponName(cur);
+        if (base.empty()) return;
+        const size_t zm = base.rfind("_zm");
+        const std::string up = zm != std::string::npos ? base.substr(0, zm) + "_upgraded_zm" : base + "_upgraded";
+        const int index = BG_GetWeaponIndexForName(up.c_str());
+        if (index <= 0) { Notice("No Pack-a-Punch version of this weapon on this map"); return; }
+        BG_TakePlayerWeapon(&ent->client->ps, cur);
+        Give(ent, index);
+        return;
+    }
+    case TAKE:
+        if (ent->client->ps.weapon)
+        {
+            Notice(std::string("Taken: ") + WeaponName(ent->client->ps.weapon));
+            BG_TakePlayerWeapon(&ent->client->ps, ent->client->ps.weapon);
+        }
+        return;
+    case GIVE_PREV:
+    {
+        // back by one page: walk down until eight weapons are behind
+        int i = s_giveFirst - 1, count = 0;
+        for (; i > 1 && count < 8; --i)
+            if (WeaponName(i)[0] && BG_CanPlayerHaveWeapon(i)) ++count;
+        s_giveFirst = i < 1 ? 1 : i;
+        s_cursor = 0;
+        return;
+    }
+    case GIVE_NEXT:
+    {
+        int i = s_giveFirst, count = 0;
+        for (; i < NumWeapons() && count < 8; ++i)
+            if (WeaponName(i)[0] && BG_CanPlayerHaveWeapon(i)) ++count;
+        s_giveFirst = i;
+        s_cursor = 0;
+        return;
+    }
+    case KILL_ALL:
+    {
+        int killed = 0;
+        for (int i = 0; i < level.num_entities; ++i)
+        {
+            gentity_s *e = &g_entities[i];
+            if (!e->r.inuse || e->s.eType != ET_ACTOR || e->health <= 0)
+                continue;
+            G_Damage(e, ent, ent, nullptr, nullptr, e->health + 100000, 0, MOD_UNKNOWN, 0, HITLOC_NONE, 0, 0, 0);
+            ++killed;
+        }
+        Notice("Killed " + std::to_string(killed));
+        return;
+    }
+    case FREEZE_AI: Dvar_SetBoolByName("g_ai", !Dvar_GetBool("g_ai")); return;
+    case NO_SPAWN: Dvar_SetBoolByName("ai_disableSpawn", !Dvar_GetBool("ai_disableSpawn")); return;
+    case TIMESCALE:
+        s_timeStep = (s_timeStep + (dir < 0 ? 3 : 1)) % 4;
+        Dvar_SetFloatByName("timescale", kTimes[s_timeStep]);
+        return;
+    case GRAVITY:
+        s_gravityStep = (s_gravityStep + (dir < 0 ? 2 : 1)) % 3;
+        Dvar_SetFloatByName("bg_gravity", (float)kGravity[s_gravityStep]);
+        return;
+    case THIRD: Dvar_SetBoolByName("cg_thirdPerson", !Dvar_GetBool("cg_thirdPerson")); return;
+    case SAVE_POS:
+        memcpy(s_pos, ent->client->ps.origin, sizeof(s_pos));
+        memcpy(s_ang, ent->client->ps.viewangles, sizeof(s_ang));
+        s_havePos = true;
+        Notice("Position saved");
+        return;
+    case LOAD_POS:
+        if (s_havePos)
+        {
+            float pos[3], ang[3];
+            memcpy(pos, s_pos, sizeof(pos));
+            memcpy(ang, s_ang, sizeof(ang));
+            TeleportPlayer(ent, pos, ang);
+        }
+        return;
+    default:
+        if (id >= GIVE_WEAPON && !change)
+            Give(ent, id - GIVE_WEAPON);
+        return;
+    }
+}
+
+void Choose(int dir)
+{
+    gentity_s *ent = HostPlayer();
+    if (!ent) { s_open = false; return; }
+    Build(ent);
+    if (s_cursor < (int)s_rows.size())
+        Activate(ent, s_rows[s_cursor].id, dir);
+}
+
+void Back()
+{
+    if (s_page == MAIN) s_open = false;
+    else Go(s_page == GIVE ? WEAPONS : MAIN);
+}
+} // namespace
+
+bool T5_ModMenu_Open() { return s_open; }
+
+// "t5_modmenu" in the console (bind a key to it on PC)
+static cmd_function_s s_modMenuCmd;
+static void ModMenuCmd() { T5_ModMenu_Toggle(); }
+static void RegisterCommand()
+{
+    static bool done;
+    if (!done)
+    {
+        done = true;
+        Cmd_AddCommandInternal("t5_modmenu", ModMenuCmd, &s_modMenuCmd);
+    }
+}
+
+void T5_ModMenu_Toggle()
+{
+    if (s_open) { s_open = false; return; }
+    if (!HostPlayer())
+    {
+        Notice(com_sv_running && com_sv_running->current.enabled ? "Mod menu: not available here"
+                                                                  : "Mod menu: only in your own game (solo or as host)");
+        return;
+    }
+    s_open = true;
+    Go(MAIN);
+}
+
+void T5_ModMenu_Pad(XINPUT_GAMEPAD *g)
+{
+    const WORD now = g->wButtons, pressed = now & ~s_prevButtons;
+    s_prevButtons = now;
+    const WORD combo = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
+    if ((now & combo) == combo && (pressed & combo))
+        T5_ModMenu_Toggle();
+    if (!s_open)
+        return;
+    if (pressed & XINPUT_GAMEPAD_DPAD_UP) --s_cursor;
+    if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) ++s_cursor;
+    if (s_cursor < 0) s_cursor = s_rows.empty() ? 0 : (int)s_rows.size() - 1;
+    if (!s_rows.empty() && s_cursor >= (int)s_rows.size()) s_cursor = 0;
+    if (pressed & XINPUT_GAMEPAD_A) Choose(0);
+    if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) Choose(1);
+    if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) Choose(-1);
+    if (pressed & XINPUT_GAMEPAD_B) Back();
+    // the menu has the buttons; the sticks keep moving the player
+    g->wButtons = 0;
+    g->bLeftTrigger = g->bRightTrigger = 0;
+}
+
+bool T5_ModMenu_Tap(float x, float y)
+{
+    if (s_btnS > 0 && x >= s_btnX && x <= s_btnX + s_btnS && y >= s_btnY && y <= s_btnY + s_btnS)
+    {
+        T5_ModMenu_Toggle();
+        return true;
+    }
+    if (!s_open)
+        return false;
+    if (x >= s_rowX && x <= s_rowX + s_rowW && y >= s_rowY && s_rowH > 0)
+    {
+        const int row = int((y - s_rowY) / s_rowH);
+        if (row >= 0 && row < (int)s_rows.size())
+        {
+            s_cursor = row;
+            // a tap on the value side cycles backwards for values, like left on a pad
+            Choose(0);
+            return true;
+        }
+    }
+    return true;   // the menu covers the left of the screen: taps there are its own
+}
+
+bool T5_ModMenu_Covers(float x, float y)
+{
+    if (s_btnS > 0 && x >= s_btnX && x <= s_btnX + s_btnS && y >= s_btnY && y <= s_btnY + s_btnS)
+        return true;
+    return s_open && x >= s_rowX && x <= s_rowX + s_rowW && y >= s_rowY - s_rowH && y <= s_rowY + s_rowH * 10;
+}
+
+void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
+{
+    (void)localClientNum;
+    RegisterCommand();
+    gentity_s *ent = HostPlayer();
+    if (!ent)
+        s_open = false;
+    if (ent && s_infiniteAmmo && Sys_Milliseconds() - s_ammoAt > 300)
+    {
+        s_ammoAt = Sys_Milliseconds();
+        RefillAmmo(ent);
+    }
+    static Font_s *font;
+    if (!font)
+        font = R_RegisterFont("fonts/normalFont", 0);
+    Material *white = Material_RegisterHandle((char *)"white", 0);
+    const float u = H / 720.0f;
+    const float sc = 0.9f * u;
+    const float textH = 24.0f * u;
+
+    // the MOD button of the touch controls, top left under the pause corner
+    s_btnS = 0;
+    if (touchButton && ent)
+    {
+        s_btnS = 56.0f * u;
+        s_btnX = 24.0f * u;
+        s_btnY = 150.0f * u;
+        const float bg[4] = { 0.05f, 0.05f, 0.06f, s_open ? 0.85f : 0.45f };
+        const float fg[4] = { 0.95f, 0.30f, 0.25f, 1.0f };
+        R_AddCmdDrawStretchPic(s_btnX, s_btnY, s_btnS, s_btnS, 0, 0, 1, 1, bg, white);
+        const float tw = (float)R_TextWidth("MOD", 0x7FFFFFFF, font) * sc;
+        R_AddCmdDrawText((char *)"MOD", 0x7FFFFFFF, font, s_btnX + (s_btnS - tw) * 0.5f, s_btnY + s_btnS * 0.5f + textH * 0.35f,
+                         sc, sc, 0.0f, fg, 0);
+    }
+
+    if (s_noticeUntil && Sys_Milliseconds() < s_noticeUntil)
+    {
+        const float c[4] = { 1, 1, 1, 0.9f };
+        const float tw = (float)R_TextWidth(s_notice.c_str(), 0x7FFFFFFF, font) * sc;
+        R_AddCmdDrawText((char *)s_notice.c_str(), 0x7FFFFFFF, font, (W - tw) * 0.5f, 90.0f * u, sc, sc, 0.0f, c, 0);
+    }
+    if (!s_open || !ent)
+        return;
+
+    Build(ent);
+    static const char *const titles[] = { "MOD MENU", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION" };
+    s_rowW = 560.0f * u;
+    s_rowH = 44.0f * u;
+    s_rowX = 110.0f * u;
+    s_rowY = 150.0f * u + s_rowH;
+    const float panelH = s_rowH * (float)(s_rows.size() + 1) + 16.0f * u;
+    const float panel[4] = { 0.03f, 0.03f, 0.04f, 0.88f };
+    const float accent[4] = { 0.886f, 0.141f, 0.118f, 1.0f };
+    const float text[4] = { 0.91f, 0.90f, 0.88f, 1.0f };
+    const float dim[4] = { 0.66f, 0.63f, 0.61f, 1.0f };
+    const float hi[4] = { 0.886f, 0.141f, 0.118f, 0.35f };
+    R_AddCmdDrawStretchPic(s_rowX, s_rowY - s_rowH, s_rowW, panelH, 0, 0, 1, 1, panel, white);
+    R_AddCmdDrawStretchPic(s_rowX, s_rowY - s_rowH, 4.0f * u, panelH, 0, 0, 1, 1, accent, white);
+    R_AddCmdDrawText((char *)titles[s_page], 0x7FFFFFFF, font, s_rowX + 20.0f * u, s_rowY - s_rowH * 0.3f, sc, sc, 0.0f, accent, 0);
+    for (size_t i = 0; i < s_rows.size(); ++i)
+    {
+        const float y = s_rowY + s_rowH * (float)i;
+        if ((int)i == s_cursor)
+            R_AddCmdDrawStretchPic(s_rowX + 4.0f * u, y, s_rowW - 4.0f * u, s_rowH, 0, 0, 1, 1, hi, white);
+        R_AddCmdDrawText((char *)s_rows[i].label.c_str(), 0x7FFFFFFF, font, s_rowX + 20.0f * u, y + s_rowH * 0.5f + textH * 0.35f,
+                         sc, sc, 0.0f, text, 0);
+        if (!s_rows[i].value.empty())
+        {
+            const float tw = (float)R_TextWidth(s_rows[i].value.c_str(), 0x7FFFFFFF, font) * sc;
+            R_AddCmdDrawText((char *)s_rows[i].value.c_str(), 0x7FFFFFFF, font, s_rowX + s_rowW - 20.0f * u - tw,
+                             y + s_rowH * 0.5f + textH * 0.35f, sc, sc, 0.0f, dim, 0);
+        }
+    }
+}
