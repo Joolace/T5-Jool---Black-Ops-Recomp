@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Graphics
+- **Flickering moon in Der Riese** (seen on Adreno 710 with every driver tried): the sun/moon visibility test alternates two GPU queries and one of them kept reading almost nothing, so the moon flashed between full, a dark disc and nothing. The higher of the two readings is used now
+
 ### OpenGL ES renderer
 - **Fewer hitches**: compiled shader programs are kept across updates (they were compiled again after every new version), and each map loads the programs it used last time during the loading screen. Only effects never seen before still compile in game, once
 - Choosing OpenGL ES in the launcher lowers an FPS limit above 60 (or unlimited) to **60**: above it the frame time jumped between ~8 and 20-30 ms, at 60 it stays flat

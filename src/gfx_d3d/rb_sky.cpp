@@ -1,3 +1,4 @@
+#include <cmath>
 #include "rb_sky.h"
 #include "rb_shade.h"
 #include "r_dvars.h"
@@ -251,6 +252,35 @@ void __cdecl RB_DrawSunQuerySprite(SunFlareDynamic *sunFlare)
     {
         lastVisibility = 0.0f;
     }
+#ifdef T5_POSIX
+    // T5Jool: the two queries are used on alternate frames. On Adreno 710 (DXVK, with the Qualcomm and
+    // several Turnip drivers) one of them kept reading close to 0 while the other was right, so the moon
+    // on Der Riese flashed between full, a dark disc and nothing every frame. Use the higher of the
+    // last reading of each: a sun that is really hidden reads 0 on both and still fades out (one frame
+    // later). Disagreements are counted in the log.
+    if (sunFlare->sunQueryIssued[queryIndex] && !sunFlare->error)
+    {
+        static float measured[4][2];
+        static unsigned frames, disagree;
+        const ptrdiff_t view = sunFlare - sunFlareArray;
+        if (view >= 0 && view < 4)
+        {
+            measured[view][queryIndex] = lastVisibility;
+            const float other = measured[view][queryIndex ^ 1];
+            ++frames;
+            if (std::fabs(other - lastVisibility) > 0.5f)
+                ++disagree;
+            if (other > lastVisibility)
+                lastVisibility = other;
+            if (frames >= 1800)
+            {
+                if (disagree)
+                    Com_Printf(8, "T5Jool sun query: the two queries disagreed in %u of %u frames\n", disagree, frames);
+                frames = disagree = 0;
+            }
+        }
+    }
+#endif
     if (!sunFlare->error)
         sunFlare->lastVisibility = lastVisibility;
     sunFlare->error = 0;
