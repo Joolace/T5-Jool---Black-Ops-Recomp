@@ -328,31 +328,50 @@ DWORD XInputSetState(DWORD user, XINPUT_VIBRATION *vib)
     const Uint16 high = (Uint16)fminf(65535.0f, vib->wRightMotorSpeed * strength);
     std::lock_guard<std::mutex> l(g_padLock);
     Pad &p = g_pads[user];
+#ifdef __ANDROID__
+    // The device's own motor (only sent when it changes, or every 100 ms to keep it going)
+    auto deviceRumble = [&]() {
+        static float sent = -1.0f;
+        static Uint32 sentAt;
+        const float v = (low > high ? low : high) / 65535.0f;
+        const Uint32 now = SDL_GetTicks();
+        if ((fabsf(v - sent) > 0.03f || (v > 0.0f && now - sentAt > 100)) && g_enabled)
+            if (SDL_Haptic *h = DeviceHaptic())
+            {
+                if (v > 0.02f)
+                    SDL_HapticRumblePlay(h, v, 200);
+                else
+                    SDL_HapticRumbleStop(h);
+                sent = v;
+                sentAt = now;
+            }
+    };
+#endif
     if (!p.ctrl)
     {
 #ifdef __ANDROID__
-        // no pad: the device vibrates (only sent when it changes, or every 100 ms to keep it going)
+        // no pad: the device vibrates
         XINPUT_GAMEPAD touch;
         if (user == 0 && BO1Touch_GetPad(&touch))
-        {
-            static float sent = -1.0f;
-            static Uint32 sentAt;
-            const float v = (low > high ? low : high) / 65535.0f;
-            const Uint32 now = SDL_GetTicks();
-            if ((fabsf(v - sent) > 0.03f || (v > 0.0f && now - sentAt > 100)) && g_enabled)
-                if (SDL_Haptic *h = DeviceHaptic())
-                {
-                    if (v > 0.02f)
-                        SDL_HapticRumblePlay(h, v, 200);
-                    else
-                        SDL_HapticRumbleStop(h);
-                    sent = v;
-                    sentAt = now;
-                }
-        }
+            deviceRumble();
 #endif
         return user == 0 ? ERROR_SUCCESS : ERROR_DEVICE_NOT_CONNECTED;
     }
+#ifdef __ANDROID__
+    // 0.18: a handheld's built-in controls (AYN Odin, Retroid, Anbernic...) show up as a pad with no
+    // motor of its own; the motor is the device's. Pads that cannot rumble vibrate the device instead.
+    if (user == 0 && !SDL_GameControllerHasRumble(p.ctrl))
+    {
+        static bool logged;
+        if (!logged)
+        {
+            logged = true;
+            fprintf(stderr, "T5Jool: pad '%s' has no rumble, using the device's vibration\n", SDL_GameControllerName(p.ctrl));
+        }
+        deviceRumble();
+        return ERROR_SUCCESS;
+    }
+#endif
     // Il motore aggiorna la vibrazione ogni frame: 200 ms bastano a coprire il frame successivo.
     SDL_GameControllerRumble(p.ctrl, low, high, g_enabled ? 200 : 0);
     return ERROR_SUCCESS;

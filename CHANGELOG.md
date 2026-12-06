@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Controls
+- **Vibration on handhelds with built-in controls** (AYN Odin, Retroid, Anbernic and others): their controls show up as a pad without a motor of its own, so the game's rumble went nowhere. Pads that cannot rumble now vibrate the device instead
+
 ### Touch controls
 - **AIM+FIRE keeps firing pistols, shotguns and burst weapons** while held: they fire once per trigger pull, so holding the button shot a single round. For those it now pulls and releases the trigger on its own; full-auto weapons are unchanged
 
