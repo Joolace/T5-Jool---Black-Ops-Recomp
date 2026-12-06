@@ -5143,6 +5143,25 @@ int __cdecl Menus_OpenByName(int localClientNum, UiContext *dc, const char *p)
     {
         dc->enableSlideAndFadeEffectForMenu = 1;
         Menus_Open(localClientNum, dc, pMenu);
+#if defined(KISAK_SP) && defined(T5_POSIX)
+        // T5Jool: the console's "no storage device" warning. The profile counts as signed in now (so
+        // SAVE AND QUIT shows), which lets main_sp ask for a storage device; there is no device to
+        // pick, and checkpoints go to disk anyway. Answer it as CONTINUE WITHOUT SAVING would.
+        if (!I_strnicmp(p, "popmenu_savedevice_unavailable_warning", 38))
+        {
+            for (int i = 0; i < pMenu->itemCount; ++i)
+            {
+                itemDef_s *item = pMenu->items[i];
+                if (!item || !Item_IsTextDefType(item) || !item->typeData.textDef || !item->typeData.textDef->text)
+                    continue;
+                if (!strstr(item->typeData.textDef->text, "WITHOUT") && !strstr(item->typeData.textDef->text, "without"))
+                    continue;
+                Com_Printf(13, "T5Jool menu: '%s' answered with '%s'\n", p, item->typeData.textDef->text);
+                Item_Action(localClientNum, dc, item);
+                break;
+            }
+        }
+#endif
         return 1;
     }
     else
