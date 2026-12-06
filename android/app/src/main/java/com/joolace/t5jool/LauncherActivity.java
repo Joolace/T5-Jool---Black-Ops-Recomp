@@ -1865,6 +1865,26 @@ public class LauncherActivity extends Activity {
         return d;
     }
 
+    /**
+     * 0.18: the game lists a mod's files separated by spaces (the file list a listen server sends to
+     * itself), so a folder like "mods/Project 115" splits into extra names and every map stops with
+     * "file sum/name mismatch". Rename such a folder once, before the game starts.
+     */
+    private void renameModWithSpaces() {
+        String mod = mSettings.mod;
+        if (mod == null || mod.isEmpty() || !mod.matches(".*[\\s;\"].*"))
+            return;
+        File from = new File(modsDir(), mod);
+        String clean = ModInstaller.cleanName(mod);
+        File to = new File(modsDir(), clean);
+        for (int n = 2; to.exists() && !T5Settings.isMod(to); ++n)
+            to = new File(modsDir(), clean + "_" + n);
+        if (to.exists() || from.renameTo(to)) {
+            mSettings.mod = to.getName();
+            toast("Mod folder renamed to " + to.getName() + " (names with spaces stop the game)");
+        }
+    }
+
     private void pickModSource() {
         new AlertDialog.Builder(this, dialogTheme())
             .setTitle("Install a mod or custom map")
@@ -2135,6 +2155,7 @@ public class LauncherActivity extends Activity {
 
     // cmd: comandi in piu' per il gioco ("set a 1;set b 2"), passati con +set dopo quelli del launcher
     private void play(String map, String cmd) {
+        renameModWithSpaces();
         mSettings.save(this);
         if ("v8.2".equals(BuildConfig.CPU_VARIANT) && !cpuHasArmV82()) {
             new AlertDialog.Builder(this, dialogTheme()).setTitle("Wrong version for this device")
