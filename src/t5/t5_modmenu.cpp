@@ -1,8 +1,8 @@
-// T5Jool mod menu: player, weapon, game and view options for the player who runs the game
+// Jool Menu, the T5Jool mod menu: player, weapon, game and view options for the player who runs the game
 // (solo, campaign, offline bots, or the host of a co-op / LAN / online game). On someone else's
 // server it stays closed: the server is not ours to change.
 //
-// Opens with L3 + R3 on a pad, or the MOD button of the touch controls. Pad: up/down move,
+// Opens with L3 + R3 on a pad, or the JOOL button of the touch controls. Pad: up/down move,
 // left/right change a value, A selects, B goes back. Touch: tap a row.
 //
 // Everything runs on the main thread, between frames, straight on the server's entities.
@@ -421,8 +421,8 @@ void T5_ModMenu_Toggle()
         return;   // not installed: the combo and the command do nothing
     if (!HostPlayer())
     {
-        Notice(com_sv_running && com_sv_running->current.enabled ? "Mod menu: not available here"
-                                                                  : "Mod menu: only in your own game (solo or as host)");
+        Notice(com_sv_running && com_sv_running->current.enabled ? "Jool Menu: not available here"
+                                                                  : "Jool Menu: only in your own game (solo or as host)");
         return;
     }
     s_open = true;
@@ -501,7 +501,7 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     const float sc = 0.9f * u;
     const float textH = 24.0f * u;
 
-    // the MOD button of the touch controls, top left under the pause corner
+    // the JOOL button of the touch controls (opens the Jool Menu), top left under the pause corner
     s_btnS = 0;
     if (touchButton && ent)
     {
@@ -511,8 +511,8 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
         const float bg[4] = { 0.05f, 0.05f, 0.06f, s_open ? 0.85f : 0.45f };
         const float fg[4] = { 0.95f, 0.30f, 0.25f, 1.0f };
         R_AddCmdDrawStretchPic(s_btnX, s_btnY, s_btnS, s_btnS, 0, 0, 1, 1, bg, white);
-        const float tw = (float)R_TextWidth("MOD", 0x7FFFFFFF, font) * sc;
-        R_AddCmdDrawText((char *)"MOD", 0x7FFFFFFF, font, s_btnX + (s_btnS - tw) * 0.5f, s_btnY + s_btnS * 0.5f + textH * 0.35f,
+        const float tw = (float)R_TextWidth("JOOL", 0x7FFFFFFF, font) * sc;
+        R_AddCmdDrawText((char *)"JOOL", 0x7FFFFFFF, font, s_btnX + (s_btnS - tw) * 0.5f, s_btnY + s_btnS * 0.5f + textH * 0.35f,
                          sc, sc, 0.0f, fg, 0);
     }
 
@@ -526,7 +526,7 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
         return;
 
     Build(ent);
-    static const char *const titles[] = { "MOD MENU", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION" };
+    static const char *const titles[] = { "JOOL MENU", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION" };
     s_rowW = 560.0f * u;
     s_rowH = 44.0f * u;
     s_rowX = 110.0f * u;

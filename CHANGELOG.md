@@ -6,7 +6,7 @@
 - **Crash in Kino der Toten while looking at something you can use**: a use hint with no text crashed while the game measured it (seen on a Snapdragon 7+ Gen 3)
 
 ### Mod menu
-- **Mod menu**, a built-in mod you install from the launcher (**Settings > Mods > T5Jool Mod Menu**, off by default), for your own games: Zombies solo or as host, Campaign, and Multiplayer against bots only (it stays off on someone else's server, and in a Multiplayer match with other people). Opens with **L3 + R3** on a pad, the **MOD** button of the touch controls, or `t5_modmenu` in the console
+- **Jool Menu**, a mod menu built in as a mod you install from the launcher (**Settings > Mods > Jool Menu**, off by default), for your own games: Zombies solo or as host, Campaign, and Multiplayer against bots only (it stays off on someone else's server, and in a Multiplayer match with other people). Opens with **L3 + R3** on a pad, the **JOOL** button of the touch controls, or `t5_modmenu` in the console
   - **Player**: god mode, demi-god, infinite ammo, no target, noclip, UFO, speed, refill health
   - **Weapons**: refill ammo, Pack-a-Punch the current weapon, give any weapon of the map, take the current one
   - **Game**: kill all enemies, freeze AI, stop AI spawning, time scale, gravity
