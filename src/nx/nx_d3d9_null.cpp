@@ -1,3 +1,4 @@
+#include <chrono>
 // nx_d3d9_null.cpp -- null Direct3D 9 implementation for the Switch build.
 //
 // Resources are backed by real memory (Lock/Unlock return writable buffers
@@ -141,6 +142,7 @@ static bool s_glReady;
 static bool s_glFailed;
 static bool s_glWrongThread;
 static unsigned int s_glThreadId;
+static unsigned s_frameLinks, s_frameBinLoads;   // programs linked / loaded this frame (pacing report)
 
 static const char *nxThreadName(void)
 {
@@ -4022,6 +4024,7 @@ static GLuint nxGlLoadProgramBinary(uint64_t key)
     if (read) {
         prog = glCreateProgram();
         glProgramBinary(prog, (GLenum)h.format, data, (GLsizei)h.length);
+        ++s_frameBinLoads;
         GLint ok = GL_FALSE;
         glGetProgramiv(prog, GL_LINK_STATUS, &ok);
         if (!ok) {
@@ -4120,6 +4123,7 @@ static const NxProgram *nxGlProgram(void)
         if (binKey)
             glProgramParameteri(prog, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
         glLinkProgram(prog);
+        ++s_frameLinks;
         GLint ok = GL_FALSE;
         glGetProgramiv(prog, GL_LINK_STATUS, &ok);
         if (!ok) {
@@ -4855,6 +4859,23 @@ static void nxDrawFlushPending(void)
                              (const void *)(uintptr_t)(s_drawPending.start * s_drawPending.idxSize),
                              s_drawPending.base);
 }
+// Which calls issue held draws, for the census: a few names, counted.
+static const char *s_flushName[8];
+static unsigned long long s_flushCount[8];
+static void nxDrawFlushPendingAt(const char *who)
+{
+    if (!s_drawPending.valid || Sys_GetCurrentThreadId() != s_glThreadId)
+        return;
+    int i = 0;
+    while (i < 8 && s_flushName[i] && s_flushName[i] != who)
+        ++i;
+    if (i < 8) {
+        s_flushName[i] = who;
+        ++s_flushCount[i];
+    }
+    nxDrawFlushPending();
+}
+static bool nxGlSyncBuffer(NxBuffer *b, GLenum target);
 // The next draw joins the held one when it continues its index range.
 static bool nxDrawTryJoin(D3DPRIMITIVETYPE type, INT base, UINT startIndex, UINT primCount)
 {
@@ -4864,12 +4885,53 @@ static bool nxDrawTryJoin(D3DPRIMITIVETYPE type, INT base, UINT startIndex, UINT
     GLsizei count;
     if (nxPrimToGl(type, primCount, &mode, &count) && mode == s_drawPending.mode && base == s_drawPending.base
         && startIndex == s_drawPending.start + (UINT)s_drawPending.count) {
+        // What the engine appended since (indices, vertices) goes up before the joined draw is issued;
+        // the held part's range is untouched by an append.
+        if (s_indexBuf)
+            nxGlSyncBuffer(s_indexBuf, GL_ELEMENT_ARRAY_BUFFER);
+        for (int i = 0; i < NX_MAX_STREAMS; ++i)
+            if (s_streamVB[i])
+                nxGlSyncBuffer(s_streamVB[i], GL_ARRAY_BUFFER);
         s_drawPending.count += count;
         ++s_mergeJoined;
         return true;
     }
     nxDrawFlushPending();
     return false;
+}
+
+// T5Jool: frame pacing on the GL thread, present to present, every 600 frames: average, worst, how
+// many frames were slow, and what the worst one did (programs linked or loaded = first-use shader
+// hitches). Players report "frame drops" without numbers.
+static void nxFramePacingNote(bool print, unsigned draws)
+{
+    using clock = std::chrono::steady_clock;
+    static clock::time_point last;
+    static double sum, worst;
+    static unsigned frames, over33, over50, worstDraws, worstLinks, worstBin;
+    const clock::time_point now = clock::now();
+    if (last.time_since_epoch().count()) {
+        const double ms = std::chrono::duration<double, std::milli>(now - last).count();
+        sum += ms;
+        ++frames;
+        over33 += ms > 33.4;
+        over50 += ms > 50.0;
+        if (ms > worst) {
+            worst = ms;
+            worstDraws = draws;
+            worstLinks = s_frameLinks;
+            worstBin = s_frameBinLoads;
+        }
+    }
+    last = now;
+    s_frameLinks = s_frameBinLoads = 0;
+    if (!print || !frames)
+        return;
+    printf("[t5-gl] frame pacing: %.1f ms average, worst %.1f ms (%u draws, %u programs linked, %u from cache), "
+           "%u frames over 33 ms, %u over 50 ms (of %u)\n",
+           sum / frames, worst, worstDraws, worstLinks, worstBin, over33, over50, frames);
+    sum = worst = 0;
+    frames = over33 = over50 = 0;
 }
 
 static void nxMergeCensusFrame(bool print)
@@ -4882,6 +4944,11 @@ static void nxMergeCensusFrame(bool print)
            "%.1f%% as is, %.1f%% after constants, %.1f%% same state but not adjacent\n",
            double(s_mergeDraws) / s_mergeFrames, double(s_mergeJoined) / s_mergeFrames,
            100.0 * s_mergeStrict / s_mergeDraws, 100.0 * s_mergeConst / s_mergeDraws, 100.0 * s_mergeGap / s_mergeDraws);
+    for (int i = 0; i < 8 && s_flushName[i]; ++i) {
+        if (s_flushCount[i] >= s_mergeFrames)   // at least once a frame
+            printf("[t5-gl]   held draws issued by %s: %.0f/frame\n", s_flushName[i], double(s_flushCount[i]) / s_mergeFrames);
+        s_flushCount[i] = 0;
+    }
     s_mergeDraws = s_mergeStrict = s_mergeConst = s_mergeGap = s_mergeJoined = 0;
     s_mergeFrames = 0;
 }
@@ -5666,17 +5733,17 @@ static void nxForeignRef(const void *p, const char *what)
 }
 
 ULONG IUnknown9Like::AddRef()
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (!nxIsOurObject(this)) { nxForeignRef(this, "AddRef"); return 1; }
     return nxAddRef(this);
 }
 ULONG IUnknown9Like::Release()
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (!nxIsOurObject(this)) { nxForeignRef(this, "Release"); return 0; }
     return nxRelease(this);
 }
-DWORD IDirect3DResource9::SetPriority(DWORD) { nxDrawFlushPending(); return 0; }
-void IDirect3DResource9::PreLoad() { nxDrawFlushPending();}
+DWORD IDirect3DResource9::SetPriority(DWORD) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return 0; }
+void IDirect3DResource9::PreLoad() { nxDrawFlushPendingAt(__PRETTY_FUNCTION__);}
 
 // ===========================================================================
 // IDirect3D9
@@ -5885,15 +5952,15 @@ HRESULT IDirect3D9::CreateDevice(UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAM
 // ===========================================================================
 // IDirect3DDevice9
 // ===========================================================================
-HRESULT IDirect3DDevice9::TestCooperativeLevel() { nxDrawFlushPending(); return D3D_OK; }
-UINT IDirect3DDevice9::GetAvailableTextureMem() { nxDrawFlushPending(); return 256 * 1024 * 1024; }
+HRESULT IDirect3DDevice9::TestCooperativeLevel() { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
+UINT IDirect3DDevice9::GetAvailableTextureMem() { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return 256 * 1024 * 1024; }
 HRESULT IDirect3DDevice9::GetDeviceCaps(D3DCAPS9 *caps)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     nxFillCaps(caps);
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::GetCreationParameters(D3DDEVICE_CREATION_PARAMETERS *params)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     memset(params, 0, sizeof(*params));
     params->DeviceType = D3DDEVTYPE_HAL;
     return D3D_OK;
@@ -5904,7 +5971,7 @@ HRESULT IDirect3DDevice9::GetCreationParameters(D3DDEVICE_CREATION_PARAMETERS *p
 // viewport and scissor covering the back buffer, default sampler states. The
 // back buffer itself survives -- same size, 1280x720, on this port.
 HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS *pp)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (pp) s_device.pp = *pp;
     s_rt = s_device.backBuffer;
     s_ds = (pp && pp->EnableAutoDepthStencil) ? s_device.depthStencil : nullptr;
@@ -5922,18 +5989,18 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS *pp)
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::Present(const RECT *, const RECT *, HWND, const void *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_nPresent;
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::GetSwapChain(UINT, IDirect3DSwapChain9 **swapChain)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     nxAddRef(&s_device.swapChain);
     *swapChain = (IDirect3DSwapChain9 *)&s_device.swapChain;
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::GetBackBuffer(UINT, UINT, D3DBACKBUFFER_TYPE, IDirect3DSurface9 **surface)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (!s_device.backBuffer) {
         s_device.backBuffer = nxCreateSurface(D3DFMT_A8R8G8B8, 1280, 720);
         s_device.backBuffer->usage = D3DUSAGE_RENDERTARGET;
@@ -5942,11 +6009,11 @@ HRESULT IDirect3DDevice9::GetBackBuffer(UINT, UINT, D3DBACKBUFFER_TYPE, IDirect3
     *surface = (IDirect3DSurface9 *)s_device.backBuffer;
     return D3D_OK;
 }
-void IDirect3DDevice9::SetGammaRamp(UINT, DWORD, const D3DGAMMARAMP *) { nxDrawFlushPending();}
+void IDirect3DDevice9::SetGammaRamp(UINT, DWORD, const D3DGAMMARAMP *) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__);}
 
 HRESULT IDirect3DDevice9::CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format,
                                         D3DPOOL, IDirect3DTexture9 **texture, HANDLE *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = nxCreateTexture(D3DRTYPE_TEXTURE, format, width, height, 1, levels, 1);
     t->usage = usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL);
     // `texture` is &image->texture.map when this came from
@@ -5959,7 +6026,7 @@ HRESULT IDirect3DDevice9::CreateTexture(UINT width, UINT height, UINT levels, DW
 
 HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT width, UINT height, UINT depth, UINT levels, DWORD,
                                               D3DFORMAT format, D3DPOOL, IDirect3DVolumeTexture9 **texture, HANDLE *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = nxCreateTexture(D3DRTYPE_VOLUMETEXTURE, format, width, height, depth, levels, 1);
     nxLinkImage(t, texture, width, height, depth, MAPTYPE_3D);
     *texture = (IDirect3DVolumeTexture9 *)t;
@@ -5968,7 +6035,7 @@ HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT width, UINT height, UINT dept
 
 HRESULT IDirect3DDevice9::CreateCubeTexture(UINT edgeLength, UINT levels, DWORD usage, D3DFORMAT format,
                                             D3DPOOL, IDirect3DCubeTexture9 **texture, HANDLE *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = nxCreateTexture(D3DRTYPE_CUBETEXTURE, format, edgeLength, edgeLength, 1, levels, 6);
     t->usage = usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL);
     nxLinkImage(t, texture, edgeLength, edgeLength, 1, MAPTYPE_CUBE);
@@ -5978,7 +6045,7 @@ HRESULT IDirect3DDevice9::CreateCubeTexture(UINT edgeLength, UINT levels, DWORD 
 
 HRESULT IDirect3DDevice9::CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf, D3DPOOL,
                                              IDirect3DVertexBuffer9 **vb, HANDLE *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxBuffer *b = nxAlloc<NxBuffer>();
     b->obj.type = D3DRTYPE_VERTEXBUFFER;
     b->length = length;
@@ -5991,7 +6058,7 @@ HRESULT IDirect3DDevice9::CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf
 
 HRESULT IDirect3DDevice9::CreateIndexBuffer(UINT length, DWORD usage, D3DFORMAT format, D3DPOOL,
                                             IDirect3DIndexBuffer9 **ib, HANDLE *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxBuffer *b = nxAlloc<NxBuffer>();
     b->obj.type = D3DRTYPE_INDEXBUFFER;
     b->length = length;
@@ -6004,7 +6071,7 @@ HRESULT IDirect3DDevice9::CreateIndexBuffer(UINT length, DWORD usage, D3DFORMAT 
 
 HRESULT IDirect3DDevice9::CreateRenderTarget(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE,
                                              DWORD, BOOL, IDirect3DSurface9 **surface, HANDLE *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxSurface *s = nxCreateSurface(format, width, height);
     s->usage = D3DUSAGE_RENDERTARGET;
     *surface = (IDirect3DSurface9 *)s;
@@ -6013,7 +6080,7 @@ HRESULT IDirect3DDevice9::CreateRenderTarget(UINT width, UINT height, D3DFORMAT 
 
 HRESULT IDirect3DDevice9::CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE,
                                                     DWORD, BOOL, IDirect3DSurface9 **surface, HANDLE *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxSurface *s = nxCreateSurface(format, width, height);
     s->usage = D3DUSAGE_DEPTHSTENCIL;
     *surface = (IDirect3DSurface9 *)s;
@@ -6022,13 +6089,13 @@ HRESULT IDirect3DDevice9::CreateDepthStencilSurface(UINT width, UINT height, D3D
 
 HRESULT IDirect3DDevice9::CreateOffscreenPlainSurface(UINT width, UINT height, D3DFORMAT format, D3DPOOL,
                                                       IDirect3DSurface9 **surface, HANDLE *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     *surface = (IDirect3DSurface9 *)nxCreateSurface(format, width, height);
     return D3D_OK;
 }
 
 HRESULT IDirect3DDevice9::CreateVertexDeclaration(const D3DVERTEXELEMENT9 *elements, IDirect3DVertexDeclaration9 **decl)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxVDecl *d = nxAlloc<NxVDecl>();
     d->obj.type = (D3DRESOURCETYPE)100;
     UINT n = 0;
@@ -6062,7 +6129,7 @@ static void nxShaderTranslate(NxShader *s, const DWORD *code)
 }
 
 HRESULT IDirect3DDevice9::CreateVertexShader(const DWORD *code, IDirect3DVertexShader9 **shader)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxShader *s = nxAlloc<NxShader>();
     s->obj.type = (D3DRESOURCETYPE)101;
     nxShaderRead(s, code);
@@ -6073,7 +6140,7 @@ HRESULT IDirect3DDevice9::CreateVertexShader(const DWORD *code, IDirect3DVertexS
 }
 
 HRESULT IDirect3DDevice9::CreatePixelShader(const DWORD *code, IDirect3DPixelShader9 **shader)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxShader *s = nxAlloc<NxShader>();
     s->obj.type = (D3DRESOURCETYPE)102;
     nxShaderRead(s, code);
@@ -6084,7 +6151,7 @@ HRESULT IDirect3DDevice9::CreatePixelShader(const DWORD *code, IDirect3DPixelSha
 }
 
 HRESULT IDirect3DDevice9::CreateQuery(D3DQUERYTYPE type, IDirect3DQuery9 **query)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (!query) return D3D_OK; // supported-check form
     NxQuery *q = nxAlloc<NxQuery>();
     q->obj.type = (D3DRESOURCETYPE)103;
@@ -6093,8 +6160,8 @@ HRESULT IDirect3DDevice9::CreateQuery(D3DQUERYTYPE type, IDirect3DQuery9 **query
     return D3D_OK;
 }
 
-HRESULT IDirect3DDevice9::UpdateSurface(IDirect3DSurface9 *, const RECT *, IDirect3DSurface9 *, const POINT *) { nxDrawFlushPending(); return D3D_OK; }
-HRESULT IDirect3DDevice9::UpdateTexture(IDirect3DBaseTexture9 *, IDirect3DBaseTexture9 *) { nxDrawFlushPending(); return D3D_OK; }
+HRESULT IDirect3DDevice9::UpdateSurface(IDirect3DSurface9 *, const RECT *, IDirect3DSurface9 *, const POINT *) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
+HRESULT IDirect3DDevice9::UpdateTexture(IDirect3DBaseTexture9 *, IDirect3DBaseTexture9 *) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
 #ifndef D3DERR_NOTFOUND
 #define D3DERR_NOTFOUND ((HRESULT)0x88760866)
 #endif
@@ -6103,7 +6170,7 @@ HRESULT IDirect3DDevice9::UpdateTexture(IDirect3DBaseTexture9 *, IDirect3DBaseTe
 // back (screenshots). Stored top row first, so the rows already come out in
 // the order D3D9 hands them over.
 HRESULT IDirect3DDevice9::GetRenderTargetData(IDirect3DSurface9 *renderTarget, IDirect3DSurface9 *destSurface)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxSurface *src = (NxSurface *)renderTarget, *dst = (NxSurface *)destSurface;
     if (!src || !dst || !dst->bits || src->width != dst->width || src->height != dst->height
      || (dst->format != D3DFMT_A8R8G8B8 && dst->format != D3DFMT_X8R8G8B8)
@@ -6153,7 +6220,7 @@ static bool nxIsDepthFormat(D3DFORMAT fmt)
 HRESULT IDirect3DDevice9::StretchRect(IDirect3DSurface9 *srcSurface, const RECT *srcRect,
                                       IDirect3DSurface9 *dstSurface, const RECT *dstRect,
                                       D3DTEXTUREFILTERTYPE filter)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_nStretchRect;
     NxSurface *src = (NxSurface *)srcSurface, *dst = (NxSurface *)dstSurface;
     if (!src || !dst || !nxGlAcquire()) {
@@ -6201,7 +6268,7 @@ HRESULT IDirect3DDevice9::StretchRect(IDirect3DSurface9 *srcSurface, const RECT 
 }
 
 HRESULT IDirect3DDevice9::ColorFill(IDirect3DSurface9 *surface, const RECT *rect, D3DCOLOR color)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_nColorFill;
     NxSurface *s = (NxSurface *)surface;
     if (!s || !nxGlAcquire())
@@ -6226,7 +6293,7 @@ HRESULT IDirect3DDevice9::ColorFill(IDirect3DSurface9 *surface, const RECT *rect
 // thread that owns the context. No reference is taken, as with textures and
 // streams: the engine keeps every target alive for as long as it is set.
 HRESULT IDirect3DDevice9::SetRenderTarget(DWORD index, IDirect3DSurface9 *renderTarget)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     if (index) {
         // Multiple render targets. Nothing the menus draw uses them, and the
@@ -6251,7 +6318,7 @@ HRESULT IDirect3DDevice9::SetRenderTarget(DWORD index, IDirect3DSurface9 *render
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::GetRenderTarget(DWORD index, IDirect3DSurface9 **renderTarget)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (!renderTarget)
         return D3DERR_INVALIDCALL;
     NxSurface *s = index ? nullptr : (s_rt ? s_rt : s_device.backBuffer);
@@ -6262,13 +6329,13 @@ HRESULT IDirect3DDevice9::GetRenderTarget(DWORD index, IDirect3DSurface9 **rende
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::SetDepthStencilSurface(IDirect3DSurface9 *depthStencil)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     s_ds = (NxSurface *)depthStencil;
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::GetDepthStencilSurface(IDirect3DSurface9 **depthStencil)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (!depthStencil)
         return D3DERR_INVALIDCALL;
     *depthStencil = (IDirect3DSurface9 *)s_ds;
@@ -6277,11 +6344,11 @@ HRESULT IDirect3DDevice9::GetDepthStencilSurface(IDirect3DSurface9 **depthStenci
     nxAddRef(s_ds);
     return D3D_OK;
 }
-HRESULT IDirect3DDevice9::BeginScene() { nxDrawFlushPending(); ++s_nBeginScene; return D3D_OK; }
-HRESULT IDirect3DDevice9::EndScene() { nxDrawFlushPending(); return D3D_OK; }
+HRESULT IDirect3DDevice9::BeginScene() { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); ++s_nBeginScene; return D3D_OK; }
+HRESULT IDirect3DDevice9::EndScene() { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
 HRESULT IDirect3DDevice9::Clear(
     DWORD rectCount, const D3DRECT *rects, DWORD flags, D3DCOLOR color, float depth, DWORD stencil)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nClear;
     s_lastClearColor = color;
@@ -6372,14 +6439,14 @@ HRESULT IDirect3DDevice9::Clear(
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::SetViewport(const D3DVIEWPORT9 *viewport)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     if (viewport)
         s_vp = *viewport;
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::GetViewport(D3DVIEWPORT9 *viewport)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (viewport)
         *viewport = s_vp;
     return D3D_OK;
@@ -6389,7 +6456,7 @@ HRESULT IDirect3DDevice9::GetViewport(D3DVIEWPORT9 *viewport)
 // this D3DRS enum does not define, and dropping it is what the old no-op did
 // to all of them.
 HRESULT IDirect3DDevice9::SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetRenderState;
     if ((unsigned)state < NX_RS_COUNT)
@@ -6400,7 +6467,7 @@ HRESULT IDirect3DDevice9::SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
 // everything was safe only while nothing was tracked; with a state file in
 // place it would be the one answer guaranteed to disagree with the draw.
 HRESULT IDirect3DDevice9::GetRenderState(D3DRENDERSTATETYPE state, DWORD *value)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (value)
         *value = (unsigned)state < NX_RS_COUNT ? s_rs[state] : 0;
     return D3D_OK;
@@ -6410,7 +6477,7 @@ HRESULT IDirect3DDevice9::GetRenderState(D3DRENDERSTATETYPE state, DWORD *value)
 // certainly ours. No reference is taken, for the same reason SetStreamSource
 // takes none -- the engine holds every bound image alive itself.
 HRESULT IDirect3DDevice9::SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetTexture;
     if (stage >= NX_VTX_SAMPLER_STAGE0 && stage < NX_VTX_SAMPLER_STAGE0 + (unsigned)NX_SHADER_VS_SAMPLERS) {
@@ -6441,13 +6508,13 @@ HRESULT IDirect3DDevice9::SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture
     s_samplerTex[stage] = t;
     return D3D_OK;
 }
-HRESULT IDirect3DDevice9::SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE, DWORD) { nxDrawFlushPending(); return D3D_OK; }
+HRESULT IDirect3DDevice9::SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE, DWORD) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
 // Recorded per slot and turned into sampler object parameters at the next
 // draw that samples through the slot (nxGlApplySampler). The vertex texture
 // slots, D3DVERTEXTEXTURESAMPLER0 and up, sit far above the sixteen pixel
 // ones, and nothing drawn yet reads them.
 HRESULT IDirect3DDevice9::SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     if (sampler < NX_MAX_SAMPLERS && (unsigned)type < NX_SAMP_COUNT
      && s_samp[sampler][type] != value) {
@@ -6457,13 +6524,13 @@ HRESULT IDirect3DDevice9::SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE typ
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::SetScissorRect(const RECT *rect)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     if (rect)
         s_scissor = *rect;
     return D3D_OK;
 }
-HRESULT IDirect3DDevice9::DrawPrimitive(D3DPRIMITIVETYPE, UINT, UINT) { nxDrawFlushPending(); ++s_nDrawPrim; return D3D_OK; }
+HRESULT IDirect3DDevice9::DrawPrimitive(D3DPRIMITIVETYPE, UINT, UINT) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); ++s_nDrawPrim; return D3D_OK; }
 // MinVertexIndex and NumVertices are dropped: they describe the range for the
 // driver to validate or copy, and glDrawElementsBaseVertex needs neither.
 HRESULT IDirect3DDevice9::DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT baseVertexIndex,
@@ -6473,19 +6540,19 @@ HRESULT IDirect3DDevice9::DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT baseVe
     nxGlDrawIndexed(type, baseVertexIndex, startIndex, primCount);
     return D3D_OK;
 }
-HRESULT IDirect3DDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE, UINT, const void *, UINT) { nxDrawFlushPending(); ++s_nDrawPrimUP; return D3D_OK; }
+HRESULT IDirect3DDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE, UINT, const void *, UINT) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); ++s_nDrawPrimUP; return D3D_OK; }
 // The three bindings the draw path reads back. None of them takes a reference:
 // the engine holds every one of these alive for as long as it is bound, and a
 // reference taken here would only change when the object dies, not whether.
 HRESULT IDirect3DDevice9::SetVertexDeclaration(IDirect3DVertexDeclaration9 *decl)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     s_vdecl = (NxVDecl *)decl;
     return D3D_OK;
 }
-HRESULT IDirect3DDevice9::SetFVF(DWORD) { nxDrawFlushPending(); return D3D_OK; }
+HRESULT IDirect3DDevice9::SetFVF(DWORD) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
 HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9 *shader)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetVertexShader;
     s_vs = (NxShader *)shader;
@@ -6494,7 +6561,7 @@ HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9 *shader)
 // The shader itself is discarded, but its constants are not: four consecutive
 // registers out of this file are the transform the flat-colour program uses.
 HRESULT IDirect3DDevice9::SetVertexShaderConstantF(UINT startRegister, const float *data, UINT count)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeConstGen;   // T5Jool: draw-merge census
     if (!data)
         return D3D_OK;
@@ -6531,7 +6598,7 @@ HRESULT IDirect3DDevice9::SetVertexShaderConstantF(UINT startRegister, const flo
 }
 // Kept only so the draw path can ask which samplers it declares.
 HRESULT IDirect3DDevice9::SetPixelShader(IDirect3DPixelShader9 *shader)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetPixelShader;
     s_ps = (NxShader *)shader;
@@ -6539,7 +6606,7 @@ HRESULT IDirect3DDevice9::SetPixelShader(IDirect3DPixelShader9 *shader)
 }
 // Recorded like the vertex file; a translated pixel shader reads it as psc[].
 HRESULT IDirect3DDevice9::SetPixelShaderConstantF(UINT startRegister, const float *data, UINT count)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeConstGen;   // T5Jool: draw-merge census
     if (!data)
         return D3D_OK;
@@ -6557,7 +6624,7 @@ HRESULT IDirect3DDevice9::SetPixelShaderConstantF(UINT startRegister, const floa
 }
 HRESULT IDirect3DDevice9::SetStreamSource(UINT streamNumber, IDirect3DVertexBuffer9 *vb,
                                           UINT offsetInBytes, UINT stride)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetStreamSource;
     if (streamNumber < NX_MAX_STREAMS) {
@@ -6568,13 +6635,13 @@ HRESULT IDirect3DDevice9::SetStreamSource(UINT streamNumber, IDirect3DVertexBuff
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::SetIndices(IDirect3DIndexBuffer9 *ib)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     ++s_nSetIndices;
     s_indexBuf = (NxBuffer *)ib;
     return D3D_OK;
 }
-HRESULT IDirect3DDevice9::EvictManagedResources() { nxDrawFlushPending(); return D3D_OK; }
+HRESULT IDirect3DDevice9::EvictManagedResources() { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
 
 // ===========================================================================
 // IDirect3DSwapChain9
@@ -6801,7 +6868,7 @@ static void nxGlGpuTimerBegin(void)
 #endif
 
 HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const void *, DWORD flags)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     if (!s_glReportDvar)
         s_glReportDvar = _Dvar_RegisterBool("nx_glreport", false, 0,
                                             "Full [nx-gl] report every 60 frames (causes a hitch each time)");
@@ -6866,6 +6933,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
         printf("[nx-trace] ===== frame %u: every draw, clear and blit in order =====\n",
                s_nSwapPresent + 1);
     }
+    nxFramePacingNote((s_nSwapPresent % 600) == 1, s_frame.draws);
     nxMergeCensusFrame((s_nSwapPresent % 600) == 1);
     memset(&s_frame, 0, sizeof(s_frame));   // the next frame starts here
 
@@ -7061,7 +7129,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
     return D3D_OK;
 }
 HRESULT IDirect3DSwapChain9::GetBackBuffer(UINT, D3DBACKBUFFER_TYPE, IDirect3DSurface9 **surface)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     return s_device.backBuffer
         ? (nxAddRef(s_device.backBuffer), *surface = (IDirect3DSurface9 *)s_device.backBuffer, D3D_OK)
         : D3DERR_INVALIDCALL;
@@ -7071,7 +7139,7 @@ HRESULT IDirect3DSwapChain9::GetBackBuffer(UINT, D3DBACKBUFFER_TYPE, IDirect3DSu
 // IDirect3DSurface9
 // ===========================================================================
 HRESULT IDirect3DSurface9::LockRect(D3DLOCKED_RECT *lockedRect, const RECT *rect, DWORD)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxSurface *s = (NxSurface *)this;
     UINT bpp = nxIsDXT(s->format) ? 0 : nxBytesPerPixel(s->format);
     lockedRect->Pitch = (INT)s->pitch;
@@ -7082,7 +7150,7 @@ HRESULT IDirect3DSurface9::LockRect(D3DLOCKED_RECT *lockedRect, const RECT *rect
     return D3D_OK;
 }
 HRESULT IDirect3DSurface9::UnlockRect()
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     // A surface from GetSurfaceLevel/GetCubeMapSurface points straight at its
     // texture's level bits, so writing through it is the texture changing.
     NxSurface *s = (NxSurface *)this;
@@ -7091,7 +7159,7 @@ HRESULT IDirect3DSurface9::UnlockRect()
     return D3D_OK;
 }
 HRESULT IDirect3DSurface9::GetDesc(D3DSURFACE_DESC *desc)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxSurface *s = (NxSurface *)this;
     memset(desc, 0, sizeof(*desc));
     desc->Format = s->format;
@@ -7105,12 +7173,12 @@ HRESULT IDirect3DSurface9::GetDesc(D3DSURFACE_DESC *desc)
 // textures
 // ===========================================================================
 DWORD IDirect3DBaseTexture9::GetLevelCount()
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     return ((NxTexture *)this)->levels;
 }
 
 HRESULT IDirect3DTexture9::LockRect(UINT level, D3DLOCKED_RECT *lockedRect, const RECT *rect, DWORD)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = (NxTexture *)this;
     if (level >= t->levels) level = t->levels - 1;
     UINT pitch, size;
@@ -7127,19 +7195,19 @@ HRESULT IDirect3DTexture9::LockRect(UINT level, D3DLOCKED_RECT *lockedRect, cons
 // for the draw path, which is the one place the context is ours -- and for a
 // texture that is never drawn with, it never comes.
 HRESULT IDirect3DTexture9::UnlockRect(UINT)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     nxTexMarkDirty((NxTexture *)this);
     return D3D_OK;
 }
 HRESULT IDirect3DTexture9::GetSurfaceLevel(UINT level, IDirect3DSurface9 **surface)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = (NxTexture *)this;
     if (level >= t->levels) level = t->levels - 1;
     *surface = (IDirect3DSurface9 *)nxTextureSurface(t, 0, level);
     return D3D_OK;
 }
 HRESULT IDirect3DTexture9::GetLevelDesc(UINT level, D3DSURFACE_DESC *desc)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = (NxTexture *)this;
     if (level >= t->levels) level = t->levels - 1;
     memset(desc, 0, sizeof(*desc));
@@ -7150,14 +7218,14 @@ HRESULT IDirect3DTexture9::GetLevelDesc(UINT level, D3DSURFACE_DESC *desc)
     return D3D_OK;
 }
 HRESULT IDirect3DTexture9::AddDirtyRect(const RECT *)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     nxTexMarkDirty((NxTexture *)this);
     return D3D_OK;
 }
 
 HRESULT IDirect3DCubeTexture9::LockRect(D3DCUBEMAP_FACES face, UINT level, D3DLOCKED_RECT *lockedRect,
                                         const RECT *, DWORD)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = (NxTexture *)this;
     if (level >= t->levels) level = t->levels - 1;
     UINT f = (UINT)face < t->faces ? (UINT)face : 0;
@@ -7168,16 +7236,16 @@ HRESULT IDirect3DCubeTexture9::LockRect(D3DCUBEMAP_FACES face, UINT level, D3DLO
     return D3D_OK;
 }
 HRESULT IDirect3DCubeTexture9::UnlockRect(D3DCUBEMAP_FACES, UINT)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     nxTexMarkDirty((NxTexture *)this);
     return D3D_OK;
 }
 HRESULT IDirect3DCubeTexture9::GetLevelDesc(UINT level, D3DSURFACE_DESC *desc)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     return ((IDirect3DTexture9 *)this)->GetLevelDesc(level, desc);
 }
 HRESULT IDirect3DCubeTexture9::GetCubeMapSurface(D3DCUBEMAP_FACES face, UINT level, IDirect3DSurface9 **surface)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = (NxTexture *)this;
     if (level >= t->levels) level = t->levels - 1;
     *surface = (IDirect3DSurface9 *)nxTextureSurface(t, (UINT)face, level);
@@ -7185,7 +7253,7 @@ HRESULT IDirect3DCubeTexture9::GetCubeMapSurface(D3DCUBEMAP_FACES face, UINT lev
 }
 
 HRESULT IDirect3DVolumeTexture9::LockBox(UINT level, D3DLOCKED_BOX *lockedBox, const D3DBOX *, DWORD)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = (NxTexture *)this;
     if (level >= t->levels) level = t->levels - 1;
     UINT pitch, size;
@@ -7196,12 +7264,12 @@ HRESULT IDirect3DVolumeTexture9::LockBox(UINT level, D3DLOCKED_BOX *lockedBox, c
     return D3D_OK;
 }
 HRESULT IDirect3DVolumeTexture9::UnlockBox(UINT)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     nxTexMarkDirty((NxTexture *)this);
     return D3D_OK;
 }
 HRESULT IDirect3DVolumeTexture9::GetLevelDesc(UINT level, D3DVOLUME_DESC *desc)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxTexture *t = (NxTexture *)this;
     if (level >= t->levels) level = t->levels - 1;
     memset(desc, 0, sizeof(*desc));
@@ -7233,19 +7301,22 @@ static void nxBufferLockRange(NxBuffer *b, UINT offset, UINT size, DWORD flags)
 }
 
 HRESULT IDirect3DVertexBuffer9::Lock(UINT offset, UINT size, void **data, DWORD flags)
-{ nxDrawFlushPending();
+{
+    // An append (NOOVERWRITE) leaves what a held draw reads untouched: keep it held.
+    if (!(flags & D3DLOCK_NOOVERWRITE) || (flags & D3DLOCK_DISCARD))
+        nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxBuffer *b = (NxBuffer *)this;
     nxBufferLockRange(b, offset, size, flags);
     *data = (BYTE *)b->bits + offset;
     return D3D_OK;
 }
 HRESULT IDirect3DVertexBuffer9::Unlock()
-{ nxDrawFlushPending();
+{
     nxGlBufferDirty((NxBuffer *)this, GL_ARRAY_BUFFER);
     return D3D_OK;
 }
 HRESULT IDirect3DVertexBuffer9::GetDesc(D3DVERTEXBUFFER_DESC *desc)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxBuffer *b = (NxBuffer *)this;
     memset(desc, 0, sizeof(*desc));
     desc->Format = D3DFMT_VERTEXDATA;
@@ -7257,19 +7328,22 @@ HRESULT IDirect3DVertexBuffer9::GetDesc(D3DVERTEXBUFFER_DESC *desc)
 }
 
 HRESULT IDirect3DIndexBuffer9::Lock(UINT offset, UINT size, void **data, DWORD flags)
-{ nxDrawFlushPending();
+{
+    // An append (NOOVERWRITE) leaves what a held draw reads untouched: keep it held.
+    if (!(flags & D3DLOCK_NOOVERWRITE) || (flags & D3DLOCK_DISCARD))
+        nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxBuffer *b = (NxBuffer *)this;
     nxBufferLockRange(b, offset, size, flags);
     *data = (BYTE *)b->bits + offset;
     return D3D_OK;
 }
 HRESULT IDirect3DIndexBuffer9::Unlock()
-{ nxDrawFlushPending();
+{
     nxGlBufferDirty((NxBuffer *)this, GL_ELEMENT_ARRAY_BUFFER);
     return D3D_OK;
 }
 HRESULT IDirect3DIndexBuffer9::GetDesc(D3DINDEXBUFFER_DESC *desc)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxBuffer *b = (NxBuffer *)this;
     memset(desc, 0, sizeof(*desc));
     desc->Format = b->format;
@@ -7283,7 +7357,7 @@ HRESULT IDirect3DIndexBuffer9::GetDesc(D3DINDEXBUFFER_DESC *desc)
 // declarations / queries
 // ===========================================================================
 HRESULT IDirect3DVertexDeclaration9::GetDeclaration(D3DVERTEXELEMENT9 *decl, UINT *numElements)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     NxVDecl *d = (NxVDecl *)this;
     if (decl)
         memcpy(decl, d->elements, d->count * sizeof(D3DVERTEXELEMENT9));
@@ -7291,16 +7365,16 @@ HRESULT IDirect3DVertexDeclaration9::GetDeclaration(D3DVERTEXELEMENT9 *decl, UIN
     return D3D_OK;
 }
 
-HRESULT IDirect3DQuery9::Issue(DWORD) { nxDrawFlushPending(); return D3D_OK; }
+HRESULT IDirect3DQuery9::Issue(DWORD) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
 HRESULT IDirect3DQuery9::GetData(void *data, DWORD size, DWORD)
-{ nxDrawFlushPending();
+{ nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     // Queries complete immediately: EVENT fences signal, OCCLUSION returns 0
     // visible pixels (coronas/sun flares read this).
     if (data && size >= 4)
         memset(data, 0, size);
     return S_OK;
 }
-DWORD IDirect3DQuery9::GetDataSize() { nxDrawFlushPending(); return 4; }
+DWORD IDirect3DQuery9::GetDataSize() { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return 4; }
 
 // ===========================================================================
 // D3DX subset + perf markers
