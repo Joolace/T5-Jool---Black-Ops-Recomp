@@ -8344,14 +8344,10 @@ void __cdecl IsProfileSignedIn(int localClientNum, itemDef_s *item, OperandStack
     {
         __debugbreak();
     }
-#ifdef KISAK_SP
-    // T5Jool: the local profile is always the player's. Retail showed SAVE AND QUIT in the
-    // pause menu (ui/objective_info.menu) only to a signed-in profile, and no Live sign-in
-    // exists here, so it stayed hidden. Checkpoints are written to disk as they are made.
-    result.internals.intVal = 1;
-#else
+    // T5Jool: left as retail in SP too. A signed-in profile makes the menus ask for a console
+    // storage device (and SAVE AND QUIT fail with PLATFORM_SAVE_ERROR); checkpoints are written
+    // to disk as they are made, so the plain Quit keeps them.
     result.internals.intVal = controllerIndex < 0 || GamerProfile_IsProfileLoggedIn(controllerIndex);
-#endif
     AddOperandToStack(dataStack, &result);
 }
 

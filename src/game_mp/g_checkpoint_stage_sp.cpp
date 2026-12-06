@@ -255,7 +255,11 @@ bool G_CheckpointApplyServer_SP(const checkpoint::Image& image,const checkpoint:
         SV_LocateGameData(level.gentities,level.num_entities,sizeof(gentity_s),&level.clients[0].ps,sizeof(gclient_s),level.actors,sizeof(actor_s),G_GetAnimCommandsBase_SP(),sizeof(AnimCommand_SP));
         GScr_ResetChangeLevel_SP();level.initializing=0;level.loading=0;bgs=nullptr;liveReferences=std::move(refs);
         svs.time=level.time;svs.snapFlagServerBit^=4;svs.nextCachedSnapshotEntities=svs.nextCachedSnapshotClients=svs.nextCachedSnapshotFrames=0;SV_InitSnapshot();
-        for(int i=0;i<level.maxclients;++i){auto& client=svs.clients[i];client.header.deltaMessage=-1;client.nextSnapshotTime=svs.time;client.lastSnapshotTime=-1;client.acknowledgedAnimCommandTime=-1;client.lastUsercmd.serverTime=0;}
+        for(int i=0;i<level.maxclients;++i){auto& client=svs.clients[i];client.header.deltaMessage=-1;client.nextSnapshotTime=svs.time;client.lastSnapshotTime=-1;client.acknowledgedAnimCommandTime=-1;client.lastUsercmd.serverTime=0;
+            // T5Jool: a checkpoint from disk moves svs.time forward by the minutes played before it was
+            // saved; the client's packet and connect times stay on the old clock, so SV_CheckTimeouts
+            // dropped it and the client reloaded the game state over and over. Restart them now.
+            client.lastPacketTime=client.lastConnectTime=svs.time;client.nextReliableTime=0;client.timeoutCount=0;}
         Com_Printf(15,"CHECKPOINT_RESTORE_PHASE server_ready time=%i health=%i\n",level.time,g_entities[0].health);return true;
     }catch(const std::exception& e){bgs=nullptr;error=e.what();return false;}
 }
