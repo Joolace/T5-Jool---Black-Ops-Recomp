@@ -23,6 +23,7 @@
 #include <qcommon/common.h>
 #include <server_mp/sv_main_mp.h>
 #include <universal/dvar.h>
+#include <sound/snd_bank.h>
 #include <qcommon/cmd.h>
 #include <server_mp/sv_init_mp.h>
 #include <win32/win_shared.h>
@@ -143,6 +144,31 @@ const char *WeaponName(int index)
     return v && v->szInternalName ? v->szInternalName : "";
 }
 
+// Weapons this map really has. The weapon table of a Zombies map lists more than its zone loads:
+// the AK-47 in Kino der Toten is registered, but its fire sounds are not there, so it fired in
+// silence. A weapon counts when its fire sound resolves (or it has none). Worked out once per map.
+std::vector<char> s_avail;
+std::string s_availMap;
+bool Available(int index)
+{
+    const std::string map = Dvar_GetString("mapname");
+    const int n = NumWeapons();
+    if (map != s_availMap || (int)s_avail.size() != n)
+    {
+        s_availMap = map;
+        s_avail.assign(n, 0);
+        for (int i = 1; i < n; ++i)
+        {
+            if (!WeaponName(i)[0] || !BG_CanPlayerHaveWeapon(i))
+                continue;
+            const WeaponDef *def = BG_GetWeaponDef(i);
+            const char *fire = def ? (def->fireSoundPlayer && def->fireSoundPlayer[0] ? def->fireSoundPlayer : def->fireSound) : nullptr;
+            s_avail[i] = !fire || !fire[0] || !SND_Active() || SND_FindAlias(fire) != nullptr;
+        }
+    }
+    return index > 0 && index < n && s_avail[index];
+}
+
 void Build(gentity_s *ent)
 {
     s_rows.clear();
@@ -181,10 +207,9 @@ void Build(gentity_s *ent)
         int shown = 0, i = s_giveFirst;
         for (; i < n && shown < per; ++i)
         {
-            const char *name = WeaponName(i);
-            if (!name[0] || !BG_CanPlayerHaveWeapon(i))
+            if (!Available(i))
                 continue;
-            add(name, "", GIVE_WEAPON + i);
+            add(WeaponName(i), "", GIVE_WEAPON + i);
             ++shown;
         }
         if (s_giveFirst > 1) add("Previous", "<", GIVE_PREV);
@@ -271,7 +296,7 @@ void Activate(gentity_s *ent, int id, int dir)
         const size_t zm = base.rfind("_zm");
         const std::string up = zm != std::string::npos ? base.substr(0, zm) + "_upgraded_zm" : base + "_upgraded";
         const int index = BG_GetWeaponIndexForName(up.c_str());
-        if (index <= 0) { Notice("No Pack-a-Punch version of this weapon on this map"); return; }
+        if (index <= 0 || !Available(index)) { Notice("No Pack-a-Punch version of this weapon on this map"); return; }
         BG_TakePlayerWeapon(&ent->client->ps, cur);
         Give(ent, index);
         return;
@@ -288,7 +313,7 @@ void Activate(gentity_s *ent, int id, int dir)
         // back by one page: walk down until eight weapons are behind
         int i = s_giveFirst - 1, count = 0;
         for (; i > 1 && count < 8; --i)
-            if (WeaponName(i)[0] && BG_CanPlayerHaveWeapon(i)) ++count;
+            if (Available(i)) ++count;
         s_giveFirst = i < 1 ? 1 : i;
         s_cursor = 0;
         return;
@@ -297,7 +322,7 @@ void Activate(gentity_s *ent, int id, int dir)
     {
         int i = s_giveFirst, count = 0;
         for (; i < NumWeapons() && count < 8; ++i)
-            if (WeaponName(i)[0] && BG_CanPlayerHaveWeapon(i)) ++count;
+            if (Available(i)) ++count;
         s_giveFirst = i;
         s_cursor = 0;
         return;
