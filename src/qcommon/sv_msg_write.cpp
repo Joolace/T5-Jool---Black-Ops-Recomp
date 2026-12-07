@@ -15,13 +15,20 @@ const NetFieldList *__cdecl MSG_GetStateFieldListForEntityType(int eType, bool i
 
     if ( !offsetsTested )
     {
+#ifndef T5_POSIX
+        // T5Jool: a developer check (overlapping net fields, printed with their names) run on the first
+        // snapshot of a Multiplayer match. On a Snapdragon 7+ Gen 3 the first snapshot crashed in strlen
+        // under MSG_WriteEntityDeltaForEType, twice, on 0.17 and 0.18; the tables are fixed data.
         MSG_CheckForDuplicateOffsets();
+#endif
         offsetsTested = 1;
     }
     if ( isDemoSnapshot )
         return Demo_GetStateFieldListForEntityType(eType);
     if ( eType > 21 )
         v3 = 21;
+    else if ( eType < 0 )
+        v3 = 21;   // T5Jool: a negative type indexed before the table
     else
         v3 = eType;
     return &s_entityNetFieldList[v3];

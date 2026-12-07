@@ -51,6 +51,7 @@
 - **Empty game files stop the launch** instead of showing their warning behind a game that then quits with "Missing game file"; "Play anyway" is still there. The warning recognizes the Switch version's (OpenBLOPS-NX) folder, whose zones are emptied after its own conversion, and explains to copy the zone folder from the PC instead
 
 ### Fixes
+- **Crash when a Multiplayer match starts** (seen on a Snapdragon 7+ Gen 3): a developer check of the network tables, run on the first update sent to the players, is skipped
 - **Crash in Kino der Toten while looking at something you can use**: a use hint with no text crashed while the game measured it (seen on a Snapdragon 7+ Gen 3)
 
 ### Known issues and in progress
