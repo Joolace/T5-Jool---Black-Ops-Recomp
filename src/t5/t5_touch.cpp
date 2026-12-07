@@ -40,7 +40,7 @@ extern "C" void bo1_inject_mouse_delta(int dx, int dy); // sdl_user32.cpp (dentr
 namespace
 {
 const dvar_s *bo1_touch, *bo1_touch_opacity, *bo1_touch_scale, *bo1_touch_look, *bo1_touch_autohide, *bo1_touch_smooth,
-    *bo1_touch_button_look, *bo1_touch_adsfire;
+    *bo1_touch_button_look, *bo1_touch_adsfire, *bo1_touch_sticks;
 
 enum Role
 {
@@ -68,6 +68,8 @@ enum Icon
     ICON_LEFT,
     ICON_RIGHT,
     ICON_ADSFIRE, // T5Jool: aim and fire with one finger (as on phone shooters)
+    ICON_L3,      // T5Jool: optional stick clicks (bo1_touch_sticks), a ring with the label drawn over it
+    ICON_R3,
     ICON_COUNT
 };
 
@@ -104,6 +106,9 @@ const Button s_buttons[] = {
     { ICON_RIGHT, XINPUT_GAMEPAD_DPAD_RIGHT, 0, -186, 158, 24, true, false },
     // T5Jool: aim + fire: holds the aim at once and fires once the sights are nearly up
     { ICON_ADSFIRE, 0, 3, 330, 380, 40, false, true },
+    // T5Jool: optional L3 / R3 (bo1_touch_sticks). Added at the end so saved layouts keep their indices.
+    { ICON_L3, XINPUT_GAMEPAD_LEFT_THUMB, 0, -250, 470, 30, false, false },
+    { ICON_R3, XINPUT_GAMEPAD_RIGHT_THUMB, 0, 500, 230, 30, false, false },
 };
 const int BUTTON_COUNT = (int)(sizeof(s_buttons) / sizeof(s_buttons[0]));
 
@@ -300,6 +305,8 @@ void StickHint(float *x, float *y)
 // T5Jool: AIM+FIRE is optional (launcher: Touch and gyro), off by default
 bool ButtonShown(int i)
 {
+    if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3)
+        return bo1_touch_sticks && bo1_touch_sticks->current.enabled;
     return s_buttons[i].icon != ICON_ADSFIRE || (bo1_touch_adsfire && bo1_touch_adsfire->current.enabled);
 }
 
@@ -511,6 +518,10 @@ float IconDist(int icon, float x, float y)
         U(Seg(x, y, 0, -0.62f, 0, -0.4f) - 0.045f);
         U(Seg(x, y, 0, 0.4f, 0, 0.62f) - 0.045f);
         U(sqrtf(x * x + y * y) - 0.24f);
+        break;
+    case ICON_L3:
+    case ICON_R3: // a stick seen from above; the label goes over it
+        U(Ring(x, y, 0.66f, 0.05f));
         break;
     case ICON_PAUSE:
         U(Box(x, y, -0.25f, 0, 0.11f, 0.42f));
@@ -783,6 +794,7 @@ void BO1Touch_Init()
                                                 "T5Jool: dragging on Fire / Aim also turns the camera");
     bo1_touch_adsfire = _Dvar_RegisterBool("bo1_touch_adsfire", false, 1u,
                                             "T5Jool: AIM+FIRE touch button (aims, then fires, with one finger)");
+    bo1_touch_sticks = _Dvar_RegisterBool("bo1_touch_sticks", false, 1u, "T5Jool: L3 and R3 touch buttons (stick clicks)");
     bo1_touch_smooth = _Dvar_RegisterFloat("bo1_touch_smooth", 0.5f, 0.0f, 2.0f, 1u, "T5Jool: touch aim smoothing (0 = off)");
     bo1_touch_autohide = _Dvar_RegisterBool("bo1_touch_autohide", true, 1u, "T5Jool: nasconde i comandi touch quando si usa un controller");
 }
@@ -1190,7 +1202,7 @@ void BO1Touch_Draw(int localClientNum)
                                                  "t5jool_touch_crouch", "t5jool_touch_switch", "t5jool_touch_knife", "t5jool_touch_nade",
                                                  "t5jool_touch_tact", "t5jool_touch_pause", "t5jool_touch_score",
                                                  "t5jool_touch_up", "t5jool_touch_down", "t5jool_touch_left", "t5jool_touch_right",
-                                                 "t5jool_touch_adsfire" };
+                                                 "t5jool_touch_adsfire", "t5jool_touch_l3", "t5jool_touch_r3" };
         for (int i = 0; i < ICON_COUNT; ++i)
             s_icons[i].image = MakeImage(TEX_ICON, i, names[i]);
     }
@@ -1285,6 +1297,20 @@ void BO1Touch_Draw(int localClientNum)
         Circle(ring, cx, cy, rr, (s_buttons[i].icon == ICON_FIRE || s_buttons[i].icon == ICON_ADSFIRE) && !pressed ? edgeFire : edge);
         Material *im = Mat(s_icons[s_buttons[i].icon], "t5jool_touch_icon");
         Circle(im, cx, cy, rr, icon);
+        if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3)
+        {
+            static Font_s *font;
+            if (!font)
+                font = R_RegisterFont("fonts/normalFont", 0);
+            if (font)
+            {
+                const char *label = s_buttons[i].icon == ICON_L3 ? "L3" : "R3";
+                const int fh = R_TextHeight(font);
+                const float px = 0.75f * rr, sc = fh > 0 ? px / (float)fh : 1.0f;
+                const float tw = (float)R_TextWidth(label, 0x7FFFFFFF, font) * sc;
+                R_AddCmdDrawText((char *)label, 0x7FFFFFFF, font, cx - tw * 0.5f, cy + px * 0.38f, sc, sc, 0.0f, icon, 0);
+            }
+        }
     }
     // levetta: base dove la si tocca, oppure un suggerimento fisso in basso a sinistra
     const float stickR = StickRadius();

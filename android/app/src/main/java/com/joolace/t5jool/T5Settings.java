@@ -85,6 +85,7 @@ final class T5Settings {
     int touchSmooth = 50; // 0..100 (bo1_touch_smooth = /100)
     boolean touchButtonLook = true; // bo1_touch_button_look: dragging on Fire / Aim turns the camera
     boolean touchAdsFire = false;   // bo1_touch_adsfire: the AIM+FIRE button
+    boolean touchSticks = false;    // bo1_touch_sticks: L3 and R3 buttons
     boolean modMenu = false;        // bo1_modmenu: the built-in mod menu, installed from Settings > Mods
     String camo = "";               // weapon camo by name ("" = keep the game's, "Off", a built-in or a camos/ file name)
     int fov = 65;       // 65 = impostazione del gioco, fino a 120
@@ -220,6 +221,7 @@ final class T5Settings {
         s.touchSmooth = Math.max(0, Math.min(100, p.getInt("touchSmooth", 50)));
         s.touchButtonLook = p.getBoolean("touchButtonLook", true);
         s.touchAdsFire = p.getBoolean("touchAdsFire", false);
+        s.touchSticks = p.getBoolean("touchSticks", false);
         s.modMenu = p.getBoolean("modMenu", false);
         s.camo = p.getString("camo", "");
         s.fov = Math.max(65, Math.min(120, p.getInt("fov", 65)));
@@ -280,6 +282,7 @@ final class T5Settings {
             .putInt("touchSmooth", touchSmooth)
             .putBoolean("touchButtonLook", touchButtonLook)
             .putBoolean("touchAdsFire", touchAdsFire)
+            .putBoolean("touchSticks", touchSticks)
             .putBoolean("modMenu", modMenu)
             .putString("camo", camo)
             .putString("extraArgs", extraArgs)
@@ -434,6 +437,7 @@ final class T5Settings {
         set(a, "bo1_touch_smooth", String.valueOf(touchSmooth / 100.0f));
         set(a, "bo1_touch_button_look", touchButtonLook ? "1" : "0");
         set(a, "bo1_touch_adsfire", touchAdsFire ? "1" : "0");
+        set(a, "bo1_touch_sticks", touchSticks ? "1" : "0");
         set(a, "bo1_modmenu", modMenu ? "1" : "0");
         // the camo's index as the game numbers them (T5_CamoCount: Off, built-ins, then camos/ sorted)
         if (camo != null && !camo.isEmpty()) {

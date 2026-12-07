@@ -1491,6 +1491,9 @@ public class LauncherActivity extends Activity {
         toggle("AIM+FIRE button", "One button that aims down the sights and then fires on its own, as in phone shooters. "
             + "Move or resize it in the layout editor", mSettings.touchAdsFire,
             v -> mSettings.touchAdsFire = v != 0);
+        toggle("L3 and R3 buttons", "Two extra buttons for the stick clicks, for mods and menus that use them. "
+            + "Sprint and melee still work as before. Move or resize them in the layout editor", mSettings.touchSticks,
+            v -> mSettings.touchSticks = v != 0);
         section("GYRO AIMING", "Aim by moving the device");
         choice("Gyro aiming", null, T5Settings.GYRO_LABELS, Math.max(0, Math.min(2, mSettings.gyro)), which -> mSettings.gyro = which);
         if (mSettings.gyro != 0) {
