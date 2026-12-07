@@ -11,6 +11,12 @@
 #include <universal/dvar.h>
 #include <cstring>
 #include <t5/t5_camo.h>
+#ifdef T5_POSIX
+#include <bgame/bg_weapons.h>
+#include <bgame/bg_weapons_def.h>
+#include <xanim/xmodel.h>
+#include <unordered_set>
+#endif
 // T5Jool camos (Jool Menu > Weapons > Camo, bo1_camo; src/t5/t5_camo.cpp): only the weapon's colour map
 // in first person is swapped, its normal and specular maps stay.
 // Black Ops weapon materials already have a camo slot: colorDetailMap holds the camo tile
@@ -27,14 +33,55 @@ static bool T5_HasCamoSlot(const Material *material)
         if (material->textureTable[i].nameHash == kColorDetailMap) return true;
     return false;
 }
-static int T5_CamoSlot(const Material *material, unsigned nameHash)
+static int T5_CamoSlot(const Material *material, unsigned nameHash, int semantic = -1)
 {
     static const unsigned colorMap = R_HashString("colorMap"), specMap = R_HashString("specularMap");
     if (nameHash == kColorDetailMap) return 1;
-    if (nameHash == colorMap) return T5_HasCamoSlot(material) ? 5 : 1;   // 5: metal camos cover the whole weapon
+    // the whole weapon takes the camo (asked for: complete, not only where the weapon's camo mask is)
+    if (nameHash == colorMap) return 1;
     if (nameHash == specMap) return 2;
     if (nameHash == kEnvMap) return 4;
+    // custom maps' weapons name the colour texture differently (#25d709f9 on Nuketown): any other
+    // colour texture (semantic 2) of a weapon material counts as its colour map
+    if (semantic == 2) return 1;
     return 0;
+}
+// The materials of every loaded weapon's first-person gun model, minus those of its hands model:
+// name rules missed the starting pistol and caught the arms (mtl_viewarm_zom_suit). Rebuilt when the
+// map or the number of weapons changes.
+static bool T5_IsWeaponViewMaterial(const Material *material)
+{
+    static std::unordered_set<const Material *> gun, hands;
+    static const void *builtFor;
+    static unsigned builtCount;
+    const unsigned count = BG_GetNumWeapons();
+    if (builtFor != rgp.world || builtCount != count)
+    {
+        builtFor = rgp.world;
+        builtCount = count;
+        gun.clear();
+        hands.clear();
+        auto add = [](std::unordered_set<const Material *> &set, const XModel *model) {
+            if (!model || !model->materialHandles)
+                return;
+            for (int s = 0; s < model->numsurfs; ++s)
+                if (model->materialHandles[s])
+                    set.insert(model->materialHandles[s]);
+        };
+        for (unsigned w = 1; w < count; ++w)
+        {
+            const WeaponDef *def = BG_GetWeaponDef(w);
+            if (!def)
+                continue;
+            add(hands, def->handXModel);
+            if (def->gunXModel)
+                for (int k = 0; k < 16; ++k)
+                    add(gun, def->gunXModel[k]);
+        }
+        for (const Material *m : hands)
+            gun.erase(m);
+    }
+    return gun.count(material) != 0;
 }
 // Once per material: which texture names a weapon uses, so the shine slots can be checked in a log.
 static void T5_CamoLogMaterial(const Material *material)
@@ -63,9 +110,19 @@ static void T5_CamoLogMaterial(const Material *material)
 }
 static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextureDef *texDef)
 {
-    if (!material || !material->info.name || !T5_CamoSlot(material, texDef->nameHash))
+    if (!material || !material->info.name || !T5_CamoSlot(material, texDef->nameHash, texDef->semantic))
         return false;
     const char *name = material->info.name;
+    // the weapon's own gun model decides; only optics and effects on it keep their look
+    if (T5_IsWeaponViewMaterial(material))
+    {
+        static const char *const optics[] = { "reticle", "lens", "scope", "glass", "sight", "site", "screen", "display",
+                                              "tracer", "flash", "_fx", "muzzle", "glow", "led" };
+        for (const char *k : optics)
+            if (std::strstr(name, k))
+                return false;
+        return true;
+    }
     // only the weapon: hands, gloves and sleeves share the first-person pass; sights, scopes,
     // lenses and lights keep their look. The log showed world surfaces drawn with the first-person
     // depth flag too (their names start with wc/ or *), so only model materials (mc/) count, and
@@ -74,7 +131,7 @@ static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextur
         return false;
     // Weapon parts are often called _body or _receiver and some materials carry "viewmodel" in the
     // name (the starting pistol got no camo), so only hands, arms and the character models are skipped.
-    static const char *const skip[] = { "hand", "glove", "sleeve", "arms", "_arm_", "c_usa", "c_rus", "c_jap", "c_ger",
+    static const char *const skip[] = { "hand", "glove", "sleeve", "arms", "_arm_", "viewarm", "c_usa", "c_rus", "c_jap", "c_ger",
                                         "c_vtn", "c_cub", "c_zom", "char_", "icon",
                                         "reticle", "lens", "scope", "glass", "sight", "screen", "display",
                                         "decal", "tracer", "flash", "_fx", "muzzle" };
@@ -665,8 +722,8 @@ const MaterialTextureDef *__cdecl R_SetPixelSamplerFromMaterial(
     // rules miss (the starting pistol showed no camo) and the texture slots of the ones they catch
     if ( context.source->depthHackFlags == 2 && material && material->info.name && T5_CamoImage(1) )
         T5_CamoLogMaterial(material);
-    if ( context.source->depthHackFlags == 2 && T5_GoldWeaponMaterial(material, texDef) )
-        if ( GfxImage *camo = T5_CamoImage(T5_CamoSlot(material, texDef->nameHash)) )
+    if ( (context.source->depthHackFlags == 2 || T5_IsWeaponViewMaterial(material)) && T5_GoldWeaponMaterial(material, texDef) )
+        if ( GfxImage *camo = T5_CamoImage(T5_CamoSlot(material, texDef->nameHash, texDef->semantic)) )
             image = camo;
 #endif
 
