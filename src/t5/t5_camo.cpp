@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <string>
@@ -38,6 +39,12 @@ bool s_made[64], s_failed[64];
 
 std::string CamoDir()
 {
+    // The launcher's T5Jool folder (T5JOOL_HOME, set on Android): its home/camos is where the Camo
+    // editor saves. fs_h (fs_homepath) is registered latched, so in game it still reads the game
+    // folder, not the launcher's home: the first build looked in <game folder>/camos and found none.
+    if (const char *t5 = getenv("T5JOOL_HOME"))
+        if (*t5)
+            return std::string(t5) + "/home/camos";
     const char *home = fs_homepath && fs_homepath->current.string ? fs_homepath->current.string : ".";
     return std::string(home) + "/camos";
 }
