@@ -43,6 +43,10 @@ final class T5Settings {
     int viewDistance;
     static final String[] VIEW_DISTANCE_LABELS = { "Full", "Far", "Medium", "Near", "Very near", "Minimum" };
     static final String[] VIEW_DISTANCE_UNITS = { "0", "6000", "3500", "2000", "1200", "800" };
+    /** 0.19: model detail by distance (engine r_lodScaleRigid / r_lodScaleSkinned; 0 = from the quality) */
+    int modelDetail;
+    static final String[] MODEL_DETAIL_LABELS = { "Auto", "Ultra", "High", "Medium", "Low", "Lowest" };
+    static final String[] MODEL_DETAIL_SCALE = { "", "0.5", "1", "1.5", "2", "3" };
     /** after conversion each zone .ff is emptied (0 bytes): the engine reads only the .kbz, but checks the .ff exists */
     boolean shrinkZones = false;
     static final String[] LSFG_MULT_LABELS = { "2x", "3x", "4x" };
@@ -200,6 +204,7 @@ final class T5Settings {
         s.lsfgPerformance = p.getBoolean("lsfgPerformance", true);
         s.effects = p.getInt("effects", 0);
         s.viewDistance = Math.max(0, Math.min(VIEW_DISTANCE_UNITS.length - 1, p.getInt("viewDistance", 0)));
+        s.modelDetail = Math.max(0, Math.min(MODEL_DETAIL_SCALE.length - 1, p.getInt("modelDetail", 0)));
         s.shrinkZones = p.getBoolean("shrinkZones", false);
         s.sharpness = p.getInt("sharpness", 200);
         s.fps = p.getInt("fps", 60);
@@ -260,6 +265,7 @@ final class T5Settings {
             .putBoolean("lsfgPerformance", lsfgPerformance)
             .putInt("effects", effects)
             .putInt("viewDistance", viewDistance)
+            .putInt("modelDetail", modelDetail)
             .putBoolean("shrinkZones", shrinkZones)
             .putInt("sharpness", sharpness)
             .putInt("fps", fps)
@@ -493,6 +499,11 @@ final class T5Settings {
         }
         set(a, "fx_density", EFFECTS_DENSITY[Math.max(0, Math.min(2, effects))]);
         set(a, "t5_viewDistance", VIEW_DISTANCE_UNITS[Math.max(0, Math.min(VIEW_DISTANCE_UNITS.length - 1, viewDistance))]);
+        // 0.19: model detail by distance; Auto keeps what the quality chose (Potato 3, others the game's 1)
+        if (modelDetail > 0 && modelDetail < MODEL_DETAIL_SCALE.length) {
+            set(a, "r_lodScaleRigid", MODEL_DETAIL_SCALE[modelDetail]);
+            set(a, "r_lodScaleSkinned", MODEL_DETAIL_SCALE[modelDetail]);
+        }
         if (map != null && !map.isEmpty()) {
             a.add("+devmap");
             a.add(map);

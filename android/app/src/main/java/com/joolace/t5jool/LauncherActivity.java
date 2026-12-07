@@ -1412,6 +1412,9 @@ public class LauncherActivity extends Activity {
         choice("View distance", "Far-away buildings and objects are not drawn. On big Campaign and Multiplayer maps this "
             + "removes thousands of draw calls: try Medium or Near if the frame rate drops when you look at the horizon",
             T5Settings.VIEW_DISTANCE_LABELS, mSettings.viewDistance, which -> mSettings.viewDistance = which);
+        choice("Model detail", "How soon models switch to simpler versions with fewer polygons as they get farther away. "
+            + "Low or Lowest helps weak GPUs with many zombies on screen; Ultra keeps full detail farther (heavier)",
+            T5Settings.MODEL_DETAIL_LABELS, mSettings.modelDetail, which -> mSettings.modelDetail = which);
 
         section("SMOOTHNESS");
         choice("FPS limit", "A lower limit keeps the device cooler and the frame rate steadier", T5Settings.FPS_LABELS,
