@@ -204,8 +204,11 @@ GfxImage *T5_CamoImage()
             s_failed[index] = true;
             return nullptr;
         }
-        static char names[64][24];
+        // Image_Construct copies the name into image->name, which must already point at storage
+        // (Image_Alloc puts it right after the struct). A static image had none: it crashed in memcpy.
+        static char names[64][24], stored[64][24];
         snprintf(names[index], sizeof(names[index]), "$t5jool_camo%d", index);
+        s_images[index].name = stored[index];
         Image_Construct(names[index], int(strlen(names[index]) + 1), 3, 2, 0, &s_images[index]);
         Image_Generate2D(&s_images[index], px, kSize, kSize, D3DFMT_A8R8G8B8);
         s_made[index] = true;
