@@ -121,9 +121,12 @@ extern bool g_minimumFastFileLoaded;                                        // d
 #ifdef T5_POSIX
 // T5Jool: mods and custom maps (often built with LinkerMod, which raises these on PC) load their
 // assets on top of a stock map's and went past the retail limits ("Exceeded limit of N '...' assets").
-// These assets are referred to by pointer, so a bigger pool only costs memory. Not raised:
-// materials (the draw surface keeps a 12-bit sorted index: 4096 is a hard limit), sounds and weapons
-// (other fixed tables depend on them).
+// These assets are referred to by pointer, so a bigger pool only costs memory. Materials: the pool
+// holds 8192, but only 4096 can be drawn in 3D (the draw surface keeps a 12-bit sorted index; 2D ones
+// are left out of that table when needed, see Material_Sort). Not raised: sounds and weapons (other
+// fixed tables depend on them).
+#undef POOLSIZE_MATERIAL
+#define POOLSIZE_MATERIAL          8192
 #undef POOLSIZE_XMODELPIECES
 #define POOLSIZE_XMODELPIECES      256
 #undef POOLSIZE_PHYSPRESET

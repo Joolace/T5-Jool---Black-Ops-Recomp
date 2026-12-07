@@ -7495,8 +7495,47 @@ void __cdecl Material_Sort()
 {
     PROF_SCOPED("Material_Sort"); // LWSS ADD
 
+#ifdef T5_POSIX
+    // T5Jool: the material pool holds 8192 (mods like Chronicles Reawakened load ~1850 materials on top
+    // of a map), but a draw surface keeps the sorted index in 12 bits and every other bit of that key
+    // is taken. Only materials drawn in the 3D scene need an index: 2D ones (hud, menus, icons,
+    // technique set "2d...") are drawn by pointer. So, only when there are more than 4096, the 2D
+    // materials are left out of the sorted table. Below 4096 nothing changes.
+    if ( useFastFile->current.enabled )
+    {
+        static Material *all[8192];
+        const int total = DB_GetAllXAssetOfType(ASSET_TYPE_MATERIAL, (XAssetHeader *)all, 8192);
+        int kept = 0, skipped = 0;
+        if ( total <= 4096 )
+        {
+            for ( int i = 0; i < total; ++i )
+                rgp.sortedMaterials[kept++] = all[i];
+        }
+        else
+        {
+            for ( int i = 0; i < total; ++i )
+            {
+                const MaterialTechniqueSet *ts = all[i]->localTechniqueSet;
+                const bool is2D = ts && ts->name && ts->name[0] == '2' && (ts->name[1] == 'd' || ts->name[1] == 'D');
+                if ( is2D )
+                {
+                    ++skipped;
+                    continue;
+                }
+                if ( kept == 4096 )
+                    Com_Error(ERR_DROP, "Too many materials: %d drawn in 3D (the limit is 4096), %d in all",
+                              total - skipped, total);
+                rgp.sortedMaterials[kept++] = all[i];
+            }
+            Com_Printf(8, "T5Jool: %d materials, %d of them 2D left out of the sorted table (%d in it, limit 4096)\n",
+                       total, skipped, kept);
+        }
+        rgp.materialCount = kept;
+    }
+#else
     if ( useFastFile->current.enabled )
         rgp.materialCount = DB_GetAllXAssetOfType(ASSET_TYPE_MATERIAL, (XAssetHeader *)rgp.sortedMaterials, 4096);
+#endif
     Material_SortInternal(rgp.sortedMaterials, rgp.materialCount);
 }
 
