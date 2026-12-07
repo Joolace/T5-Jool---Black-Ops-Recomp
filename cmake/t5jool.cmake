@@ -67,6 +67,7 @@ list(APPEND T5_SOURCES
         "${T5_DIR}/t5_stats.cpp"
     "${T5_DIR}/t5_platform.cpp"
     "${T5_DIR}/t5_modmenu.cpp"
+    "${T5_DIR}/t5_camo.cpp"
     "${T5_DIR}/sdl/t5_user32.cpp"
     "${T5_DIR}/sdl/t5_xinput.cpp"
     $<$<BOOL:${ANDROID}>:${T5_DIR}/android/t5_android.cpp>

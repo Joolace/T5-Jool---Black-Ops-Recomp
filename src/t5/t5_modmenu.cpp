@@ -7,6 +7,7 @@
 //
 // Everything runs on the main thread, between frames, straight on the server's entities.
 #include "t5_modmenu.h"
+#include "t5_camo.h"
 
 #include <bgame/bg_local.h>
 #include <bgame/bg_weapons.h>
@@ -87,9 +88,9 @@ void Notice(const std::string &s)
 bool Installed()
 {
     static const dvar_t *on = _Dvar_RegisterBool("bo1_modmenu", false, 1, "T5Jool: the built-in mod menu is installed");
-    // first-person weapon in gold (r_shade.cpp); kept in the config, so it stays on between games
-    static const dvar_t *gold = _Dvar_RegisterBool("bo1_gold_weapon", false, 1, "T5Jool: golden first-person weapon");
-    (void)gold;
+    // first-person weapon camo (src/t5/t5_camo.cpp); kept in the config, so it stays on between games
+    static const dvar_t *camo = _Dvar_RegisterInt("bo1_camo", 0, 0, 63, 1, "T5Jool: weapon camo (0 off, built-in, then camos/*.png)");
+    (void)camo;
     return on && on->current.enabled;
 }
 
@@ -208,7 +209,7 @@ void Build(gentity_s *ent)
     case WEAPONS:
         add("Refill ammo", "", REFILL);
         add("Pack-a-Punch this weapon", "", PAP);
-        add("Golden weapon", OnOff(DvarOn("bo1_gold_weapon")), GOLD);
+        add("Camo", T5_CamoName(Dvar_GetInt("bo1_camo")), GOLD);
         add("Give a weapon", ">", GO_GIVE);
         add("Take this weapon", "", TAKE);
         add("Back", "", BACK);
@@ -301,7 +302,12 @@ void Activate(gentity_s *ent, int id, int dir)
         Notice("Health refilled");
         return;
     case REFILL: RefillAmmo(ent); Notice("Ammo refilled"); return;
-    case GOLD: DvarToggle("bo1_gold_weapon"); return;
+    case GOLD:
+    {
+        const int n = T5_CamoCount(), cur = Dvar_GetInt("bo1_camo");
+        Dvar_SetIntByName("bo1_camo", ((cur + (dir < 0 ? -1 : 1)) % n + n) % n);
+        return;
+    }
     case PAP:
     {
         const int cur = ent->client->ps.weapon;

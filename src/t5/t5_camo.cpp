@@ -1,0 +1,212 @@
+// T5Jool weapon camos (Jool Menu > Weapons > Camo, dvar bo1_camo): the colour map of the weapon in
+// first person is swapped for a camo texture (r_shade.cpp). Built-in camos are generated here; any
+// PNG or JPG in <fs_homepath>/camos/ is a custom one, loaded when first used. Nothing is shipped
+// but the generators below.
+#include "t5_camo.h"
+
+#include <gfx_d3d/r_image.h>
+#include <gfx_d3d/r_image_load_obj.h>
+#include <qcommon/common.h>
+#include <universal/dvar.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <dirent.h>
+#include <string>
+#include <vector>
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_NO_STDIO_WRITE
+#include <tracy/profiler/src/stb_image.h>
+
+extern const dvar_t *fs_homepath;
+
+namespace
+{
+const char *const kBuiltin[] = { "Gold", "Diamond", "Dark Matter", "Carbon", "Red Tiger" };
+constexpr int kBuiltinCount = 5;
+constexpr int kSize = 256;
+
+std::vector<std::string> s_files;   // custom camo files, listed once
+bool s_listed;
+GfxImage s_images[64];
+bool s_made[64], s_failed[64];
+
+std::string CamoDir()
+{
+    const char *home = fs_homepath && fs_homepath->current.string ? fs_homepath->current.string : ".";
+    return std::string(home) + "/camos";
+}
+
+void List()
+{
+    if (s_listed)
+        return;
+    s_listed = true;
+    if (DIR *d = opendir(CamoDir().c_str()))
+    {
+        while (dirent *e = readdir(d))
+        {
+            std::string n = e->d_name;
+            std::string l = n;
+            std::transform(l.begin(), l.end(), l.begin(), ::tolower);
+            if (l.size() > 4 && (l.rfind(".png") == l.size() - 4 || l.rfind(".jpg") == l.size() - 4 ||
+                                 (l.size() > 5 && l.rfind(".jpeg") == l.size() - 5)))
+                s_files.push_back(n);
+        }
+        closedir(d);
+    }
+    std::sort(s_files.begin(), s_files.end());
+    if (s_files.size() > 64 - kBuiltinCount - 1)
+        s_files.resize(64 - kBuiltinCount - 1);
+    Com_Printf(14, "T5Jool camos: %d custom in %s\n", int(s_files.size()), CamoDir().c_str());
+}
+
+unsigned s_seed;
+float Rand()
+{
+    s_seed = s_seed * 1664525u + 1013904223u;
+    return float(s_seed >> 8) / 16777216.0f;
+}
+float Clamp(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+// Built-in camos, all drawn by code into BGRA (the A8R8G8B8 byte order).
+void Generate(int which, unsigned char *px)
+{
+    s_seed = 0x9E3779B9u + unsigned(which) * 7919u;
+    float rowNoise[kSize];
+    for (float &r : rowNoise) r = Rand();
+    for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x)
+        {
+            float r = 0, g = 0, b = 0;
+            const float fx = float(x) / kSize, fy = float(y) / kSize;
+            switch (which)
+            {
+            case 0: // Gold: brushed
+            {
+                const float v = 0.78f + 0.12f * rowNoise[y] + 0.06f * Rand() + 0.06f * (0.5f + 0.5f * sinf(x * 0.049f + y * 0.012f));
+                r = 0.93f * v + 0.04f; g = 0.72f * v + 0.02f; b = 0.27f * v;
+                break;
+            }
+            case 1: // Diamond: pale blue facets
+            {
+                const float a = fabsf(sinf((fx + fy) * 18.0f)), c = fabsf(sinf((fx - fy) * 18.0f));
+                const float f = 0.55f + 0.35f * fmaxf(a, c) + 0.1f * Rand();
+                r = 0.70f * f; g = 0.88f * f; b = 1.0f * f;
+                break;
+            }
+            case 2: // Dark Matter: deep purple with specks
+            {
+                const float w = 0.5f + 0.5f * sinf(fx * 9.0f + sinf(fy * 7.0f) * 2.0f);
+                r = 0.18f + 0.22f * w; g = 0.04f + 0.05f * w; b = 0.30f + 0.30f * w;
+                if (Rand() > 0.992f) r = g = b = 0.95f;
+                break;
+            }
+            case 3: // Carbon: woven 2x2 twill
+            {
+                const int cx = x / 8, cy = y / 8;
+                const bool along = ((cx + cy) & 1) != 0;
+                const float t = along ? float(x % 8) / 8.0f : float(y % 8) / 8.0f;
+                const float v = 0.10f + 0.14f * sinf(t * 3.14159f) + 0.03f * Rand();
+                r = g = b = v;
+                break;
+            }
+            default: // Red Tiger: red with black stripes
+            {
+                const float s = sinf(fx * 22.0f + sinf(fy * 6.0f) * 1.8f + rowNoise[y] * 0.6f);
+                const bool stripe = s > 0.55f;
+                r = stripe ? 0.05f : 0.75f + 0.1f * Rand(); g = stripe ? 0.03f : 0.08f; b = stripe ? 0.03f : 0.06f;
+                break;
+            }
+            }
+            unsigned char *p = &px[(y * kSize + x) * 4];
+            p[0] = (unsigned char)(Clamp(b) * 255); p[1] = (unsigned char)(Clamp(g) * 255);
+            p[2] = (unsigned char)(Clamp(r) * 255); p[3] = 255;
+        }
+}
+
+// A custom image, scaled to 256x256 (power of two for every GPU).
+bool LoadFile(const std::string &file, unsigned char *px)
+{
+    int w = 0, h = 0, n = 0;
+    unsigned char *src = stbi_load((CamoDir() + "/" + file).c_str(), &w, &h, &n, 4);
+    if (!src || w <= 0 || h <= 0)
+    {
+        Com_Printf(14, "T5Jool camos: can't read %s\n", file.c_str());
+        if (src) stbi_image_free(src);
+        return false;
+    }
+    for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x)
+        {
+            const unsigned char *s = &src[((y * h / kSize) * w + (x * w / kSize)) * 4];
+            unsigned char *p = &px[(y * kSize + x) * 4];
+            p[0] = s[2]; p[1] = s[1]; p[2] = s[0]; p[3] = 255;
+        }
+    stbi_image_free(src);
+    return true;
+}
+} // namespace
+
+int T5_CamoCount()
+{
+    List();
+    return 1 + kBuiltinCount + int(s_files.size());
+}
+
+std::string T5_CamoName(int index)
+{
+    List();
+    if (index <= 0) return "Off";
+    if (index <= kBuiltinCount) return kBuiltin[index - 1];
+    const int f = index - kBuiltinCount - 1;
+    if (f < int(s_files.size()))
+    {
+        std::string n = s_files[f];
+        const size_t dot = n.rfind('.');
+        return dot == std::string::npos ? n : n.substr(0, dot);
+    }
+    return "Off";
+}
+
+GfxImage *T5_CamoImage()
+{
+    static const dvar_t *camo;
+    if (!camo)
+        camo = Dvar_FindVar("bo1_camo");
+    const int index = camo ? camo->current.integer : 0;
+    if (index <= 0 || index >= 64 || s_failed[index])
+        return nullptr;
+    if (!s_made[index])
+    {
+        List();
+        static unsigned char px[kSize * kSize * 4];
+        bool ok;
+        if (index <= kBuiltinCount)
+        {
+            Generate(index - 1, px);
+            ok = true;
+        }
+        else
+        {
+            const int f = index - kBuiltinCount - 1;
+            ok = f < int(s_files.size()) && LoadFile(s_files[f], px);
+        }
+        if (!ok)
+        {
+            s_failed[index] = true;
+            return nullptr;
+        }
+        static char names[64][24];
+        snprintf(names[index], sizeof(names[index]), "$t5jool_camo%d", index);
+        Image_Construct(names[index], int(strlen(names[index]) + 1), 3, 2, 0, &s_images[index]);
+        Image_Generate2D(&s_images[index], px, kSize, kSize, D3DFMT_A8R8G8B8);
+        s_made[index] = true;
+    }
+    return &s_images[index];
+}
