@@ -35,15 +35,17 @@ static void T5_CamoLogMaterial(const Material *material)
     seen[count++] = material;
     static const char *const names[] = { "colorMap", "normalMap", "specularMap", "specColorMap", "glossMap",
                                          "cosinePowerMap", "detailMap", "reflectionProbe", "envMap" };
-    char line[512];
+    char line[1024];
     int len = snprintf(line, sizeof(line), "T5Jool camo: first-person material '%s' textures:", material->info.name);
     for (int i = 0; i < material->textureCount && len < (int)sizeof(line) - 32; ++i)
     {
         const char *known = nullptr;
         for (const char *n : names)
             if (material->textureTable[i].nameHash == R_HashString(n)) known = n;
-        len += known ? snprintf(line + len, sizeof(line) - len, " %s", known)
-                     : snprintf(line + len, sizeof(line) - len, " #%08x", material->textureTable[i].nameHash);
+        const MaterialTextureDef &t = material->textureTable[i];
+        const char *img = t.semantic != 11 && t.u.image && t.u.image->name ? t.u.image->name : "?";
+        len += known ? snprintf(line + len, sizeof(line) - len, " %s=%s(s%u)", known, img, (unsigned)t.semantic)
+                     : snprintf(line + len, sizeof(line) - len, " #%08x=%s(s%u)", t.nameHash, img, (unsigned)t.semantic);
     }
     Com_Printf(8, "%s\n", line);
 }
@@ -53,11 +55,14 @@ static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextur
         return false;
     const char *name = material->info.name;
     // only the weapon: hands, gloves and sleeves share the first-person pass; sights, scopes,
-    // lenses and lights keep their look
-    if (!std::strstr(name, "weapon") && !std::strstr(name, "wpn"))
+    // lenses and lights keep their look. The log showed world surfaces drawn with the first-person
+    // depth flag too (their names start with wc/ or *), so only model materials (mc/) count, and
+    // those whose name does not say weapon (the starting pistol) are taken unless they are hands.
+    if (std::strncmp(name, "mc/", 3))
         return false;
-    static const char *const skip[] = { "hand", "glove", "arm", "sleeve", "reticle", "lens", "scope", "glass",
-                                        "light", "sight", "screen", "display", "decal", "tracer", "flash" };
+    static const char *const skip[] = { "hand", "glove", "arm", "sleeve", "viewmodel", "icon", "body", "head", "char_",
+                                        "reticle", "lens", "scope", "glass", "light", "sight", "screen", "display",
+                                        "decal", "tracer", "flash", "fx", "muzzle" };
     for (const char *k : skip)
         if (std::strstr(name, k))
             return false;

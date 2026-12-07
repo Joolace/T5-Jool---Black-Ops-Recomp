@@ -94,17 +94,19 @@ void Generate(int which, unsigned char *px)
             const float fx = float(x) / kSize, fy = float(y) / kSize;
             switch (which)
             {
-            case 0: // Gold: brushed
-            {
-                const float v = 0.78f + 0.12f * rowNoise[y] + 0.06f * Rand() + 0.06f * (0.5f + 0.5f * sinf(x * 0.049f + y * 0.012f));
-                r = 0.93f * v + 0.04f; g = 0.72f * v + 0.02f; b = 0.27f * v;
+            case 0: // Gold: brushed, with polished bands so it reads as metal even where the weapon's
+            {       // shader adds little shine of its own
+                const float band = powf(0.5f + 0.5f * sinf(fy * 6.2832f * 2.0f + fx * 1.3f), 6.0f);
+                const float v = 0.62f + 0.10f * rowNoise[y] + 0.05f * Rand() + 0.45f * band;
+                r = 0.95f * v + 0.05f; g = 0.74f * v + 0.03f; b = 0.26f * v + 0.02f * band;
                 break;
             }
             case 1: // Diamond: pale blue facets
             {
                 const float a = fabsf(sinf((fx + fy) * 18.0f)), c = fabsf(sinf((fx - fy) * 18.0f));
-                const float f = 0.55f + 0.35f * fmaxf(a, c) + 0.1f * Rand();
-                r = 0.70f * f; g = 0.88f * f; b = 1.0f * f;
+                const float glint = powf(fmaxf(a, c), 12.0f);   // bright facet edges
+                const float f = 0.50f + 0.30f * fmaxf(a, c) + 0.08f * Rand() + 0.45f * glint;
+                r = 0.72f * f + 0.2f * glint; g = 0.88f * f + 0.1f * glint; b = 1.0f * f;
                 break;
             }
             case 2: // Dark Matter: deep purple with specks
