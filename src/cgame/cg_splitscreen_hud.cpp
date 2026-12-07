@@ -68,7 +68,10 @@ void CG_SplitGuestCaptureHudWidget(int localClientNum, bool text, int ownerDraw,
         || (ownerDraw >= 120 && ownerDraw <= 123) || ownerDraw == 130
         : ownerDraw == 6 || ownerDraw == 103 || ownerDraw == 104
         || ownerDraw == 109 || ownerDraw == 110 || ownerDraw == 112 || (ownerDraw >= 116 && ownerDraw <= 119)
-        || ownerDraw == 128 || ownerDraw == 129 || ownerDraw == 200 || ownerDraw == 288;
+        || ownerDraw == 128 || ownerDraw == 129 || ownerDraw == 200 || ownerDraw == 288
+        || ownerDraw == 165 || (ownerDraw >= 290 && ownerDraw <= 297);   // T5Jool: d-pad, slot backs and arrows
+    // T5Jool: d-pad slot icons and ammo (their draw reads the guest's predicted player state)
+    include |= text && ownerDraw >= 166 && ownerDraw <= 169;
 #ifndef KISAK_SP
     include |= text ? ownerDraw == 144 || ownerDraw == 145
         : ownerDraw == 150 || ownerDraw == 151 || ownerDraw == 152 || ownerDraw == 158
