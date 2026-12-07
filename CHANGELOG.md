@@ -10,6 +10,7 @@
 - **Checkpoints are saved to disk, and RESUME GAME continues from the last one**, as on PC. Before, checkpoints only lived in memory: closing the game or quitting to the menu lost them, and RESUME GAME restarted the mission from its beginning. Every checkpoint is now written to `players/campaign_checkpoint.t5ck` in the game's home folder; RESUME GAME loads its mission with the difficulty it was saved on and puts you back at that checkpoint. Starting a mission any other way (new game, mission select, the next mission) replaces it. Quitting from the pause menu keeps it: SAVE AND QUIT stays hidden as before, it is not needed
 
 ### Co-op
+- **Host co-op on a custom map**: the host screen (LAN and online) has a **CUSTOM MAP** row that cycles through the maps of the mod the game runs with. Every player starts the game with the same mod chosen in the launcher
 - **Quit from the pause menu on someone else's Zombies server** did nothing: the menu restarts the level, which only the host can do. Now you leave the server and go back to the menu
 - **LAN for Zombies**: a new **LAN** row on the Zombies page, under Custom maps, with **Host a LAN game** and **Find LAN games**. Games on the same Wi-Fi or hotspot are found automatically and joined directly, without internet. A LAN game is not listed online; everyone needs the same T5Jool version. LAN games also show up first in the online server browser, as **LAN: name**
 

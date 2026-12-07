@@ -36,6 +36,7 @@ constexpr const char *lanMenuName = "t5jool_lan_menu";
 bool lanMode = false;   // the browser and the host menu were opened from LAN
 bool choosingMap = false, configuringHost = false, startingHost = false;
 std::string selectedMap = "zombie_theater", runningHostMap;
+char customHostCaption[128] = "CUSTOM MAP: -";   // T5Jool: host menu row cycling the running mod's maps
 char mapCaption[128] = "", hostNotice[192] = "";
 char browserStatus[256] = "", browserCounts[96] = "";
 
@@ -234,12 +235,14 @@ void CancelHostSelection()
     configuringHost = choosingMap = startingHost = false;
     runningHostMap.clear();
 }
+void UpdateHostCustomCaption();
 void OpenHost(UiContext *dc)
 {
     CancelHostSelection();
     ResetLocalSplit();
     configuringHost = true; hostNotice[0] = 0;
     if (ValidMap(Dvar_GetString("ui_mapname"))) selectedMap = Dvar_GetString("ui_mapname");
+    UpdateHostCustomCaption();
     std::snprintf(mapCaption, sizeof(mapCaption), "%s: %s", UI_SafeTranslateString("MENU_MAP"),
         UI_GetMapDisplayName(selectedMap.c_str()));
     Menus_OpenByName(0, dc, hostName);
@@ -424,6 +427,47 @@ bool CurrentMod(const std::string &mod)
     const std::string wanted = "mods/" + mod;
     return !I_stricmp(game, wanted.c_str()) || !I_stricmp(game, mod.c_str());
 }
+// T5Jool: the running mod's custom maps, for the host menu (LAN and online co-op on a custom map).
+std::vector<std::string> HostCustomMaps()
+{
+    ScanCustomMaps();
+    std::vector<std::string> maps;
+    for (auto &c : customMaps)
+        if (CurrentMod(c.mod))
+            maps.push_back(c.map);
+    return maps;
+}
+bool IsHostCustomMap(const std::string &map)
+{
+    for (auto &m : HostCustomMaps())
+        if (!I_stricmp(m.c_str(), map.c_str()))
+            return true;
+    return false;
+}
+void UpdateHostCustomCaption()
+{
+    const auto maps = HostCustomMaps();
+    const char *game = Dvar_GetString("fs_game");
+    if (maps.empty())
+        std::snprintf(customHostCaption, sizeof(customHostCaption), "CUSTOM MAP: %s",
+                      game && *game ? "none in this mod" : "choose a mod in the launcher first");
+    else
+        std::snprintf(customHostCaption, sizeof(customHostCaption), "CUSTOM MAP: %s  (%u in this mod, press to change)",
+                      IsHostCustomMap(selectedMap) ? selectedMap.c_str() : "-", unsigned(maps.size()));
+}
+void CycleHostCustomMap()
+{
+    const auto maps = HostCustomMaps();
+    if (maps.empty()) { UpdateHostCustomCaption(); return; }
+    size_t next = 0;
+    for (size_t i = 0; i < maps.size(); ++i)
+        if (!I_stricmp(maps[i].c_str(), selectedMap.c_str())) { next = (i + 1) % maps.size(); break; }
+    selectedMap = maps[next];
+    std::snprintf(mapCaption, sizeof(mapCaption), "%s: %s", UI_SafeTranslateString("MENU_MAP"), selectedMap.c_str());
+    hostNotice[0] = 0;
+    UpdateHostCustomCaption();
+}
+
 void LaunchCustomMap(const CustomMap &entry)
 {
     Com_Printf(0, "T5Jool custom maps: '%s' of mod '%s' (running mod '%s')\n", entry.map.c_str(), entry.mod.c_str(),
@@ -590,6 +634,8 @@ bool Directory_ZombiesPrepareMenus(UiContext *dc)
     Panel(set.host, source, hostName, "@OPENBLOPS_HOST_ZOMBIES");
     Control(set.host, text, "directory_map", mapCaption, 48, 92, 544, 28, 1);
     Control(set.host, text, "directory_change_map", "@OPENBLOPS_CHANGE_MAP", 48, 130, 544, 28);
+    // T5Jool: custom maps of the mod the game runs with (both players start with that mod in the launcher)
+    Control(set.host, text, "t5jool_host_custom", customHostCaption, 48, 158, 544, 26);
     Field(set.host, text, "directory_server_name", "@PLATFORM_SERVER_NAME_CAPS", "bo1_directory_name", 186, 48);
     Field(set.host, text, "directory_host_password", "@MENU_PASSWORD", "g_password", 226, 32);
     Control(set.host, text, "limit_label", "@MENU_MAXIMUM_PLAYERS", 48, 266, 184, 28, 1);
@@ -768,6 +814,7 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
     if (Named(menu, hostName))
     {
         if (Named(name, "directory_start")) return Directory_StartHostMatch();
+        if (Named(name, "t5jool_host_custom")) { CycleHostCustomMap(); return true; }
         if (Named(name, "directory_change_map"))
         {
             choosingMap = true;
@@ -808,7 +855,7 @@ void Directory_ApplyHostPlayerLimit(const char *, bool)
 }
 bool Directory_StartHostMatch()
 {
-    if (!configuringHost || !ValidMap(selectedMap.c_str())) return false;
+    if (!configuringHost || !(ValidMap(selectedMap.c_str()) || IsHostCustomMap(selectedMap))) return false;
     const std::string map = selectedMap, name = Dvar_GetString("bo1_directory_name"), password = Dvar_GetString("g_password");
     startingHost = true;
     Menus_CloseAll(0, &UI_GetInfo(0)->uiDC);
