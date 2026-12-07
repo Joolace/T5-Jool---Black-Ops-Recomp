@@ -248,6 +248,22 @@ void PostChar(HWND wnd, unsigned int ch) { Post(wnd, WM_CHAR, ch, 1); }
 void Translate(const SDL_Event &e)
 {
     HWND wnd = g_mainWindow;
+#ifdef __ANDROID__
+    // T5Jool: a PlayStation controller's touchpad reaches SDL as a captured pointer (relative mouse,
+    // source 0x100008) and turned the view, of player 1 even when the DualSense was player 2. Mouse
+    // input is dropped while a Sony controller is connected, and touch from anything but the screen.
+    if ((e.type == SDL_FINGERDOWN || e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP)
+        && SDL_GetTouchDeviceType(e.tfinger.touchId) != SDL_TOUCH_DEVICE_DIRECT)
+        return;
+    if ((e.type == SDL_MOUSEMOTION && e.motion.which != SDL_TOUCH_MOUSEID)
+        || ((e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) && e.button.which != SDL_TOUCH_MOUSEID)
+        || (e.type == SDL_MOUSEWHEEL && e.wheel.which != SDL_TOUCH_MOUSEID))
+    {
+        extern bool T5_SonyPadConnected();
+        if (T5_SonyPadConnected())
+            return;
+    }
+#endif
     // comandi touch (Android): in partita il tocco va ai comandi e il mouse che SDL simula dal tocco si ignora
     if (BO1Touch_HandleEvent(&e))
         return;

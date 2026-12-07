@@ -280,6 +280,16 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
         }
         else if (p.ctrl)
             sources[sourceCount++] = &p;
+        // split-screen: the game has one pause menu; player 2's Start / Back open it too
+        if (user == 0 && SplitScreenOn())
+            for (int k = 1; k < XUSER_MAX_COUNT; ++k)
+                if (g_pads[k].ctrl)
+                {
+                    if (SDL_GameControllerGetButton(g_pads[k].ctrl, SDL_CONTROLLER_BUTTON_START))
+                        g.wButtons |= XINPUT_GAMEPAD_START;
+                    if (SDL_GameControllerGetButton(g_pads[k].ctrl, SDL_CONTROLLER_BUTTON_BACK))
+                        g.wButtons |= XINPUT_GAMEPAD_BACK;
+                }
         for (int si = 0; si < sourceCount; ++si)
         {
             Pad *src = sources[si];

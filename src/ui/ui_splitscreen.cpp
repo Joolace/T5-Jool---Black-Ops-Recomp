@@ -375,7 +375,12 @@ void UI_SplitScreenAddMenus(int localClientNum, UiContext *dc, menuDef_t *menu)
         if ((!button && layer->type != 0) || rect.x != solo.x || rect.y != solo.y || rect.w != solo.w || rect.h != solo.h)
             continue;
         auto &copy = row.layers.emplace_back();
+#ifdef T5_POSIX
+        // T5Jool: CUSTOM MAPS and LAN take the two rows under Solo; Split-Screen goes under them
+        CopyItem(copy, layer, menu, solo.h * 3.0f);
+#else
         CopyItem(copy, layer, menu, solo.h);
+#endif
         auto &item = copy.item;
         item.window.dynamicFlags[0] = (item.window.dynamicFlags[0] & ~2) | 4;
         if (button)
