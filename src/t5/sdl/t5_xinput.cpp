@@ -112,6 +112,17 @@ void RefreshPads()
             if (p.ctrl)
                 fprintf(stderr, "T5Jool pad: '%s' in uso (tipo %s)\n", SDL_GameControllerName(p.ctrl) ? SDL_GameControllerName(p.ctrl) : "?",
                         PadTypeName(p.ctrl));
+            if (p.ctrl)
+            {
+                // which raw axes and buttons the pad has and how SDL maps them (to find stray inputs such
+                // as a touchpad reported as axes)
+                SDL_Joystick *j = SDL_GameControllerGetJoystick(p.ctrl);
+                char *mapping = SDL_GameControllerMapping(p.ctrl);
+                fprintf(stderr, "T5Jool pad: %d axes, %d buttons, %d hats; mapping %s\n", j ? SDL_JoystickNumAxes(j) : -1,
+                        j ? SDL_JoystickNumButtons(j) : -1, j ? SDL_JoystickNumHats(j) : -1, mapping ? mapping : "(none)");
+                if (mapping)
+                    SDL_free(mapping);
+            }
             break;
         }
     }
@@ -265,6 +276,25 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
         {
             Pad *src = sources[si];
             XINPUT_GAMEPAD one{};
+            // T5Jool: log raw axes that move a lot (at most 40 lines per pad), to see where a touchpad lands
+            if (SDL_Joystick *j = SDL_GameControllerGetJoystick(src->ctrl))
+            {
+                static Sint16 last[XUSER_MAX_COUNT][16];
+                static int lines[XUSER_MAX_COUNT];
+                const int slot = int(src - g_pads);
+                const int na = SDL_JoystickNumAxes(j) < 16 ? SDL_JoystickNumAxes(j) : 16;
+                for (int ax = 0; ax < na && lines[slot] < 40; ++ax)
+                {
+                    const Sint16 v = SDL_JoystickGetAxis(j, ax);
+                    if (abs(v - last[slot][ax]) > 9000)
+                    {
+                        last[slot][ax] = v;
+                        ++lines[slot];
+                        fprintf(stderr, "T5Jool pad %d '%s': raw axis %d = %d\n", slot,
+                                SDL_GameControllerName(src->ctrl) ? SDL_GameControllerName(src->ctrl) : "?", ax, v);
+                    }
+                }
+            }
             if (!g_padMapLoaded)
                 LoadPadMap();
             (void)map;
