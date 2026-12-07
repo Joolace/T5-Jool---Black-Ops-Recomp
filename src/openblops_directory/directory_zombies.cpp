@@ -2,6 +2,7 @@
 #if defined(OPENBLOPS_NO_STEAM_AUTH) && defined(KISAK_SP)
 #include "directory_protocol.h"
 #include <client/splitscreen.h>
+#include <database/db_registry.h>
 #include <client_mp/cl_main_mp.h>
 #include <gfx_d3d/r_material.h>
 #include <qcommon/cmd.h>
@@ -221,7 +222,15 @@ void Finish(Menu &menu)
 }
 bool ValidMap(const char *map)
 {
-    return map && bo1dir::Token(map, 31) && !std::strncmp(map, "zombie_", 7);
+    if (!map || !bo1dir::Token(map, 31))
+        return false;
+    if (!std::strncmp(map, "zombie_", 7))
+        return true;
+    // T5Jool: with a mod running, any map the game has can be hosted. Co-op mods list campaign
+    // maps in the co-op map picker (CO-OP CAMPAIGN MOD adds cuba, vorkuta, ... to mapsTable.csv),
+    // and this check threw them away.
+    const char *mod = Dvar_GetString("fs_game");
+    return mod && *mod && (DB_FileExists(map, FFD_DEFAULT) || DB_FileExists(map, FFD_MOD_DIR));
 }
 void ResetLocalSplit()
 {
