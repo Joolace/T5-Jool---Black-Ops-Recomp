@@ -31,6 +31,36 @@ public class GameActivity extends SDLActivity {
 
     private android.net.wifi.WifiManager.MulticastLock mLanLock;
 
+    // 0.18: a PlayStation controller's touchpad (DualSense, DualShock 4) reaches the app as touch or
+    // pointer events and moved the view. Events from a touchpad, or from a Sony device that are not
+    // its sticks and buttons, are dropped before SDL sees them; the screen's own touches pass.
+    private static boolean controllerTouchpad(android.view.MotionEvent ev) {
+        if (ev.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)
+            && !ev.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD)) {
+            android.view.InputDevice d = ev.getDevice();
+            if (d == null || d.getVendorId() != 0x054C)
+                return false;
+        }
+        if (ev.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD))
+            return true;
+        android.view.InputDevice d = ev.getDevice();
+        return d != null && d.getVendorId() == 0x054C && !ev.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (controllerTouchpad(ev))
+            return true;
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(android.view.MotionEvent ev) {
+        if (controllerTouchpad(ev))
+            return true;
+        return super.dispatchGenericMotionEvent(ev);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         mSettings = T5Settings.load(this);
