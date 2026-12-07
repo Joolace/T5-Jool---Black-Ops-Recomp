@@ -259,8 +259,7 @@ void Translate(const SDL_Event &e)
         || ((e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) && e.button.which != SDL_TOUCH_MOUSEID)
         || (e.type == SDL_MOUSEWHEEL && e.wheel.which != SDL_TOUCH_MOUSEID))
     {
-        extern bool T5_SonyPadConnected();
-        if (T5_SonyPadConnected())
+        if (::T5_SonyPadConnected())
             return;
     }
 #endif
@@ -1207,6 +1206,9 @@ HINSTANCE ShellExecuteA(HWND, LPCSTR, LPCSTR file, LPCSTR, LPCSTR, int)
 #ifdef __ANDROID__
 #include <SDL_syswm.h>
 #include <android/native_window.h>
+
+// t5_xinput.cpp: a PlayStation controller is connected (global, outside the anonymous namespace below)
+bool T5_SonyPadConnected();
 // For the OpenGL ES renderer (nx_gl_platform.h): the game window as the NDK sees it.
 ANativeWindow *t5gl_NativeWindow(void)
 {

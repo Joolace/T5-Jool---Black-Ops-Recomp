@@ -255,7 +255,7 @@ void Translate(const SDL_Event &e)
         || (e.type == SDL_MOUSEWHEEL && e.wheel.which != SDL_TOUCH_MOUSEID))
     {
         extern bool T5_SonyPadConnected();
-        if (T5_SonyPadConnected())
+        if (::T5_SonyPadConnected())
             return;
     }
 #endif
