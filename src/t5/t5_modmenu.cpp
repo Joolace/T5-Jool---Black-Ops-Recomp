@@ -70,7 +70,7 @@ const int kGravity[] = { 800, 400, 200 };
 enum Id
 {
     GO_PLAYER = 1, GO_WEAPONS, GO_GAME, GO_VIEW, CLOSE, BACK,
-    GOD, DEMIGOD, AMMO_INF, NOTARGET, NOCLIP, UFO, SPEED, HEAL,
+    GOD, DEMIGOD, AMMO_INF, NOTARGET, NOCLIP, UFO, SPEED, HEAL, POINTS, POINTS_MAX,
     REFILL, PAP, GOLD, GO_GIVE, TAKE, GIVE_PREV, GIVE_NEXT,
     KILL_ALL, FREEZE_AI, NO_SPAWN, TIMESCALE, GRAVITY,
     THIRD, SAVE_POS, LOAD_POS,
@@ -204,6 +204,13 @@ void Build(gentity_s *ent)
         add("UFO (fly)", OnOff(ent->client->flags & 2), UFO);
         add("Speed", std::to_string(kSpeeds[s_speedStep]), SPEED);
         add("Refill health", "", HEAL);
+#ifdef KISAK_SP
+        if (Com_IsZombieMap(Dvar_GetString("mapname")))
+        {
+            add("Points +5000", std::to_string(ent->client->sess.cs.score.score), POINTS);
+            add("Points to 999,999", "", POINTS_MAX);
+        }
+#endif
         add("Back", "", BACK);
         break;
     case WEAPONS:
@@ -302,6 +309,16 @@ void Activate(gentity_s *ent, int id, int dir)
         Notice("Health refilled");
         return;
     case REFILL: RefillAmmo(ent); Notice("Ammo refilled"); return;
+    // Zombies points are the player's score field (script's self.score is the same value), so the
+    // HUD and every purchase see them at once.
+    case POINTS:
+        ent->client->sess.cs.score.score += 5000;
+        Notice("+5000 points");
+        return;
+    case POINTS_MAX:
+        ent->client->sess.cs.score.score = 999999;
+        Notice("999,999 points");
+        return;
     case GOLD:
     {
         const int n = T5_CamoCount(), cur = Dvar_GetInt("bo1_camo");

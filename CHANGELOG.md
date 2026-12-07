@@ -16,7 +16,7 @@
 
 ### Mod menu
 - **Jool Menu**, a mod menu built in as a mod you install from the launcher (**Settings > Mods > Jool Menu**, off by default), for your own games: Zombies solo or as host, Campaign, and Multiplayer against bots only (it stays off on someone else's server, and in a Multiplayer match with other people). Opens with **L3 + R3** on a pad, the **JOOL** button of the touch controls, or `t5_modmenu` in the console
-  - **Player**: god mode, demi-god, infinite ammo, no target, noclip, UFO, speed, refill health
+  - **Player**: god mode, demi-god, infinite ammo, no target, noclip, UFO, speed, refill health, and in Zombies **+5000 points** or **999,999 points**
   - **Weapons**: refill ammo, Pack-a-Punch the current weapon, **camos** for the weapon in your hands: Gold, Diamond, Dark Matter, Carbon and Red Tiger, drawn by the game, plus any PNG or JPG you put in `T5Jool/home/camos/` (details of the weapon kept), give any weapon of the map, take the current one
   - **Game**: kill all enemies, freeze AI, stop AI spawning, time scale, gravity
   - **View and position**: third person, save a position and go back to it
@@ -62,7 +62,7 @@
 - **PS4 controllers over Bluetooth** reported not working on some phones: send a log with the pad connected before starting the game
 - **More Perks and Weapons** mod: missing textures reported, a log is needed
 - **Weak GPUs on OpenGL ES** (Adreno 610, Mali-G52 and similar): heavy maps stay slow; on Adreno try Vulkan with a Turnip driver
-- **Jool Menu**: Zombies points, perks and round change come next; a given weapon must be selected by switching weapons
+- **Jool Menu**: perks and round change come next; a given weapon must be selected by switching weapons
 - Planned: Inno Setup installers in the mod installer, auto fire for touch, dedicated servers
 
 ## v0.17-alpha
