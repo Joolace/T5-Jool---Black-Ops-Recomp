@@ -2321,7 +2321,17 @@ public class LauncherActivity extends Activity {
         ensureZones(then, false);
     }
 
+    // 0.18: one conversion at a time. Two Play taps started two threads on the same files: one
+    // deleted or rewrote the .tmp while the other packed it ("cannot read", "no KBZ1 header"),
+    // so a mod's mod.ff failed and the base game started instead.
+    private static final java.util.concurrent.atomic.AtomicBoolean sConverting =
+        new java.util.concurrent.atomic.AtomicBoolean();
+
     private void ensureZones(Runnable then, boolean anyway) {
+        if (sConverting.get()) {
+            toast("Already preparing the game files, please wait");
+            return;
+        }
         File game = new File(mSettings.gameDir);
         File kbz = new File(game, "kbz");
         List<File> all = new ArrayList<>();
@@ -2412,6 +2422,10 @@ public class LauncherActivity extends Activity {
             then.run();
             return;
         }
+        if (!sConverting.compareAndSet(false, true)) {
+            toast("Already preparing the game files, please wait");
+            return;
+        }
         kbz.mkdirs();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2427,7 +2441,7 @@ public class LauncherActivity extends Activity {
         AlertDialog dlg = new AlertDialog.Builder(this, dialogTheme()).setTitle("First start").setView(box)
             .setCancelable(false).show();
         final String lib = getApplicationInfo().nativeLibraryDir;
-        new Thread(() -> {
+        Thread conv = new Thread(() -> {
             int failed = 0;
             StringBuilder log = new StringBuilder();
             for (int n = 0; n < todo.size(); ++n) {
@@ -2439,7 +2453,7 @@ public class LauncherActivity extends Activity {
                     status.setText("Preparing the game files: " + name + " (" + (done + 1) + "/" + todo.size() + ")");
                 });
                 File out = targets.get(n);
-                File tmp = new File(out.getParentFile(), out.getName() + ".tmp");
+                File tmp = new File(out.getParentFile(), out.getName() + "." + System.nanoTime() + ".tmp");
                 boolean ok = runTool(log, lib + "/libt5convert.so", ff.getAbsolutePath(), tmp.getAbsolutePath())
                     && runTool(log, lib + "/libt5kbzpack.so", tmp.getAbsolutePath(), out.getAbsolutePath());
                 tmp.delete();
@@ -2455,6 +2469,7 @@ public class LauncherActivity extends Activity {
             } catch (Exception ignored) {
             }
             final int bad = failed;
+            sConverting.set(false);
             runOnUiThread(() -> {
                 dlg.dismiss();
                 if (bad > 0)
@@ -2465,7 +2480,12 @@ public class LauncherActivity extends Activity {
                     toast("The mod " + m + " could not be prepared: starting the base game (see kbz/convert.log)");
                 then.run();
             });
-        }, "T5ZoneConvert").start();
+        }, "T5ZoneConvert");
+        conv.setUncaughtExceptionHandler((t, e) -> {
+            sConverting.set(false);
+            runOnUiThread(() -> { dlg.dismiss(); toast("Preparing the game files failed: " + e); });
+        });
+        conv.start();
     }
 
     /** Empties a converted .ff (0 bytes, the file stays: the engine checks it exists). Returns the bytes freed. */
