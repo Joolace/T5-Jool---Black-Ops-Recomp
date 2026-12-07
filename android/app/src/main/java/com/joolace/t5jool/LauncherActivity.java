@@ -1300,7 +1300,20 @@ public class LauncherActivity extends Activity {
         toggle("Jool Menu (mod menu)", "Built-in mod. On: open it with L3 + R3 or the JOOL touch button, only in your own games "
             + "(solo, as host, campaign, Multiplayer vs bots). Off: not installed, nothing in the game",
             mSettings.modMenu, v -> mSettings.modMenu = v != 0);
-        card("Camo editor", "Make weapon camos for the Jool Menu: patterns, colours, or an image from your gallery",
+        {
+            // the weapon's camo without the Jool Menu: a look only on your screen, so it works in any game
+            java.util.List<String> camos = T5Settings.camoNames();
+            String[] labels = new String[camos.size() + 1];
+            labels[0] = "Keep the in-game choice";
+            int sel = 0;
+            for (int i = 0; i < camos.size(); ++i) {
+                labels[i + 1] = camos.get(i);
+                if (camos.get(i).equals(mSettings.camo)) sel = i + 1;
+            }
+            choice("Weapon camo", "The weapon in your hands, in every game (only you see it). Custom camos come from the Camo editor",
+                labels, sel, which -> mSettings.camo = which == 0 ? "" : camos.get(which - 1));
+        }
+        card("Camo editor", "Make weapon camos: patterns, colours, or an image from your gallery",
             "Open", chevron(), v -> startActivity(new android.content.Intent(this, CamoEditorActivity.class)));
         {
             List<String> mods = T5Settings.mods(mSettings.gameDir);

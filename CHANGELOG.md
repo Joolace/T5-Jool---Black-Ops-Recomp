@@ -47,6 +47,7 @@
 - **Flickering moon in Der Riese** (seen on Adreno 710 with every driver tried): the sun/moon visibility test alternates two GPU queries and one of them kept reading almost nothing, so the moon flashed between full, a dark disc and nothing. The higher of the two readings is used now
 
 ### Launcher
+- **Weapon camo without the Jool Menu** (Settings > Mods > Weapon camo): pick a built-in or custom camo for the weapon in your hands in every game, online included. Only you see it
 - **Camo editor** (Settings > Mods): make weapon camos for the Jool Menu from 7 patterns (woodland, digital, tiger, carbon, hexagons, gradient, metallic), up to 4 colours, scale, contrast, grain and a metallic look, or from an image in your gallery. Camos are saved as PNG in `T5Jool/home/camos/`, with a list to delete them
 - **Report a problem** sends the logs straight away: **Send to Discord** opens the Discord app with the zip and your device info attached, **Share with another app** works with Telegram, mail, Drive and others, and **Save the logs somewhere else** lets you pick the folder (SD card, Drive...). The zip is still saved in Download too
 - **About** redone in the style of the new home screen: version, build (ARMv8.2-A or generic), renderer in use, engine and license. The old card still listed out-of-date components

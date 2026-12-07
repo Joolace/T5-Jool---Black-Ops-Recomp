@@ -179,7 +179,9 @@ GfxImage *T5_CamoImage()
     static const dvar_t *camo;
     if (!camo)
         camo = Dvar_FindVar("bo1_camo");
-    const int index = camo ? camo->current.integer : 0;
+    // set from the launcher's command line before the Jool Menu code registers it, the dvar is a string
+    // until then: read it only once it is an int
+    const int index = camo && camo->type == DVAR_TYPE_INT ? camo->current.integer : 0;
     if (index <= 0 || index >= 64 || s_failed[index])
         return nullptr;
     if (!s_made[index])

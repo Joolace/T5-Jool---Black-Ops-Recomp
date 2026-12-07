@@ -86,6 +86,7 @@ final class T5Settings {
     boolean touchButtonLook = true; // bo1_touch_button_look: dragging on Fire / Aim turns the camera
     boolean touchAdsFire = false;   // bo1_touch_adsfire: the AIM+FIRE button
     boolean modMenu = false;        // bo1_modmenu: the built-in mod menu, installed from Settings > Mods
+    String camo = "";               // weapon camo by name ("" = keep the game's, "Off", a built-in or a camos/ file name)
     int fov = 65;       // 65 = impostazione del gioco, fino a 120
     int sightZoom = 100; // zoom in mira con i mirini, % dello zoom di ogni arma (50-150)
     int scopeZoom = 100; // zoom con le ottiche (cecchini)
@@ -220,6 +221,7 @@ final class T5Settings {
         s.touchButtonLook = p.getBoolean("touchButtonLook", true);
         s.touchAdsFire = p.getBoolean("touchAdsFire", false);
         s.modMenu = p.getBoolean("modMenu", false);
+        s.camo = p.getString("camo", "");
         s.fov = Math.max(65, Math.min(120, p.getInt("fov", 65)));
         s.sightZoom = Math.max(50, Math.min(150, p.getInt("sightZoom", 100)));
         s.scopeZoom = Math.max(50, Math.min(150, p.getInt("scopeZoom", 100)));
@@ -279,6 +281,7 @@ final class T5Settings {
             .putBoolean("touchButtonLook", touchButtonLook)
             .putBoolean("touchAdsFire", touchAdsFire)
             .putBoolean("modMenu", modMenu)
+            .putString("camo", camo)
             .putString("extraArgs", extraArgs)
             .putString("playerName", playerName)
             .putString("mod", mod)
@@ -432,6 +435,12 @@ final class T5Settings {
         set(a, "bo1_touch_button_look", touchButtonLook ? "1" : "0");
         set(a, "bo1_touch_adsfire", touchAdsFire ? "1" : "0");
         set(a, "bo1_modmenu", modMenu ? "1" : "0");
+        // the camo's index as the game numbers them (T5_CamoCount: Off, built-ins, then camos/ sorted)
+        if (camo != null && !camo.isEmpty()) {
+            int index = camoNames().indexOf(camo);
+            if (index >= 0)
+                set(a, "bo1_camo", String.valueOf(index));
+        }
         if (fov > 65)
             set(a, "cg_fov_default", String.valueOf(fov));
         // 100 = leave the in-game setting (Options > Sight zoom / Scope zoom) alone
@@ -526,5 +535,27 @@ final class T5Settings {
         a.add("+set");
         a.add(dvar);
         a.add(value);
+    }
+
+    static final String[] BUILTIN_CAMOS = { "Off", "Gold", "Diamond", "Dark Matter", "Carbon", "Red Tiger" };
+
+    /** Camo names in the game's order: Off, the built-in ones, then T5Jool/home/camos/*.png|jpg sorted by file name. */
+    static java.util.List<String> camoNames() {
+        java.util.List<String> names = new java.util.ArrayList<>(java.util.Arrays.asList(BUILTIN_CAMOS));
+        File[] files = new File(new File(root(), "home"), "camos").listFiles();
+        if (files != null) {
+            java.util.List<String> found = new java.util.ArrayList<>();
+            for (File f : files) {
+                String l = f.getName().toLowerCase(java.util.Locale.US);
+                if (f.isFile() && (l.endsWith(".png") || l.endsWith(".jpg") || l.endsWith(".jpeg")))
+                    found.add(f.getName());
+            }
+            java.util.Collections.sort(found);   // byte order, like std::sort in t5_camo.cpp, for ASCII names
+            for (int i = 0; i < found.size() && i < 58; ++i) {
+                String n = found.get(i);
+                names.add(n.substring(0, n.lastIndexOf('.')));
+            }
+        }
+        return names;
     }
 }
