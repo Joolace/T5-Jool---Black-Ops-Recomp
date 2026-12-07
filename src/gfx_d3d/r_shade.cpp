@@ -27,16 +27,16 @@ static int T5_CamoSlot(unsigned nameHash)
 // Once per material: which texture names a weapon uses, so the shine slots can be checked in a log.
 static void T5_CamoLogMaterial(const Material *material)
 {
-    static const Material *seen[64];
+    static const Material *seen[256];
     static int count;
     for (int i = 0; i < count; ++i)
         if (seen[i] == material) return;
-    if (count >= 64) return;
+    if (count >= 256) return;
     seen[count++] = material;
     static const char *const names[] = { "colorMap", "normalMap", "specularMap", "specColorMap", "glossMap",
                                          "cosinePowerMap", "detailMap", "reflectionProbe", "envMap" };
     char line[512];
-    int len = snprintf(line, sizeof(line), "T5Jool camo: material '%s' textures:", material->info.name);
+    int len = snprintf(line, sizeof(line), "T5Jool camo: first-person material '%s' textures:", material->info.name);
     for (int i = 0; i < material->textureCount && len < (int)sizeof(line) - 32; ++i)
     {
         const char *known = nullptr;
@@ -630,12 +630,13 @@ const MaterialTextureDef *__cdecl R_SetPixelSamplerFromMaterial(
 #ifdef T5_POSIX
     // T5Jool: weapon camo (Jool Menu > Weapons > Camo). The colour map of the weapon in first person is
     // swapped for the camo; its normal and specular maps stay, so the details show.
+    // every first-person material once, with a camo on: names the materials of weapons the name
+    // rules miss (the starting pistol showed no camo) and the texture slots of the ones they catch
+    if ( context.source->depthHackFlags == 2 && material && material->info.name && T5_CamoImage(1) )
+        T5_CamoLogMaterial(material);
     if ( context.source->depthHackFlags == 2 && T5_GoldWeaponMaterial(material, texDef) )
         if ( GfxImage *camo = T5_CamoImage(T5_CamoSlot(texDef->nameHash)) )
-        {
             image = camo;
-            T5_CamoLogMaterial(material);
-        }
 #endif
 
     /// lwss: removed mature content hack
