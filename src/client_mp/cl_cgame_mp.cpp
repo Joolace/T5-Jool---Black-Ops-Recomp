@@ -680,6 +680,13 @@ void __cdecl CL_SubtitlePrint(int localClientNum, const char *text, int duration
     translation = SEH_StringEd_GetString((char*)text);
     if ( translation )
         goto LABEL_8;
+#ifdef T5_POSIX
+    // T5Jool: a subtitle with no text in any language (mods that bring voice lines from later games,
+    // such as CAST_PLR_2_KILL_STREAK_2 in Chronicles Reawakened) printed its reference name on screen.
+    // Showing nothing reads better than the name.
+    if ( !loc_warnings->current.enabled )
+        return;
+#endif
     if ( !loc_warnings->current.enabled )
     {
         translation = text;
