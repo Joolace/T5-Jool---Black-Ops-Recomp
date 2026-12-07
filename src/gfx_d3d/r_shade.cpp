@@ -113,6 +113,17 @@ static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextur
     if (!material || !material->info.name || !T5_CamoSlot(material, texDef->nameHash, texDef->semantic))
         return false;
     const char *name = material->info.name;
+    // T5Jool: reflex reticles, lens glints and other see-through surfaces of a weapon sort after the
+    // opaque ones (SORTKEY_DECAL and up). Their names do not always say so (the red dot of a Pack-a-Punched
+    // AK74u vanished under the camo), so only opaque surfaces take it.
+    if (material->info.sortKey >= 0x18u)
+    {
+        static const Material *logged[64]; static int n;
+        bool seen = false;
+        for (int i = 0; i < n; ++i) seen |= logged[i] == material;
+        if (!seen && n < 64) { logged[n++] = material; Com_Printf(8, "T5Jool camo: skipped '%s' (see-through, sort %u)\n", name, (unsigned)material->info.sortKey); }
+        return false;
+    }
     // the weapon's own gun model decides; only optics and effects on it keep their look
     if (T5_IsWeaponViewMaterial(material))
     {
