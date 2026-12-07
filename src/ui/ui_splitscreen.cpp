@@ -339,8 +339,11 @@ bool UI_SplitScreenIsCustomMenu(const menuDef_t *menu)
 void UI_SplitScreenAddMenus(int localClientNum, UiContext *dc, menuDef_t *menu)
 {
     if (localClientNum || !menu || !menu->window.name) return;
-#ifdef T5_POSIX
-    // T5Jool: experimental, only when switched on in the launcher (Settings > Game > Split-screen)
+#if defined(T5_POSIX) && defined(KISAK_SP)
+    // T5Jool: on the Zombies page there is no room for a fourth row on the TV screen; Split-Screen is
+    // in the LAN menu instead (directory_zombies.cpp, UI_SplitScreenBeginZombie)
+    return;
+#elif defined(T5_POSIX)
     if (strcmp(Dvar_GetString("bo1_splitscreen"), "1") != 0) return;
 #endif
 #ifdef KISAK_SP
@@ -462,6 +465,17 @@ bool UI_SplitScreenHandleEvent(int localClientNum, UiContext *dc, itemDef_s *ite
 #endif
     return false;
 }
+
+#if defined(T5_POSIX) && defined(KISAK_SP)
+// T5Jool: what the Split-Screen row did, from the LAN menu's row: pick a Zombies map for two players
+void UI_SplitScreenBeginZombie(UiContext *dc, itemDef_s *item)
+{
+    zombieSelection = true;
+    CL_SplitScreenResetSession();
+    Item_RunScript(0, dc, item, "play uin_navigation_click ; close t5jool_lan_menu ; setDvar menu_parent_3d_tv_name main_online ; "
+        "setDvar next_menu_name levels_zombie ; open blackout_3d_tv ;");
+}
+#endif
 
 bool UI_SplitScreenStartZombieMap(int localClientNum, const char *notify)
 {

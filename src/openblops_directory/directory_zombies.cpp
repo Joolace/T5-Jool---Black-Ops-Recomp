@@ -24,6 +24,10 @@
 #include <cctype>
 #include <cstdlib>
 
+#ifdef KISAK_EXPERIMENTAL_SPLITSCREEN
+void UI_SplitScreenBeginZombie(UiContext *dc, itemDef_s *item);   // ui_splitscreen.cpp
+#endif
+
 namespace
 {
 constexpr const char *browserName = "server_browser_unranked";
@@ -564,9 +568,13 @@ void T5_LanMenuOpen(UiContext *dc)
     Panel(lanMenu, source, lanMenuName, "LAN");
     Control(lanMenu, text, "t5jool_lan_host", "HOST A LAN GAME", 48, 96, 544, 28);
     Control(lanMenu, text, "t5jool_lan_find", "FIND LAN GAMES", 48, 130, 544, 28);
+    const bool split = !std::strcmp(Dvar_GetString("bo1_splitscreen"), "1");
+    if (split)
+        Control(lanMenu, text, "t5jool_lan_split", "SPLIT-SCREEN (2 CONTROLLERS)", 48, 164, 544, 28);
     Control(lanMenu, text, "t5jool_lan_notice",
-            "Play with friends on the same Wi-Fi or hotspot, no internet needed. Everyone needs the same T5Jool version.",
-            48, 180, 544, 56, 1).item.window.staticFlags |= 0x800000;
+            split ? "LAN: friends on the same Wi-Fi or hotspot, same T5Jool version. Split-screen: two players on this screen."
+                  : "Play with friends on the same Wi-Fi or hotspot, no internet needed. Everyone needs the same T5Jool version.",
+            48, split ? 214 : 180, 544, 56, 1).item.window.staticFlags |= 0x800000;
     Control(lanMenu, text, "directory_back", "@MENU_BACK", 500, 434, 108, 28);
     lanMenu.open.action = "setFocus t5jool_lan_host ;";
     Finish(lanMenu);
@@ -780,6 +788,14 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
         Menus_CloseByName(0, dc, lanMenuName);
         OpenHost(dc); return true;
     }
+#ifdef KISAK_EXPERIMENTAL_SPLITSCREEN
+    if (Named(menu, lanMenuName) && Named(name, "t5jool_lan_split"))
+    {
+        CancelHostSelection();
+        UI_SplitScreenBeginZombie(dc, item);
+        return true;
+    }
+#endif
     if (Named(menu, lanMenuName) && Named(name, "t5jool_lan_find"))
     {
         lanMode = true;

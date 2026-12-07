@@ -6,6 +6,7 @@
 #include <cgame/cg_weapons.h>
 #include <bgame/bg_weapons.h>
 #include <bgame/bg_misc.h>
+#include <bgame/bg_pmove.h>
 #include <win32/win_gamepad.h>
 #include <win32/win_input.h>
 #include <ui/ui_main.h>
@@ -24,6 +25,7 @@ struct SplitGuestInputState
     unsigned int previous = 0, suppressed = 0;
     int stance = 0, stancePressTime = 0, oldStance = 0;
     bool stanceHeld = false, adsToggle = false;
+    int diveUntil = 0;   // T5Jool: dive to prone (sprinting + hold crouch), sent for a few commands
     unsigned int weapon = 0, authoritativeWeapon = 0;
     int weaponRequestTime = 0;
     bool serverHolstered = false;
@@ -252,7 +254,13 @@ void CL_SplitGuestBuildInput(usercmd_s *command, const playerState_s *player,
             command->button_bits.setBit(1);                  // L3: sprint/breath
             command->button_bits.setBit(13);
         }
-        if (pressed & (1u << 12)) { input.stance = 2; input.stanceHeld = false; }
+        const bool sprinting = PM_IsSprinting(player);
+        if (pressed & (1u << 12))
+        {
+            input.stance = 2;
+            input.stanceHeld = false;
+            if (sprinting) input.diveUntil = realtime + 300;   // T5Jool: prone while sprinting dives
+        }
         if (pressed & (1u << 13)) { input.stance = 1; input.stanceHeld = false; }
         if (pressed & (1u << 1))
         {
@@ -263,9 +271,12 @@ void CL_SplitGuestBuildInput(usercmd_s *command, const playerState_s *player,
         }
         if (!(held & (1u << 1)))
             input.stanceHeld = false;
-        if (input.stanceHeld && realtime - input.stancePressTime >= 400)
+        // T5Jool: holding crouch while sprinting dives to prone after 200 ms, as for player 1 (cl_dtpHoldTime)
+        if (input.stanceHeld && realtime - input.stancePressTime >= (sprinting ? 200 : 400))
         {
             input.stance = input.oldStance == 2 ? 0 : 2;
+            if (sprinting && input.stance == 2)
+                input.diveUntil = realtime + 300;
             input.stanceHeld = false; // one long-press action, not a command every frame
         }
         if (held & 1u)
@@ -283,6 +294,7 @@ void CL_SplitGuestBuildInput(usercmd_s *command, const playerState_s *player,
         }
         if (input.stance == 1) command->button_bits.setBit(9);
         if (input.stance == 2) command->button_bits.setBit(8);
+        if (input.stance == 2 && realtime < input.diveUntil) command->button_bits.setBit(44);   // dive to prone
         // A requested weapon must survive several commands until the server
         // acknowledges it; every snapshot still contains the old weapon meanwhile.
         // Offhand animations temporarily holster the primary (ps.weapon = 0).
