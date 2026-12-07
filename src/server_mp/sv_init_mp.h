@@ -84,10 +84,23 @@ enum //$284BF4CF6978AE12DFEEB2363B7EFFE8 : __int32
     CS_SP_OBJECTIVES           = CS_SP_LOOKAT_TEXT_LAST + 1,
     CS_SP_OBJECTIVES_LAST      = CS_SP_OBJECTIVES + 32 - 1,
     CS_SP_VISIONSET_LASTSTAND   = CS_SP_OBJECTIVES_LAST + 1,
-    MAX_CONFIGSTRINGS          = CS_SP_VISIONSET_LASTSTAND + 1,
+    // T5Jool: 256 more effect names after the retail table (196), for mods that load more effects
+    // (Chronicles Reawakened on Kino and Der Riese: "G_FindConfigstringIndex: overflow (2080)").
+    // Indices stay below 4096, the 12 bits a configstring index has on the network.
+    CS_EFFECT_NAMES_EXT        = CS_SP_VISIONSET_LASTSTAND + 1,
+    CS_EFFECT_NAMES_EXT_LAST   = CS_EFFECT_NAMES_EXT + 256 - 1,
+    MAX_CONFIGSTRINGS          = CS_EFFECT_NAMES_EXT_LAST + 1,
 #else
-    MAX_CONFIGSTRINGS          = 0xCBC,
+    CS_EFFECT_NAMES_EXT        = 0xCBC,
+    CS_EFFECT_NAMES_EXT_LAST   = CS_EFFECT_NAMES_EXT + 256 - 1,
+    MAX_CONFIGSTRINGS          = CS_EFFECT_NAMES_EXT_LAST + 1,
 #endif
+};
+// T5Jool: effect ids 1..195 live in CS_EFFECT_NAMES, 196..451 in CS_EFFECT_NAMES_EXT.
+enum
+{
+    T5_EFFECT_BASE_COUNT = 196,
+    T5_MAX_EFFECTS       = 196 + 256,
 };
 
 void __cdecl SV_SetConfigstring(int index, char *val);

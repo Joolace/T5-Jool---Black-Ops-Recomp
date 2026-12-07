@@ -167,8 +167,9 @@ template<class V>void GlobalFields(V& v,SavedGlobals& x){
     v.Field("threat_groups",x.threat.threatGroupCount);if(x.threat.threatGroupCount<1||x.threat.threatGroupCount>16)throw std::runtime_error("checkpoint threat group count invalid");
     for(auto& name:x.threat.groupName)v.StringId("threat_group_name",name);v.Field("threat_bias",x.threat.threatTable);
     v.Field("physics_snapshot",x.physicsSnapshot);v.Field("physics_update",x.physicsUpdate);v.Field("random",x.random);v.Field("ai_limit",x.aiLimit);unsigned count=static_cast<unsigned>(x.configstrings.size());v.Field("configstring_count",count);
-    if(count!=MAX_CONFIGSTRINGS)throw std::runtime_error("checkpoint configstring schema mismatch");
-    for(auto& text:x.configstrings)v.Text("configstring",text);
+    // T5Jool: saves made before the extra effect table (0.18p and older) have 256 fewer configstrings
+    if(count!=MAX_CONFIGSTRINGS&&count!=MAX_CONFIGSTRINGS-256)throw std::runtime_error("checkpoint configstring schema mismatch");
+    for(unsigned i=0;i<count&&i<x.configstrings.size();++i)v.Text("configstring",x.configstrings[i]);
     for(auto& target:x.targets){v.Field("target_entity",target.entnum);v.Field("target_offset",target.offset);v.Field("target_material",target.materialIndex);
         v.Field("target_offscreen_material",target.offscreenMaterialIndex);v.Field("target_flags",target.flags);
         if(target.entnum<-1||target.entnum>=MAX_GENTITIES)throw std::runtime_error("checkpoint target entity invalid");}

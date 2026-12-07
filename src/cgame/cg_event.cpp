@@ -281,13 +281,13 @@ void __cdecl CG_PlayFxOnTag(int localClientNum, centity_s *cent, int eventParm)
                 __debugbreak();
         }
         fxId = 10 * (tagAndEffect[1] - 48) + 100 * (*tagAndEffect - 48) + tagAndEffect[2] - 48;
-        if ( Demo_IsPlaying() && (fxId <= 0 || fxId > 196) )
+        if ( Demo_IsPlaying() && (fxId <= 0 || fxId >= T5_MAX_EFFECTS) )
         {
             Com_PrintWarning(14, "FX id went beyond limit. TagAndEffect is %s\n", tagAndEffect);
         }
         else
         {
-            if ( (fxId <= 0 || fxId >= 196)
+            if ( (fxId <= 0 || fxId >= T5_MAX_EFFECTS)
                 && !Assert_MyHandler(
                             "C:\\projects_pc\\cod\\codsrc\\src\\cgame\\cg_event.cpp",
                             617,
@@ -1617,7 +1617,7 @@ void __cdecl CG_EntityEvent(int localClientNum, centity_s *cent, int event)
                             force[2] = p_nextState->lerp.apos.trDelta[2];
                             id = DynEntCl_CreateEntityModel(model, quat, v65, hitpos, force, 0, 0);
                             DynEntCl_SetFadeOut(id, DYNENT_DRAW_MODEL);
-                            fxId = p_nextState->un1.scale;
+                            fxId = p_nextState->un1.scale | ((p_nextState->eventParm & 0xFF) << 8);   // T5Jool: ids above 255
                             if (fxId)
                             {
                                 fxDef = cgs->fxs[fxId];

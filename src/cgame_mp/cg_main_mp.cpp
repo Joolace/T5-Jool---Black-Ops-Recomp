@@ -3857,9 +3857,10 @@ void __cdecl CG_RegisterGraphics(int localClientNum, const char *mapname)
             cgs->gameModels[i] = R_RegisterModel((char*)modelName);
         }
     }
-    for (i = 1; i < 196; ++i)
+    // T5Jool: ids 196.. come from CS_EFFECT_NAMES_EXT (see G_EffectIndex)
+    for (i = 1; i < T5_MAX_EFFECTS; ++i)
     {
-        effectname = CL_GetConfigString(i + 2080);
+        effectname = CL_GetConfigString(i < T5_EFFECT_BASE_COUNT ? i + 2080 : CS_EFFECT_NAMES_EXT + i - T5_EFFECT_BASE_COUNT);
         if (*effectname)
         {
             cgs->fxs[i] = FX_Register(effectname);

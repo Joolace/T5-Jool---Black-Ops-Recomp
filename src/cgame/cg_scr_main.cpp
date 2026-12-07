@@ -1855,7 +1855,8 @@ LABEL_13:
         __debugbreak();
     }
     cent->cent.nextState.eType = ET_LOOP_FX;
-    cent->cent.nextState.un1.scale = fxId;
+    cent->cent.nextState.un1.scale = (unsigned char)fxId;
+    cent->cent.nextState.eventParm = fxId >> 8;   // T5Jool: ids above 255
     origin = cent->cent.pose.origin;
     cent->cent.pose.origin[0] = pos[0];
     origin[1] = pos[1];
@@ -5210,7 +5211,7 @@ void __cdecl CScr_FxParamError(int localClientNum, unsigned int paramIndex, cons
         __debugbreak();
     }
     if ( fxId )
-        string = CL_GetConfigString(fxId + 2080);
+        string = CL_GetConfigString(fxId < T5_EFFECT_BASE_COUNT ? fxId + 2080 : CS_EFFECT_NAMES_EXT + fxId - T5_EFFECT_BASE_COUNT);
     if ( *string )
     {
         v6 = string;
@@ -5326,7 +5327,7 @@ void __cdecl CScr_PlayFX()
     localClientNum = CScr_GetLocalClientNum(0);
     iTime = CG_GetLocalClientGlobals(localClientNum)->time;
     fxId = Scr_GetInt(1u, SCRIPTINSTANCE_CLIENT);
-    if ( fxId <= 0 || fxId >= 196 )
+    if ( fxId <= 0 || fxId >= T5_MAX_EFFECTS )
     {
         error = va("CScr_PlayFX: invalid effect id %d", fxId);
         Scr_Error(SCRIPTINSTANCE_CLIENT, error, 0);

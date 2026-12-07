@@ -1918,6 +1918,15 @@ void __cdecl CG_ConfigStringModified(int localClientNum)
                             CG_ParseFog(localClientNum);
                             break;
                         default:
+                            // T5Jool: the extra effect table (ids 196.., see G_EffectIndex)
+                            if ( num >= CS_EFFECT_NAMES_EXT && num <= CS_EFFECT_NAMES_EXT_LAST )
+                            {
+                                const char *fx = CL_GetConfigString(num);
+                                if ( fx && *fx )
+                                    CG_GetLocalClientStaticGlobals(localClientNum)->fxs[T5_EFFECT_BASE_COUNT + num - CS_EFFECT_NAMES_EXT]
+                                        = FX_Register(fx);
+                                break;
+                            }
                             if ( num < 1568 || num >= 2080 )
                             {
                                 if ( num < 2080 || num >= 2276 )

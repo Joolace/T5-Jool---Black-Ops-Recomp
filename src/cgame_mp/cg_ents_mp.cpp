@@ -3155,8 +3155,8 @@ unsigned int __cdecl CG_StartFx(int localClientNum, centity_s *cent, int startAt
 #else
     AnglesToAxis(cent->pose.angles, axis);
 #endif
-    fxId = cent->nextState.un1.scale;
-    if ( (!cent->nextState.un1.scale || cent->nextState.un1.scale > 0xC3u)
+    fxId = cent->nextState.un1.scale | ((cent->nextState.eventParm & 0xFF) << 8);   // T5Jool: high bits of ids above 255
+    if ( (fxId <= 0 || fxId >= T5_MAX_EFFECTS)
         && !Assert_MyHandler(
                     "C:\\projects_pc\\cod\\codsrc\\src\\cgame_mp\\cg_ents_mp.cpp",
                     2501,

@@ -11036,7 +11036,7 @@ void Scr_PlayFX()
 
     iassert(ent->s.lerp.apos.trType == TR_STATIONARY);
 
-    ent->s.eventParm = (unsigned __int8)fxId;
+    ent->s.eventParm = fxId;   // T5Jool: no byte cast, ids go up to T5_MAX_EFFECTS-1 (event params carry 11+ bits)
     if ( numParams == 2 )
     {
         Scr_SetFxAngles(0, axis, ent->s.lerp.apos.trBase);
@@ -11142,7 +11142,7 @@ void __cdecl Scr_FxParamError(unsigned int paramIndex, const char *errorString, 
         __debugbreak();
     }
     if ( fxId )
-        SV_GetConfigstring(fxId + 2080, fxName, 1024);
+        SV_GetConfigstring(fxId < T5_EFFECT_BASE_COUNT ? fxId + 2080 : CS_EFFECT_NAMES_EXT + fxId - T5_EFFECT_BASE_COUNT, fxName, 1024);
     else
         strcpy(fxName, "not successfully loaded");
     v3 = va("%s (effect = %s)\n", errorString, fxName);
@@ -11168,7 +11168,7 @@ void Scr_PlayFXOnTag()
     if ( Scr_GetNumParam(SCRIPTINSTANCE_SERVER) != 3 )
         Scr_Error("Incorrect number of parameters", 0);
     fxId = Scr_GetInt(0, SCRIPTINSTANCE_SERVER);
-    if ( fxId <= 0 || fxId >= 196 )
+    if ( fxId <= 0 || fxId >= T5_MAX_EFFECTS )
     {
         v0 = va("effect id %i is invalid\n", fxId);
         Scr_ParamError(0, v0, SCRIPTINSTANCE_SERVER);
@@ -11269,7 +11269,7 @@ static void GScr_CodePlayLoopedFX_SP()
 
     gentity_s *ent = G_Spawn();
     ent->s.eType = ET_LOOP_FX;
-    ent->s.un1.scale = (unsigned char)fxId;
+    ent->s.un1.scale = (unsigned char)fxId; ent->s.eventParm = fxId >> 8;   // T5Jool: effect ids above 255 (low byte in un1, high bits in eventParm)
     G_SetOrigin(ent, position);
     Scr_SetFxAngles(givenAxisCount, axis, ent->s.lerp.apos.trBase);
     ent->s.lerp.u.loopFx.cullDist = cullDist;
@@ -11328,8 +11328,7 @@ LABEL_13:
     ent = G_Spawn();
     ent->s.eType = ET_LOOP_FX;
     ent->r.svFlags |= 8u;
-    ent->s.un1.scale = fxId;
-    iassert(ent->s.un1.eventParm2 == fxId);
+    ent->s.un1.scale = (unsigned char)fxId; ent->s.eventParm = fxId >> 8;   // T5Jool: effect ids above 255 (low byte in un1, high bits in eventParm)
 
     G_SetOrigin(ent, pos);
     Scr_SetFxAngles(givenAxisCount, axis, ent->s.lerp.apos.trBase);
@@ -11379,7 +11378,7 @@ void Scr_SpawnFX()
     Scr_GetVector(1, pos, SCRIPTINSTANCE_SERVER);
     gentity_s *ent = G_Spawn();
     ent->s.eType = ET_FX;
-    ent->s.un1.scale = static_cast<unsigned char>(fxId);
+    ent->s.un1.scale = static_cast<unsigned char>(fxId); ent->s.eventParm = fxId >> 8;   // T5Jool: effect ids above 255 (low byte in un1, high bits in eventParm)
     G_SetOrigin(ent, pos);
     Scr_SetFxAngles(givenAxisCount, axis, ent->s.lerp.apos.trBase);
     SV_LinkEntity(ent);
@@ -11419,8 +11418,8 @@ LABEL_12:
     ent = G_Spawn();
     ent->s.eType = ET_FX;
     ent->r.svFlags |= 8u;
-    ent->s.un1.scale = fxId;
-    if ( ent->s.un1.scale != fxId
+    ent->s.un1.scale = (unsigned char)fxId; ent->s.eventParm = fxId >> 8;   // T5Jool: effect ids above 255 (low byte in un1, high bits in eventParm)
+    if ( (ent->s.un1.scale | (ent->s.eventParm << 8)) != fxId
         && !Assert_MyHandler(
                     "C:\\projects_pc\\cod\\codsrc\\src\\game_mp\\g_scr_main_mp.cpp",
                     9474,
@@ -11586,7 +11585,7 @@ void __cdecl GScr_CreateDynEntAndLaunch()
     trDelta[1] = force[1];
     trDelta[2] = force[2];
     tempent->s.index.brushmodel = modelIndex;
-    tempent->s.un1.scale = fxId;
+    tempent->s.un1.scale = (unsigned char)fxId; tempent->s.eventParm = fxId >> 8;   // T5Jool: ids above 255
 #endif
 }
 

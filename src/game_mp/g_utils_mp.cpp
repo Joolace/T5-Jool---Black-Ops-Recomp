@@ -413,7 +413,47 @@ int __cdecl G_EffectIndex(char *name)
 {
     if ( !name && !Assert_MyHandler("C:\\projects_pc\\cod\\codsrc\\src\\game_mp\\g_utils_mp.cpp", 447, 0, "%s", "name") )
         __debugbreak();
+#ifdef T5_POSIX
+    // T5Jool: effects 1..195 in the retail table, 196..451 in CS_EFFECT_NAMES_EXT, which the retail
+    // game does not have (mods with many effects overflowed 196). Ids stay what retail gives while
+    // the first table has room.
+    if ( !*name )
+        return 0;
+    const unsigned str = SL_FindLowercaseString(name, SCRIPTINSTANCE_SERVER);
+    int freeBase = 0, freeExt = -1;
+    for ( int i = 1; i < T5_EFFECT_BASE_COUNT; ++i )
+    {
+        const unsigned s = SV_GetConfigstringConst(CS_EFFECT_NAMES + i);
+        if ( s == scr_const._ ) { freeBase = i; break; }
+        if ( s == str ) return i;
+    }
+    if ( !freeBase )
+        for ( int j = 0; j < T5_MAX_EFFECTS - T5_EFFECT_BASE_COUNT; ++j )
+        {
+            const unsigned s = SV_GetConfigstringConst(CS_EFFECT_NAMES_EXT + j);
+            if ( s == scr_const._ ) { freeExt = j; break; }
+            if ( s == str ) return T5_EFFECT_BASE_COUNT + j;
+        }
+    if ( !level.initializing )
+    {
+        Com_PrintError(1, "effect '%s' not registered\n", name);
+        return 0;
+    }
+    if ( freeBase )
+    {
+        SV_SetConfigstring(CS_EFFECT_NAMES + freeBase, name);
+        return freeBase;
+    }
+    if ( freeExt >= 0 )
+    {
+        SV_SetConfigstring(CS_EFFECT_NAMES_EXT + freeExt, name);
+        return T5_EFFECT_BASE_COUNT + freeExt;
+    }
+    Com_Error(ERR_DROP, va("G_EffectIndex: more than %d effects: %s", T5_MAX_EFFECTS - 1, name));
+    return 0;
+#else
     return G_FindConfigstringIndex(name, 2080, 196, level.initializing, "effect");
+#endif
 }
 
 int __cdecl G_ShellShockIndex(char *name)

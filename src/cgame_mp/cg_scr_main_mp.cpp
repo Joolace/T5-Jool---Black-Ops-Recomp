@@ -195,7 +195,7 @@ static void CScr_PlayFXOnDynEnt_SP()
         Scr_ParamError(1, "PlayFXOnDynEnt param isn't a DYN entity.", SCRIPTINSTANCE_CLIENT);
         return;
     }
-    if (fxId <= 0 || fxId >= 196)
+    if (fxId <= 0 || fxId >= T5_MAX_EFFECTS)
         Scr_Error(SCRIPTINSTANCE_CLIENT, va("CScr_PlayFX: invalid effect id %d", fxId), 0);
     cgs_t *cgs = CG_GetLocalClientStaticGlobals(0);
     Scr_AddInt(DynEntCl_PlayBoltedFX(cgs->fxs[fxId], entref.entnum), SCRIPTINSTANCE_CLIENT);
@@ -302,7 +302,8 @@ static centity_s *CScr_SpawnFXEntity_SP(int localClientNum, int fxId, const floa
     centity_s *cent = CG_Spawn(localClientNum);
     if (cent)
     {
-        cent->nextState.un1.scale = fxId;
+        cent->nextState.un1.scale = (unsigned char)fxId;
+        cent->nextState.eventParm = fxId >> 8;   // T5Jool: ids above 255
         cent->nextState.eType = ET_FX;
         Vec3Copy(position, cent->pose.origin);
         Vec3Copy(angles, cent->nextState.lerp.apos.trBase);
@@ -1799,7 +1800,7 @@ void CScr_SpawnFX()
     if (localClientNum != 0)
         Scr_Error(SCRIPTINSTANCE_CLIENT, va("Trying to get a local client index for a client '%d' that is not a local client.", localClientNum), 0);
     const int fxId = Scr_GetInt(1, SCRIPTINSTANCE_CLIENT);
-    if (fxId <= 0 || fxId >= 196)
+    if (fxId <= 0 || fxId >= T5_MAX_EFFECTS)
         Scr_Error(SCRIPTINSTANCE_CLIENT, va("CScr_PlayFX: invalid effect id %d", fxId), 0);
     float position[3], angles[3], axis[3][3];
     Scr_GetVector(2, position, SCRIPTINSTANCE_CLIENT);
@@ -1858,7 +1859,7 @@ void CScr_SpawnFX()
         __debugbreak();
     }
     fxId = Scr_GetInt(1u, SCRIPTINSTANCE_CLIENT);
-    if ( fxId <= 0 || fxId >= 196 )
+    if ( fxId <= 0 || fxId >= T5_MAX_EFFECTS )
     {
         error = va("CScr_PlayFX: invalid effect id %d", fxId);
         Scr_Error(SCRIPTINSTANCE_CLIENT, error, 0);
@@ -1959,7 +1960,7 @@ void CScr_PlayFXOnTag()
         Scr_Error(SCRIPTINSTANCE_CLIENT, error, 0);
     }
 #endif
-    if ( fxId <= 0 || fxId >= 196 )
+    if ( fxId <= 0 || fxId >= T5_MAX_EFFECTS )
     {
         v0 = va("CScr_PlayFX: invalid effect id %d", fxId);
         Scr_Error(SCRIPTINSTANCE_CLIENT, v0, 0);
@@ -2014,7 +2015,7 @@ void CScr_PlayViewmodelFX()
         __debugbreak();
     }
     fxId = Scr_GetInt(1u, SCRIPTINSTANCE_CLIENT);
-    if ( (unsigned int)fxId > 0xC4
+    if ( (unsigned int)fxId >= T5_MAX_EFFECTS
         && !Assert_MyHandler(
                     "C:\\projects_pc\\cod\\codsrc\\src\\cgame_mp\\cg_scr_main_mp.cpp",
                     278,

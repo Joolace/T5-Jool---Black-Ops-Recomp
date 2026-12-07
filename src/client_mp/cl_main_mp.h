@@ -854,7 +854,7 @@ struct cgs_t // sizeof=0x31A4
     int voteNo;
     char voteString[256];
     XModel *gameModels[512];
-    const FxEffectDef *fxs[196];
+    const FxEffectDef *fxs[T5_MAX_EFFECTS];   // T5Jool: was 196; 196.. come from CS_EFFECT_NAMES_EXT
     const FxEffectDef *grenadeFx[27];
     const FxEffectDef *playerFireFx[3];
     shellshock_parms_t holdBreathParams;
