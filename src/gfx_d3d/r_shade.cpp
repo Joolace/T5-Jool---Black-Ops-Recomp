@@ -71,12 +71,21 @@ static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextur
     // those whose name does not say weapon (the starting pistol) are taken unless they are hands.
     if (std::strncmp(name, "mc/", 3))
         return false;
-    static const char *const skip[] = { "hand", "glove", "arm", "sleeve", "viewmodel", "icon", "body", "head", "char_",
-                                        "reticle", "lens", "scope", "glass", "light", "sight", "screen", "display",
-                                        "decal", "tracer", "flash", "fx", "muzzle" };
+    // Weapon parts are often called _body or _receiver and some materials carry "viewmodel" in the
+    // name (the starting pistol got no camo), so only hands, arms and the character models are skipped.
+    static const char *const skip[] = { "hand", "glove", "sleeve", "arms", "_arm_", "c_usa", "c_rus", "c_jap", "c_ger",
+                                        "c_vtn", "c_cub", "c_zom", "char_", "icon",
+                                        "reticle", "lens", "scope", "glass", "sight", "screen", "display",
+                                        "decal", "tracer", "flash", "_fx", "muzzle" };
     for (const char *k : skip)
         if (std::strstr(name, k))
+        {
+            static const Material *logged[64]; static int n;
+            bool seen = false;
+            for (int i = 0; i < n; ++i) seen |= logged[i] == material;
+            if (!seen && n < 64) { logged[n++] = material; Com_Printf(8, "T5Jool camo: skipped '%s' (%s)\n", name, k); }
             return false;
+        }
     return true;
 }
 #endif

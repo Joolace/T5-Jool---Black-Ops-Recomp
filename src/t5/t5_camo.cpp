@@ -111,15 +111,17 @@ void Generate(int which, unsigned char *px)
             case 0: // Gold: brushed, with polished bands so it reads as metal even where the weapon's
             {       // shader adds little shine of its own
                 const float band = powf(0.5f + 0.5f * sinf(fy * 6.2832f * 2.0f + fx * 1.3f), 6.0f);
-                const float v = 0.62f + 0.10f * rowNoise[y] + 0.05f * Rand() + 0.45f * band;
-                r = 0.95f * v + 0.05f; g = 0.74f * v + 0.03f; b = 0.26f * v + 0.02f * band;
+                // darker base colour: on metal the brightness should come from the reflection, which
+                // the specular and env maps set (bright flat colour read as yellow paint)
+                const float v = 0.40f + 0.08f * rowNoise[y] + 0.04f * Rand() + 0.40f * band;
+                r = 0.95f * v + 0.04f; g = 0.70f * v + 0.02f; b = 0.20f * v + 0.02f * band;
                 break;
             }
             case 1: // Diamond: pale blue facets
             {
                 const float a = fabsf(sinf((fx + fy) * 18.0f)), c = fabsf(sinf((fx - fy) * 18.0f));
                 const float glint = powf(fmaxf(a, c), 12.0f);   // bright facet edges
-                const float f = 0.50f + 0.30f * fmaxf(a, c) + 0.08f * Rand() + 0.45f * glint;
+                const float f = 0.36f + 0.26f * fmaxf(a, c) + 0.06f * Rand() + 0.50f * glint;
                 r = 0.72f * f + 0.2f * glint; g = 0.88f * f + 0.1f * glint; b = 1.0f * f;
                 break;
             }
@@ -233,7 +235,7 @@ GfxImage *T5_CamoImage(int slot)
         if (!camoDvar)
             camoDvar = Dvar_FindVar("bo1_camo");
         const int index = camoDvar && camoDvar->type == DVAR_TYPE_INT ? camoDvar->current.integer : 0;
-        static const unsigned char tint[4][3] = { { 0, 0, 0 }, { 255, 205, 110 }, { 205, 232, 255 }, { 190, 130, 240 } };
+        static const unsigned char tint[4][3] = { { 0, 0, 0 }, { 255, 214, 128 }, { 225, 240, 255 }, { 200, 145, 250 } };
         unsigned char r, g, b;
         if (index >= 1 && index <= 3)
         {
@@ -252,7 +254,7 @@ GfxImage *T5_CamoImage(int slot)
             return Solid(s_gloss, s_glossMade, "$t5jool_camo_gloss", 255, 255, 255, 255);
         char name[24];
         snprintf(name, sizeof(name), "$t5jool_camo_spec%d", index);
-        return Solid(s_spec[index], s_specMade[index], name, r, g, b, 230);
+        return Solid(s_spec[index], s_specMade[index], name, r, g, b, 255);   // alpha: gloss, as high as it goes
     }
     if (slot != 1)
         return nullptr;
