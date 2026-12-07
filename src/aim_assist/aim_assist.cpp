@@ -20,6 +20,7 @@
 #include <clientscript/scr_const.h>
 #include <xanim/dobj.h>
 #include <qcommon/dobj_management.h>
+#include <xanim/dobj_utils.h>
 #include <cgame_mp/cg_ents_mp.h>
 #include <clientscript/cscr_stringlist.h>
 #include <qcommon/common.h>
@@ -925,6 +926,21 @@ int __cdecl AimAssist_CalcAimPos(
     }
     if ( targetEnt->nextState.eType == 1 )
         return AimTarget_GetTagPos(AimAssist_EntityClientNum(localClientNum), targetEnt, scr_const.aim_bone, aimPos);
+#ifdef KISAK_SP
+    // T5Jool: AI (zombies, ET_ACTOR) were aimed at the middle of their box, from the feet to the helmet:
+    // the hips, and lower still on a moving or crawling zombie. Aim at the chest bone like a player,
+    // when the model has it (dogs and odd mod models keep the box centre).
+    if ( targetEnt->nextState.eType == 17 )
+    {
+        if ( DObj *dobj = Com_GetClientDObj(targetEnt->nextState.number, AimAssist_EntityClientNum(localClientNum)) )
+        {
+            unsigned char boneIndex = 0xFE;
+            if ( DObjGetBoneIndex(dobj, scr_const.aim_bone, &boneIndex, -1)
+                && CG_DObjGetWorldTagPos(&targetEnt->pose, dobj, scr_const.aim_bone, aimPos) )
+                return 1;
+        }
+    }
+#endif
     if ( !target )
         return 0;
     center_4 = (float)(target->mins[1] + target->maxs[1]) * 0.5;
