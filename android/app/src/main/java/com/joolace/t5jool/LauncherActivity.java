@@ -2591,6 +2591,35 @@ public class LauncherActivity extends Activity {
         return new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
     }
 
+    // 0.18: the "running" marker stays when the game is swiped away from recents, so every such close
+    // looked like a crash on the next start. A crash now needs proof: Android's exit reason for the
+    // game process (crash, native crash, not responding) or a crash report written after the marker.
+    private boolean lastSessionCrashed(File marker) {
+        final long since = marker.lastModified();
+        File[] reports = T5Settings.logsDir().listFiles((d, n) -> n.startsWith("crash-") && n.endsWith(".txt"));
+        if (reports != null)
+            for (File f : reports)
+                if (f.lastModified() >= since - 2000)
+                    return true;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                java.util.List<android.app.ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(getPackageName(), 0, 8);
+                for (android.app.ApplicationExitInfo e : exits) {
+                    if (e.getProcessName() == null || !e.getProcessName().endsWith(":game") || e.getTimestamp() < since)
+                        continue;
+                    final int r = e.getReason();
+                    return r == android.app.ApplicationExitInfo.REASON_CRASH
+                        || r == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+                        || r == android.app.ApplicationExitInfo.REASON_ANR
+                        || r == android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
     private void checkPreviousCrash() {
         File marker = T5Settings.marker(this);
         File vkFailed = T5Settings.vulkanFailed(this);
@@ -2625,7 +2654,10 @@ public class LauncherActivity extends Activity {
         vkFailed.delete();
         if (!marker.exists())
             return;
+        final boolean crashed = lastSessionCrashed(marker);
         marker.delete();
+        if (!crashed)
+            return;   // closed from recents, or killed by Android in the background: not a crash
         dumpLogcat("logcat-crash");
         mCrashNotice = "Last session crashed: logs saved. Settings > Report a problem";
         getWindow().getDecorView().postDelayed(() -> {
