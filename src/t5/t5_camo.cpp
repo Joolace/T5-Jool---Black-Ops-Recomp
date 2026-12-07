@@ -174,8 +174,53 @@ std::string T5_CamoName(int index)
     return "Off";
 }
 
-GfxImage *T5_CamoImage()
+namespace
 {
+// Shine for the metal camos: a bright specular colour and a high gloss, so Gold, Diamond and Dark
+// Matter reflect light like the game's own gold camo instead of keeping the weapon's dull paint.
+GfxImage s_spec[4], s_gloss;
+bool s_specMade[4], s_glossMade;
+GfxImage *Solid(GfxImage &image, bool &made, const char *name, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+    if (!made)
+    {
+        made = true;
+        static char stored[8][24];
+        static int used;
+        image.name = stored[used++ & 7];
+        char copy[24];
+        snprintf(copy, sizeof(copy), "%s", name);
+        Image_Construct(copy, int(strlen(copy) + 1), 3, 2, 0, &image);
+        unsigned char px[16 * 16 * 4];
+        for (int i = 0; i < 16 * 16; ++i)
+        {
+            px[i * 4 + 0] = b; px[i * 4 + 1] = g; px[i * 4 + 2] = r; px[i * 4 + 3] = a;
+        }
+        Image_Generate2D(&image, px, 16, 16, D3DFMT_A8R8G8B8);
+    }
+    return &image;
+}
+} // namespace
+
+GfxImage *T5_CamoImage(int slot)
+{
+    if (slot == 2 || slot == 3)
+    {
+        static const dvar_t *camoDvar;
+        if (!camoDvar)
+            camoDvar = Dvar_FindVar("bo1_camo");
+        const int index = camoDvar && camoDvar->type == DVAR_TYPE_INT ? camoDvar->current.integer : 0;
+        if (index < 1 || index > 3)
+            return nullptr;   // other camos keep the weapon's own shine
+        if (slot == 3)
+            return Solid(s_gloss, s_glossMade, "$t5jool_camo_gloss", 235, 235, 235, 235);
+        static const unsigned char tint[4][3] = { { 0, 0, 0 }, { 255, 205, 110 }, { 205, 232, 255 }, { 190, 130, 240 } };
+        char name[24];
+        snprintf(name, sizeof(name), "$t5jool_camo_spec%d", index);
+        return Solid(s_spec[index], s_specMade[index], name, tint[index][0], tint[index][1], tint[index][2], 230);
+    }
+    if (slot != 1)
+        return nullptr;
     static const dvar_t *camo;
     if (!camo)
         camo = Dvar_FindVar("bo1_camo");

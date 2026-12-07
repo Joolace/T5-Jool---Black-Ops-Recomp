@@ -13,10 +13,43 @@
 #include <t5/t5_camo.h>
 // T5Jool camos (Jool Menu > Weapons > Camo, bo1_camo; src/t5/t5_camo.cpp): only the weapon's colour map
 // in first person is swapped, its normal and specular maps stay.
+// Which of the material's textures the camo replaces: 1 colour, 2 specular colour, 3 gloss, 0 none.
+static int T5_CamoSlot(unsigned nameHash)
+{
+    static const unsigned colorMap = R_HashString("colorMap"), specMap = R_HashString("specularMap"),
+                          specColor = R_HashString("specColorMap"), gloss = R_HashString("glossMap"),
+                          cosine = R_HashString("cosinePowerMap");
+    if (nameHash == colorMap) return 1;
+    if (nameHash == specMap || nameHash == specColor) return 2;
+    if (nameHash == gloss || nameHash == cosine) return 3;
+    return 0;
+}
+// Once per material: which texture names a weapon uses, so the shine slots can be checked in a log.
+static void T5_CamoLogMaterial(const Material *material)
+{
+    static const Material *seen[64];
+    static int count;
+    for (int i = 0; i < count; ++i)
+        if (seen[i] == material) return;
+    if (count >= 64) return;
+    seen[count++] = material;
+    static const char *const names[] = { "colorMap", "normalMap", "specularMap", "specColorMap", "glossMap",
+                                         "cosinePowerMap", "detailMap", "reflectionProbe", "envMap" };
+    char line[512];
+    int len = snprintf(line, sizeof(line), "T5Jool camo: material '%s' textures:", material->info.name);
+    for (int i = 0; i < material->textureCount && len < (int)sizeof(line) - 32; ++i)
+    {
+        const char *known = nullptr;
+        for (const char *n : names)
+            if (material->textureTable[i].nameHash == R_HashString(n)) known = n;
+        len += known ? snprintf(line + len, sizeof(line) - len, " %s", known)
+                     : snprintf(line + len, sizeof(line) - len, " #%08x", material->textureTable[i].nameHash);
+    }
+    Com_Printf(8, "%s\n", line);
+}
 static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextureDef *texDef)
 {
-    static const unsigned colorMap = R_HashString("colorMap");
-    if (texDef->nameHash != colorMap || !material || !material->info.name)
+    if (!T5_CamoSlot(texDef->nameHash) || !material || !material->info.name)
         return false;
     const char *name = material->info.name;
     // only the weapon: hands, gloves and sleeves share the first-person pass; sights, scopes,
@@ -598,8 +631,11 @@ const MaterialTextureDef *__cdecl R_SetPixelSamplerFromMaterial(
     // T5Jool: weapon camo (Jool Menu > Weapons > Camo). The colour map of the weapon in first person is
     // swapped for the camo; its normal and specular maps stay, so the details show.
     if ( context.source->depthHackFlags == 2 && T5_GoldWeaponMaterial(material, texDef) )
-        if ( GfxImage *camo = T5_CamoImage() )
+        if ( GfxImage *camo = T5_CamoImage(T5_CamoSlot(texDef->nameHash)) )
+        {
             image = camo;
+            T5_CamoLogMaterial(material);
+        }
 #endif
 
     /// lwss: removed mature content hack
