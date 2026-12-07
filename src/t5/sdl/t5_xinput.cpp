@@ -209,6 +209,14 @@ int PhysValue(SDL_GameController *c, int slot)
 }
 } // namespace
 
+// T5Jool: in a split-screen session each pad is its own player (the second one is player 2), so the
+// first player does not take every pad. Weak: only the Zombies library has split-screen.
+bool CL_SplitScreenSessionRequested() __attribute__((weak));
+static bool SplitScreenOn()
+{
+    return CL_SplitScreenSessionRequested && CL_SplitScreenSessionRequested();
+}
+
 // T5Jool: a PlayStation controller is connected (its touchpad must not move the view, see sdl_user32)
 bool T5_SonyPadConnected()
 {
@@ -237,7 +245,7 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
     XINPUT_GAMEPAD touch{};
     const bool touchOn = user == 0 && BO1Touch_GetPad(&touch);
     bool anyPad = p.ctrl != nullptr;
-    if (user == 0)
+    if (user == 0 && !SplitScreenOn())
         for (Pad &q : g_pads) anyPad |= q.ctrl != nullptr;
     if (!anyPad && !touchOn) return ERROR_DEVICE_NOT_CONNECTED;
 
@@ -264,7 +272,7 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
         // handheld whose built-in pad is the first) went to slot 2, which a solo game never reads.
         Pad *sources[XUSER_MAX_COUNT];
         int sourceCount = 0;
-        if (user == 0)
+        if (user == 0 && !SplitScreenOn())
         {
             for (Pad &q : g_pads)
                 if (q.ctrl)

@@ -101,9 +101,11 @@ V82=ON; [ -n "${T5_ARMV80:-}" ] && V82=OFF
 VARIANT=$( [ $V82 = ON ] && echo "" || echo "-generic" )
 for mode in sp mp; do
     SP=ON; [ $mode = mp ] && SP=OFF
+    # local split-screen (experimental, two pads on a TV): Zombies only, behind a launcher switch
+    SPLIT=$SP
     step "Engine: $( [ $mode = sp ] && echo 'Campaign and Zombies (libmain.so)' || echo 'Multiplayer (libmain_mp.so)' ), ARMv8.2 $V82"
     B=$OUT/build-$mode$VARIANT
-    "$CMAKE" -S "$ROOT" -B "$B" "${ANDROID_CMAKE[@]}" -DT5_SP=$SP -DKISAK_DIRECT_CONNECT=ON -DKISAK_EXPERIMENTAL_SPLITSCREEN=OFF -DT5_ARMV82=$V82 \
+    "$CMAKE" -S "$ROOT" -B "$B" "${ANDROID_CMAKE[@]}" -DT5_SP=$SP -DKISAK_DIRECT_CONNECT=ON -DKISAK_EXPERIMENTAL_SPLITSCREEN=$SPLIT -DT5_ARMV82=$V82 \
         -DT5_ANDROID_DEPS="$PREFIX" -DT5_ANDROID_EXTRA="$EXTRA" -DT5_ANDROID_SOURCES="$SRC" > /dev/null
     LC_ALL=C "$NINJA" -k 0 -C "$B" KisakBlack main_hook hook_impl file_redirect_hook gsl_alloc_hook 2>&1 \
         | grep -E "error|FAILED|undefined|multiple definition|ld:" | head -60 || true

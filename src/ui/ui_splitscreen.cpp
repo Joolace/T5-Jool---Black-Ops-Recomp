@@ -339,6 +339,10 @@ bool UI_SplitScreenIsCustomMenu(const menuDef_t *menu)
 void UI_SplitScreenAddMenus(int localClientNum, UiContext *dc, menuDef_t *menu)
 {
     if (localClientNum || !menu || !menu->window.name) return;
+#ifdef T5_POSIX
+    // T5Jool: experimental, only when switched on in the launcher (Settings > Game > Split-screen)
+    if (strcmp(Dvar_GetString("bo1_splitscreen"), "1") != 0) return;
+#endif
 #ifdef KISAK_SP
     if (!Named(menu->window.name, "main_online")) return;
     for (int i = 0; i < menu->itemCount; ++i)

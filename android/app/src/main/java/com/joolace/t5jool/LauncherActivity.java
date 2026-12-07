@@ -1300,6 +1300,10 @@ public class LauncherActivity extends Activity {
         toggle("Jool Menu (mod menu)", "Built-in mod. On: open it with L3 + R3 or the JOOL touch button, only in your own games "
             + "(solo, as host, campaign, Multiplayer vs bots). Off: not installed, nothing in the game",
             mSettings.modMenu, v -> mSettings.modMenu = v != 0);
+        toggle("Split-screen (experimental)", "Two players on one screen in Zombies, for a TV: connect two controllers, "
+            + "then pick Split-Screen on the Zombies main menu. The first controller is player 1, the second player 2. "
+            + "The scene is drawn twice, so expect about half the frame rate", mSettings.splitScreen,
+            v -> mSettings.splitScreen = v != 0);
         {
             // the weapon's camo without the Jool Menu: a look only on your screen, so it works in any game
             java.util.List<String> camos = T5Settings.camoNames();
