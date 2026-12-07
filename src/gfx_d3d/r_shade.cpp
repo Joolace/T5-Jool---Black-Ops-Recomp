@@ -13,15 +13,26 @@
 #include <t5/t5_camo.h>
 // T5Jool camos (Jool Menu > Weapons > Camo, bo1_camo; src/t5/t5_camo.cpp): only the weapon's colour map
 // in first person is swapped, its normal and specular maps stay.
-// Which of the material's textures the camo replaces: 1 colour, 2 specular colour, 3 gloss, 0 none.
-static int T5_CamoSlot(unsigned nameHash)
+// Black Ops weapon materials already have a camo slot: colorDetailMap holds the camo tile
+// (cammo_wood_tile_light on the M14, weapon_camo_off where there is none) and the shader puts it
+// only where the weapon's own mask allows, as the Multiplayer camos do. The env map (semantic 27,
+// "_env" images) sets how much the weapon reflects. So a camo replaces colorDetailMap; colorMap only
+// on a material without that slot. Returns 1 camo tile, 2 specular, 4 reflection strength, 0 none.
+static const unsigned kColorDetailMap = 0xBDBA9390u;   // R_HashString("colorDetailMap")
+static const unsigned kEnvMap = 0x77B02265u;           // the weapons' env/reflection mask (semantic 27)
+static bool T5_HasCamoSlot(const Material *material)
 {
-    static const unsigned colorMap = R_HashString("colorMap"), specMap = R_HashString("specularMap"),
-                          specColor = R_HashString("specColorMap"), gloss = R_HashString("glossMap"),
-                          cosine = R_HashString("cosinePowerMap");
-    if (nameHash == colorMap) return 1;
-    if (nameHash == specMap || nameHash == specColor) return 2;
-    if (nameHash == gloss || nameHash == cosine) return 3;
+    for (int i = 0; i < material->textureCount; ++i)
+        if (material->textureTable[i].nameHash == kColorDetailMap) return true;
+    return false;
+}
+static int T5_CamoSlot(const Material *material, unsigned nameHash)
+{
+    static const unsigned colorMap = R_HashString("colorMap"), specMap = R_HashString("specularMap");
+    if (nameHash == kColorDetailMap) return 1;
+    if (nameHash == colorMap) return T5_HasCamoSlot(material) ? 0 : 1;
+    if (nameHash == specMap) return 2;
+    if (nameHash == kEnvMap) return 4;
     return 0;
 }
 // Once per material: which texture names a weapon uses, so the shine slots can be checked in a log.
@@ -51,7 +62,7 @@ static void T5_CamoLogMaterial(const Material *material)
 }
 static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextureDef *texDef)
 {
-    if (!T5_CamoSlot(texDef->nameHash) || !material || !material->info.name)
+    if (!material || !material->info.name || !T5_CamoSlot(material, texDef->nameHash))
         return false;
     const char *name = material->info.name;
     // only the weapon: hands, gloves and sleeves share the first-person pass; sights, scopes,
@@ -640,7 +651,7 @@ const MaterialTextureDef *__cdecl R_SetPixelSamplerFromMaterial(
     if ( context.source->depthHackFlags == 2 && material && material->info.name && T5_CamoImage(1) )
         T5_CamoLogMaterial(material);
     if ( context.source->depthHackFlags == 2 && T5_GoldWeaponMaterial(material, texDef) )
-        if ( GfxImage *camo = T5_CamoImage(T5_CamoSlot(texDef->nameHash)) )
+        if ( GfxImage *camo = T5_CamoImage(T5_CamoSlot(material, texDef->nameHash)) )
             image = camo;
 #endif
 

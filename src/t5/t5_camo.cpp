@@ -227,7 +227,7 @@ GfxImage *Solid(GfxImage &image, bool &made, const char *name, unsigned char r, 
 
 GfxImage *T5_CamoImage(int slot)
 {
-    if (slot == 2 || slot == 3)
+    if (slot == 2 || slot == 3 || slot == 4)
     {
         static const dvar_t *camoDvar;
         if (!camoDvar)
@@ -248,8 +248,8 @@ GfxImage *T5_CamoImage(int slot)
                 return nullptr;   // other camos keep the weapon's own shine
             r = (unsigned char)(s_shine[f] >> 16); g = (unsigned char)(s_shine[f] >> 8); b = (unsigned char)s_shine[f];
         }
-        if (slot == 3)
-            return Solid(s_gloss, s_glossMade, "$t5jool_camo_gloss", 235, 235, 235, 235);
+        if (slot == 3 || slot == 4)   // gloss / reflection strength: as high as it goes
+            return Solid(s_gloss, s_glossMade, "$t5jool_camo_gloss", 255, 255, 255, 255);
         char name[24];
         snprintf(name, sizeof(name), "$t5jool_camo_spec%d", index);
         return Solid(s_spec[index], s_specMade[index], name, r, g, b, 230);
