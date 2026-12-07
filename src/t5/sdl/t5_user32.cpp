@@ -21,6 +21,9 @@ void T5_SetAppFocus(bool active); // t5_platform.cpp: the Bink clock stops in ba
 
 bool g_touchPointer; // T5Jool: see T5_PointerIsTouch
 
+// t5_xinput.cpp: a PlayStation controller is connected (global, outside the anonymous namespace below)
+bool T5_SonyPadConnected();
+
 namespace
 {
 // ------------------------------------------------------------------------------------------------
@@ -1207,8 +1210,6 @@ HINSTANCE ShellExecuteA(HWND, LPCSTR, LPCSTR file, LPCSTR, LPCSTR, int)
 #include <SDL_syswm.h>
 #include <android/native_window.h>
 
-// t5_xinput.cpp: a PlayStation controller is connected (global, outside the anonymous namespace below)
-bool T5_SonyPadConnected();
 // For the OpenGL ES renderer (nx_gl_platform.h): the game window as the NDK sees it.
 ANativeWindow *t5gl_NativeWindow(void)
 {
