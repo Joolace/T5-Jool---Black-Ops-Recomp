@@ -49,13 +49,41 @@ public class GameActivity extends SDLActivity {
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        logSonyMotion("touch", ev);
         if (controllerTouchpad(ev))
             return true;
         return super.dispatchTouchEvent(ev);
     }
 
+    // 0.18: what a Sony controller sends (device, source, axes that are not at rest), at most every
+    // 150 ms and 300 lines, to find where its touchpad lands
+    private long mPadLogAt;
+    private int mPadLogLines;
+    private void logSonyMotion(String kind, android.view.MotionEvent ev) {
+        android.view.InputDevice d = ev.getDevice();
+        if (d == null || d.getVendorId() != 0x054C || mPadLogLines >= 300)
+            return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - mPadLogAt < 150)
+            return;
+        StringBuilder b = new StringBuilder();
+        for (android.view.InputDevice.MotionRange r : d.getMotionRanges()) {
+            float v = ev.getAxisValue(r.getAxis());
+            if (Math.abs(v) > 0.05f && r.getSource() == (ev.getSource() & r.getSource()))
+                b.append(' ').append(android.view.MotionEvent.axisToString(r.getAxis())).append('=')
+                 .append(String.format(java.util.Locale.US, "%.2f", v));
+        }
+        if (b.length() == 0)
+            return;
+        mPadLogAt = now;
+        mPadLogLines++;
+        Log.i(TAG, "pad " + kind + " '" + d.getName() + "' id " + d.getId() + " source 0x"
+            + Integer.toHexString(ev.getSource()) + ":" + b);
+    }
+
     @Override
     public boolean dispatchGenericMotionEvent(android.view.MotionEvent ev) {
+        logSonyMotion("motion", ev);
         if (controllerTouchpad(ev))
             return true;
         return super.dispatchGenericMotionEvent(ev);

@@ -283,15 +283,15 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
                 static int lines[XUSER_MAX_COUNT];
                 const int slot = int(src - g_pads);
                 const int na = SDL_JoystickNumAxes(j) < 16 ? SDL_JoystickNumAxes(j) : 16;
-                for (int ax = 0; ax < na && lines[slot] < 40; ++ax)
+                for (int ax = 0; ax < na && lines[slot] < 300; ++ax)
                 {
                     const Sint16 v = SDL_JoystickGetAxis(j, ax);
                     if (abs(v - last[slot][ax]) > 9000)
                     {
                         last[slot][ax] = v;
                         ++lines[slot];
-                        fprintf(stderr, "T5Jool pad %d '%s': raw axis %d = %d\n", slot,
-                                SDL_GameControllerName(src->ctrl) ? SDL_GameControllerName(src->ctrl) : "?", ax, v);
+                        fprintf(stderr, "T5Jool pad %d '%s' at %u ms: raw axis %d = %d\n", slot,
+                                SDL_GameControllerName(src->ctrl) ? SDL_GameControllerName(src->ctrl) : "?", SDL_GetTicks(), ax, v);
                     }
                 }
             }
