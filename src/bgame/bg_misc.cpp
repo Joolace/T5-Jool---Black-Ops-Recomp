@@ -1298,6 +1298,16 @@ void __cdecl BG_RegisterDvars()
                                                         20.0,
                                                         0x180u,
                                                         "The scale applied to the player speed when moving backwards");
+#ifdef T5_POSIX
+    // T5Jool: "Full speed strafing and backwards" (launcher, bo1_fullspeed). The retail game, PC included,
+    // slows strafing to 0.8 and backwards to 0.7; on a touch stick that feels like sluggish movement.
+    // Off by default, so the game plays as retail. In co-op the host's values reach everyone.
+    if ( !strcmp(Dvar_GetString("bo1_fullspeed"), "1") )
+    {
+        Dvar_SetFloat((dvar_s *)player_strafeSpeedScale, 1.0f);
+        Dvar_SetFloat((dvar_s *)player_backSpeedScale, 1.0f);
+    }
+#endif
     player_strafeAnimCosAngle = _Dvar_RegisterFloat(
                                                                 "player_strafeAnimCosAngle",
                                                                 0.5,

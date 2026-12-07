@@ -86,6 +86,7 @@ final class T5Settings {
     boolean touchButtonLook = true; // bo1_touch_button_look: dragging on Fire / Aim turns the camera
     boolean touchAdsFire = false;   // bo1_touch_adsfire: the AIM+FIRE button
     boolean touchSticks = false;    // bo1_touch_sticks: L3 and R3 buttons
+    boolean fullSpeed = false;      // bo1_fullspeed: strafing and backwards at full speed
     boolean modMenu = false;        // bo1_modmenu: the built-in mod menu, installed from Settings > Mods
     String camo = "";               // weapon camo by name ("" = keep the game's, "Off", a built-in or a camos/ file name)
     int fov = 65;       // 65 = impostazione del gioco, fino a 120
@@ -223,6 +224,7 @@ final class T5Settings {
         s.touchAdsFire = p.getBoolean("touchAdsFire", false);
         s.touchSticks = p.getBoolean("touchSticks", false);
         s.modMenu = p.getBoolean("modMenu", false);
+        s.fullSpeed = p.getBoolean("fullSpeed", false);
         s.camo = p.getString("camo", "");
         s.fov = Math.max(65, Math.min(120, p.getInt("fov", 65)));
         s.sightZoom = Math.max(50, Math.min(150, p.getInt("sightZoom", 100)));
@@ -284,6 +286,7 @@ final class T5Settings {
             .putBoolean("touchAdsFire", touchAdsFire)
             .putBoolean("touchSticks", touchSticks)
             .putBoolean("modMenu", modMenu)
+            .putBoolean("fullSpeed", fullSpeed)
             .putString("camo", camo)
             .putString("extraArgs", extraArgs)
             .putString("playerName", playerName)
@@ -439,6 +442,7 @@ final class T5Settings {
         set(a, "bo1_touch_adsfire", touchAdsFire ? "1" : "0");
         set(a, "bo1_touch_sticks", touchSticks ? "1" : "0");
         set(a, "bo1_modmenu", modMenu ? "1" : "0");
+        set(a, "bo1_fullspeed", fullSpeed ? "1" : "0");
         // the camo's index as the game numbers them (T5_CamoCount: Off, built-ins, then camos/ sorted)
         if (camo != null && !camo.isEmpty()) {
             int index = camoNames().indexOf(camo);

@@ -1338,6 +1338,9 @@ public class LauncherActivity extends Activity {
             mSettings.sightZoom, "%", v -> mSettings.sightZoom = v);
         slider("Scope zoom", "Zoom when aiming with scopes (snipers). 100% is each weapon's own zoom. Also in the game's options", 50, 150,
             mSettings.scopeZoom, "%", v -> mSettings.scopeZoom = v);
+        toggle("Full speed strafing and backwards", "The game slows moving sideways (80%) and backwards (70%), on PC too. "
+            + "On: full speed in every direction, in your own games and for everyone when you host", mSettings.fullSpeed,
+            v -> mSettings.fullSpeed = v != 0);
 
         section("RENDERER", "Vulkan through DXVK is the default. OpenGL ES is experimental: try it on GPUs whose Vulkan driver cannot run the game");
         choice("Renderer", "Graphics API the game draws with", T5Settings.RENDERER_LABELS, mSettings.renderer,
