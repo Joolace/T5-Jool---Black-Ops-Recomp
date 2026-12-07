@@ -17,7 +17,8 @@
 // (cammo_wood_tile_light on the M14, weapon_camo_off where there is none) and the shader puts it
 // only where the weapon's own mask allows, as the Multiplayer camos do. The env map (semantic 27,
 // "_env" images) sets how much the weapon reflects. So a camo replaces colorDetailMap; colorMap only
-// on a material without that slot. Returns 1 camo tile, 2 specular, 4 reflection strength, 0 none.
+// on a material without that slot. Returns 1 camo tile, 2 specular, 4 reflection strength,
+// 5 colour map of a weapon with a camo slot (Gold and Diamond cover it all), 0 none.
 static const unsigned kColorDetailMap = 0xBDBA9390u;   // R_HashString("colorDetailMap")
 static const unsigned kEnvMap = 0x77B02265u;           // the weapons' env/reflection mask (semantic 27)
 static bool T5_HasCamoSlot(const Material *material)
@@ -30,7 +31,7 @@ static int T5_CamoSlot(const Material *material, unsigned nameHash)
 {
     static const unsigned colorMap = R_HashString("colorMap"), specMap = R_HashString("specularMap");
     if (nameHash == kColorDetailMap) return 1;
-    if (nameHash == colorMap) return T5_HasCamoSlot(material) ? 0 : 1;
+    if (nameHash == colorMap) return T5_HasCamoSlot(material) ? 5 : 1;   // 5: metal camos cover the whole weapon
     if (nameHash == specMap) return 2;
     if (nameHash == kEnvMap) return 4;
     return 0;

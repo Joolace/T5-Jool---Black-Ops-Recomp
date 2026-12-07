@@ -113,16 +113,19 @@ void Generate(int which, unsigned char *px)
                 const float band = powf(0.5f + 0.5f * sinf(fy * 6.2832f * 2.0f + fx * 1.3f), 6.0f);
                 // darker base colour: on metal the brightness should come from the reflection, which
                 // the specular and env maps set (bright flat colour read as yellow paint)
-                const float v = 0.40f + 0.08f * rowNoise[y] + 0.04f * Rand() + 0.40f * band;
-                r = 0.95f * v + 0.04f; g = 0.70f * v + 0.02f; b = 0.20f * v + 0.02f * band;
+                // The game's own Multiplayer gold camo has an almost black colour map: all of its gold
+                // comes from the specular colour and the reflection. A bright base read as yellow paint.
+                const float v = 0.75f + 0.12f * rowNoise[y] + 0.06f * Rand() + 0.35f * band;
+                r = 0.085f * v; g = 0.072f * v; b = 0.030f * v;
                 break;
             }
             case 1: // Diamond: pale blue facets
             {
                 const float a = fabsf(sinf((fx + fy) * 18.0f)), c = fabsf(sinf((fx - fy) * 18.0f));
                 const float glint = powf(fmaxf(a, c), 12.0f);   // bright facet edges
-                const float f = 0.36f + 0.26f * fmaxf(a, c) + 0.06f * Rand() + 0.50f * glint;
-                r = 0.72f * f + 0.2f * glint; g = 0.88f * f + 0.1f * glint; b = 1.0f * f;
+                // dark base like Gold, so the pale blue comes from the reflection; the facet edges stay
+                const float f = 0.06f + 0.05f * fmaxf(a, c) + 0.02f * Rand() + 0.30f * glint;
+                r = 0.75f * f; g = 0.88f * f; b = 1.0f * f;
                 break;
             }
             case 2: // Dark Matter: deep purple with specks
@@ -235,7 +238,8 @@ GfxImage *T5_CamoImage(int slot)
         if (!camoDvar)
             camoDvar = Dvar_FindVar("bo1_camo");
         const int index = camoDvar && camoDvar->type == DVAR_TYPE_INT ? camoDvar->current.integer : 0;
-        static const unsigned char tint[4][3] = { { 0, 0, 0 }, { 255, 214, 128 }, { 225, 240, 255 }, { 200, 145, 250 } };
+        // specular colours: Gold as the game's own gold camo (255,186,82), the others to match
+        static const unsigned char tint[4][3] = { { 0, 0, 0 }, { 255, 186, 82 }, { 200, 228, 255 }, { 200, 145, 250 } };
         unsigned char r, g, b;
         if (index >= 1 && index <= 3)
         {
@@ -250,13 +254,15 @@ GfxImage *T5_CamoImage(int slot)
                 return nullptr;   // other camos keep the weapon's own shine
             r = (unsigned char)(s_shine[f] >> 16); g = (unsigned char)(s_shine[f] >> 8); b = (unsigned char)s_shine[f];
         }
-        if (slot == 3 || slot == 4)   // gloss / reflection strength: as high as it goes
-            return Solid(s_gloss, s_glossMade, "$t5jool_camo_gloss", 255, 255, 255, 255);
+        // reflection strength and gloss as the game's gold camo: env map about 200 grey, specular alpha 48
+        // (a high alpha gave a small hard highlight instead of a polished sheen)
+        if (slot == 3 || slot == 4)
+            return Solid(s_gloss, s_glossMade, "$t5jool_camo_env", 201, 201, 201, 255);
         char name[24];
         snprintf(name, sizeof(name), "$t5jool_camo_spec%d", index);
-        return Solid(s_spec[index], s_specMade[index], name, r, g, b, 255);   // alpha: gloss, as high as it goes
+        return Solid(s_spec[index], s_specMade[index], name, r, g, b, 48);
     }
-    if (slot != 1)
+    if (slot != 1 && slot != 5)
         return nullptr;
     static const dvar_t *camo;
     if (!camo)
@@ -265,6 +271,10 @@ GfxImage *T5_CamoImage(int slot)
     // until then: read it only once it is an int
     const int index = camo && camo->type == DVAR_TYPE_INT ? camo->current.integer : 0;
     if (index <= 0 || index >= 64 || s_failed[index])
+        return nullptr;
+    // slot 5, the colour map of a weapon that has a camo slot: only Gold and Diamond cover the whole
+    // weapon (as the gold camo does); the pattern camos stay where the weapon's own camo mask allows
+    if (slot == 5 && index != 1 && index != 2)
         return nullptr;
     if (!s_made[index])
     {
