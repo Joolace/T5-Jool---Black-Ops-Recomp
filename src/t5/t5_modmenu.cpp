@@ -276,10 +276,41 @@ void RefillAmmo(gentity_s *ent)
 
 void Give(gentity_s *ent, int index)
 {
+    playerState_s &ps = ent->client->ps;
+#ifdef KISAK_SP
+    // Zombies allows two primary weapons (the map's scripts take any extra one, with the box sound,
+    // and fall back to the pistol): like a wall buy, the new weapon replaces the one in your hands
+    // when both slots are taken.
+    if (Com_IsZombieMap(Dvar_GetString("mapname")))
+    {
+        const WeaponDef *def = BG_GetWeaponDef(index);
+        if (def && def->inventoryType == WEAPINVENTORY_PRIMARY)
+        {
+            int primaries = 0, last = 0;
+            for (int slot = 0; slot < 15; ++slot)
+            {
+                const int w = ps.heldWeapons[slot].weapon;
+                const WeaponDef *d = w ? BG_GetWeaponDef(w) : nullptr;
+                if (w && w != index && d && d->inventoryType == WEAPINVENTORY_PRIMARY)
+                {
+                    ++primaries;
+                    last = w;
+                }
+            }
+            if (primaries >= 2)
+            {
+                const WeaponDef *cur = ps.weapon ? BG_GetWeaponDef(ps.weapon) : nullptr;
+                const int drop = cur && cur->inventoryType == WEAPINVENTORY_PRIMARY ? (int)ps.weapon : last;
+                BG_TakePlayerWeapon(&ps, drop);
+            }
+        }
+    }
+#endif
     renderOptions_s options{};
-    G_GivePlayerWeapon(&ent->client->ps, index, 0, options);
+    G_GivePlayerWeapon(&ps, index, 0, options);
     Add_Ammo(ent, index, 0, 998, 1);
-    Notice(std::string("Given: ") + WeaponName(index) + " (switch weapon to use it)");
+    G_SelectWeaponIndex(ent->s.number, index);   // in your hands right away
+    Notice(std::string("Given: ") + WeaponName(index));
 }
 
 void Activate(gentity_s *ent, int id, int dir)
