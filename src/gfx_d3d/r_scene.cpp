@@ -172,6 +172,22 @@ GfxBrushModel *__cdecl R_GetBrushModel(unsigned int modelIndex)
     {
         __debugbreak();
     }
+#ifdef T5_POSIX
+    // T5Jool: some custom maps (Color Tower) send entities with a brush model the client's world does
+    // not have (178 of 111). Reading past the array crashed; an empty model draws nothing instead.
+    if ( modelIndex >= rgp.world->modelCount )
+    {
+        static GfxBrushModel empty;
+        static unsigned int warned = ~0u;
+        if ( warned != modelIndex )
+        {
+            warned = modelIndex;
+            Com_PrintWarning(8, "T5Jool: brush model %u not in the map (%u models), drawing nothing\n",
+                             modelIndex, rgp.world->modelCount);
+        }
+        return &empty;
+    }
+#endif
     return &rgp.world->models[modelIndex];
 }
 
