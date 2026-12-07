@@ -198,6 +198,24 @@ int PhysValue(SDL_GameController *c, int slot)
 }
 } // namespace
 
+// T5Jool: a PlayStation controller is connected (its touchpad must not move the view, see sdl_user32)
+bool T5_SonyPadConnected()
+{
+    std::lock_guard<std::mutex> l(g_padLock);
+    for (Pad &p : g_pads)
+    {
+        if (!p.ctrl)
+            continue;
+        const char *n = SDL_GameControllerName(p.ctrl);
+        const SDL_GameControllerType t = SDL_GameControllerGetType(p.ctrl);
+        if (t == SDL_CONTROLLER_TYPE_PS3 || t == SDL_CONTROLLER_TYPE_PS4 || t == SDL_CONTROLLER_TYPE_PS5
+            || (n && (strstr(n, "DualSense") || strstr(n, "DUALSHOCK") || strstr(n, "PS4") || strstr(n, "PS5")
+                      || strstr(n, "Sony") || !strcmp(n, "Wireless Controller"))))
+            return true;
+    }
+    return false;
+}
+
 DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
 {
     if (user >= XUSER_MAX_COUNT || !state) return ERROR_DEVICE_NOT_CONNECTED;
@@ -207,7 +225,10 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
     // comandi touch: controller virtuale nello slot 0, unito al pad vero se c'e'
     XINPUT_GAMEPAD touch{};
     const bool touchOn = user == 0 && BO1Touch_GetPad(&touch);
-    if (!p.ctrl && !touchOn) return ERROR_DEVICE_NOT_CONNECTED;
+    bool anyPad = p.ctrl != nullptr;
+    if (user == 0)
+        for (Pad &q : g_pads) anyPad |= q.ctrl != nullptr;
+    if (!anyPad && !touchOn) return ERROR_DEVICE_NOT_CONNECTED;
 
     XINPUT_GAMEPAD g{};
     if (g_enabled)
@@ -228,29 +249,48 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
             { SDL_CONTROLLER_BUTTON_X, XINPUT_GAMEPAD_X },
             { SDL_CONTROLLER_BUTTON_Y, XINPUT_GAMEPAD_Y },
         };
-        if (p.ctrl)
+        // T5Jool: player 1 takes every connected controller. A second controller (a DualSense paired to a
+        // handheld whose built-in pad is the first) went to slot 2, which a solo game never reads.
+        Pad *sources[XUSER_MAX_COUNT];
+        int sourceCount = 0;
+        if (user == 0)
         {
+            for (Pad &q : g_pads)
+                if (q.ctrl)
+                    sources[sourceCount++] = &q;
+        }
+        else if (p.ctrl)
+            sources[sourceCount++] = &p;
+        for (int si = 0; si < sourceCount; ++si)
+        {
+            Pad *src = sources[si];
+            XINPUT_GAMEPAD one{};
             if (!g_padMapLoaded)
                 LoadPadMap();
             (void)map;
             for (int out = 0; out < P_COUNT; ++out)
             {
-                const int v = PhysValue(p.ctrl, g_padMap[out]);
+                const int v = PhysValue(src->ctrl, g_padMap[out]);
                 if (out == P_LT)
-                    g.bLeftTrigger = static_cast<BYTE>(v);
+                    one.bLeftTrigger = static_cast<BYTE>(v);
                 else if (out == P_RT)
-                    g.bRightTrigger = static_cast<BYTE>(v);
+                    one.bRightTrigger = static_cast<BYTE>(v);
                 else if (v > 30)
-                    g.wButtons |= kSlotXButton[out];
+                    one.wButtons |= kSlotXButton[out];
             }
-            g.sThumbLX = Axis(p.ctrl, g_padSwap ? SDL_CONTROLLER_AXIS_RIGHTX : SDL_CONTROLLER_AXIS_LEFTX, false);
-            g.sThumbLY = Axis(p.ctrl, g_padSwap ? SDL_CONTROLLER_AXIS_RIGHTY : SDL_CONTROLLER_AXIS_LEFTY, true);
-            g.sThumbRX = Axis(p.ctrl, g_padSwap ? SDL_CONTROLLER_AXIS_LEFTX : SDL_CONTROLLER_AXIS_RIGHTX, false);
-            g.sThumbRY = Axis(p.ctrl, g_padSwap ? SDL_CONTROLLER_AXIS_LEFTY : SDL_CONTROLLER_AXIS_RIGHTY, true);
+            one.sThumbLX = Axis(src->ctrl, g_padSwap ? SDL_CONTROLLER_AXIS_RIGHTX : SDL_CONTROLLER_AXIS_LEFTX, false);
+            one.sThumbLY = Axis(src->ctrl, g_padSwap ? SDL_CONTROLLER_AXIS_RIGHTY : SDL_CONTROLLER_AXIS_LEFTY, true);
+            one.sThumbRX = Axis(src->ctrl, g_padSwap ? SDL_CONTROLLER_AXIS_LEFTX : SDL_CONTROLLER_AXIS_RIGHTX, false);
+            one.sThumbRY = Axis(src->ctrl, g_padSwap ? SDL_CONTROLLER_AXIS_LEFTY : SDL_CONTROLLER_AXIS_RIGHTY, true);
             // controller vero in uso (pulsante o levetta oltre la zona morta): i comandi touch spariscono
-            if (g.wButtons || g.bLeftTrigger > 40 || g.bRightTrigger > 40 || abs(g.sThumbLX) > 12000 || abs(g.sThumbLY) > 12000
-                || abs(g.sThumbRX) > 12000 || abs(g.sThumbRY) > 12000)
+            if (one.wButtons || one.bLeftTrigger > 40 || one.bRightTrigger > 40 || abs(one.sThumbLX) > 12000 || abs(one.sThumbLY) > 12000
+                || abs(one.sThumbRX) > 12000 || abs(one.sThumbRY) > 12000)
                 BO1Touch_PhysicalPadUsed();
+            g.wButtons |= one.wButtons;
+            if (one.bLeftTrigger > g.bLeftTrigger) g.bLeftTrigger = one.bLeftTrigger;
+            if (one.bRightTrigger > g.bRightTrigger) g.bRightTrigger = one.bRightTrigger;
+            if (abs(one.sThumbLX) + abs(one.sThumbLY) > abs(g.sThumbLX) + abs(g.sThumbLY)) { g.sThumbLX = one.sThumbLX; g.sThumbLY = one.sThumbLY; }
+            if (abs(one.sThumbRX) + abs(one.sThumbRY) > abs(g.sThumbRX) + abs(g.sThumbRY)) { g.sThumbRX = one.sThumbRX; g.sThumbRY = one.sThumbRY; }
         }
         if (touchOn)
         {
