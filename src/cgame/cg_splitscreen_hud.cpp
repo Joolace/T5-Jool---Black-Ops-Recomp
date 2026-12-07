@@ -91,8 +91,12 @@ void CG_SplitGuestCaptureHudWidget(int localClientNum, bool text, int ownerDraw,
     if (!include)
         return;
     int index = 0;
+    // T5Jool: one owner draw can be several menu items (the Zombies d-pad frame is nine images,
+    // all owner draw 116), so an item is the owner draw plus its image and place
     while (index < s_guestWidgetCount && (s_guestWidgets[index].text != text
-        || s_guestWidgets[index].ownerDraw != ownerDraw))
+        || s_guestWidgets[index].ownerDraw != ownerDraw || s_guestWidgets[index].material != material
+        || s_guestWidgets[index].rect.x != rect.x || s_guestWidgets[index].rect.y != rect.y
+        || s_guestWidgets[index].rect.w != rect.w || s_guestWidgets[index].rect.h != rect.h))
         ++index;
     if (index == s_guestWidgetCount)
     {
