@@ -577,6 +577,22 @@ FxPool<FxTrail, FxTrail> *__cdecl FX_AllocPool_Generic_FxTrail_FxTrail_(
     return &pool[itemIndex];
 }
 
+#ifdef T5_POSIX
+// T5Jool: say in the log when the effect runtime runs out of room (mods with many effects, like
+// Chronicles Reawakened, raise these pools on PC). At most once every 10 seconds per pool.
+unsigned int __cdecl Sys_Milliseconds();
+static void T5_FxPoolFull(const char *pool, int capacity)
+{
+    static int lastMs[2];
+    const int slot = pool[0] == 'e' && pool[1] == 'f' ? 0 : 1;
+    const int now = (int)Sys_Milliseconds();
+    if ( lastMs[slot] && now - lastMs[slot] < 10000 )
+        return;
+    lastMs[slot] = now ? now : 1;
+    Com_Printf(21, "T5Jool fx: %s pool full (%d), effects are being dropped\n", pool, capacity);
+}
+#endif
+
 FxPool<FxTrailElem, FxTrailElem> *__cdecl FX_AllocPool_Generic_FxTrailElem_FxTrailElem_(
     FxEffect *remoteEffect,
     unsigned __int32 *firstFreeIndex,
@@ -1041,6 +1057,9 @@ unsigned int __cdecl FX_SpawnEffect(
             if ( _InterlockedCompareExchange(&system->shared->firstFreeEffect, allocIndex, allocIndex + 1) == allocIndex + 1 )
             {
                 FX_SetWarningPriority(system, remoteDef->efPriority);
+                #ifdef T5_POSIX
+                T5_FxPoolFull("effect", 1024);
+#endif
                 return 0;
             }
         }
@@ -2864,7 +2883,12 @@ FxPool<FxElem, FxElemContainer> *__cdecl FX_AllocPool_Generic_FxElem_FxElemConta
     {
         itemIndex = *firstFreeIndex;
         if (*firstFreeIndex == -1)
+        {
+#ifdef T5_POSIX
+            T5_FxPoolFull("element", 2048);
+#endif
             return 0;
+        }
         nextFree = pool[itemIndex].nextFree;
     } while (_InterlockedCompareExchange((volatile unsigned __int32 *)firstFreeIndex, nextFree, itemIndex) != itemIndex);
     if (itemIndex != -1
