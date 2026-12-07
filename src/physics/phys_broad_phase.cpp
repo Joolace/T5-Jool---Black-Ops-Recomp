@@ -2194,6 +2194,15 @@ void collide_bpi_environment(broad_phase_info *bpi, const broad_phase_environeme
 
     for (; iter != end; iter = iter->m_next)
     {
+#ifdef T5_POSIX
+        // T5Jool: a crash on Five after ~40 minutes read through a pointer of -1 here (fault address
+        // 0x00ffffffffffffff, the tag stripped from ~0). A node with no object, or the list running
+        // out before its end mark, now stops or skips instead of reading it.
+        if (!iter || (uintptr_t)iter == ~(uintptr_t)0)
+            break;
+        if (!iter->m_bpb || (uintptr_t)iter->m_bpb == ~(uintptr_t)0)
+            continue;
+#endif
         broad_phase_base *bpi_env = iter->m_bpb;
         float hit_time = 0.0f;
 
@@ -2208,6 +2217,10 @@ void collide_bpi_environment(broad_phase_info *bpi, const broad_phase_environeme
             // bpi_env has an auto-activate controller. Try to wake it via GJK; binary
             // never adds a collision pair on this branch.
             phys_auto_activate_callback *aac = (phys_auto_activate_callback *)bpi_env->m_sap_node;
+#ifdef T5_POSIX
+            if (!aac || (uintptr_t)aac == ~(uintptr_t)0)
+                continue;
+#endif
 
             if (aac->has_auto_activated())
                 continue;
