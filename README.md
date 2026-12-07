@@ -7,7 +7,7 @@
 A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux and Android</p>
 
 <p align="center">
-  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.18--alpha-e2242a?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.19--alpha-e2242a?style=for-the-badge" alt="Download"></a>
   <a href="https://discord.gg/rcMeKZcShx"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge" alt="Discord"></a>
   <a href="https://joolace.github.io/T5Jool/"><img src="https://img.shields.io/badge/website-visit-111114?style=for-the-badge" alt="Website"></a>
 </p>
@@ -42,7 +42,8 @@ A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux 
 - **FXAA** antialiasing on Android
 - **Multiplayer**: offline matches with bots, **Host Match** and the community **server browser** (OpenBLOPS and T5Jool directories), direct connect, a relay for routers and mobile networks
 - **Field of view** up to 110 degrees, from the launcher or the game's options
-- **Controls**: controllers, handheld buttons, mouse and keyboard, a touch layout you can move and resize, and an on-screen D-pad and pad buttons in every menu
+- **Split-screen Zombies** (experimental): two players on one screen with two controllers
+- **Controls**: controllers (DualShock 4 and DualSense included), handheld buttons, mouse and keyboard, a touch layout you can move and resize, and an on-screen D-pad and pad buttons in every menu
 - **Vibration and gyro aiming**: on the controller or the device itself
 - **Mods**: community mods made with the Black Ops mod tools, chosen in the launcher (converted at the first start like the game's zones)
 - **Custom Vulkan drivers**: Turnip on Adreno, PanVK on Mali (experimental)
@@ -121,15 +122,15 @@ installer must be extracted first (on a PC, or with 7-Zip), then their `mods/<na
 
 ## What's new
 
-See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.18-alpha**:
-- **Campaign checkpoints saved to disk**: RESUME GAME continues from the last one after closing the game
-- **LAN for Zombies**: host or find games on the same Wi-Fi or hotspot, no internet needed
-- **Jool Menu**, an optional built-in mod menu for your own games (Settings > Mods)
-- **Sight zoom and Scope zoom**, Field of view up to 120, in the game's options and in the launcher
-- **Install mods and custom maps from the launcher** (.zip, .7z, .exe installers, folders)
-- **Smoother OpenGL ES**: draw merging, shaders kept between updates and loaded per map, 60 FPS by default
-- **Report a problem** sends the logs to Discord or any app; new About screen
-- Fixes: Mali crash when loading maps, Kino der Toten use-hint crash, flickering moon in Der Riese, Quit on someone else's server
+See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.19-alpha**:
+- **Split-screen Zombies** (experimental): two players on one screen, each with their own controller
+- **DualShock 4 and DualSense** supported, the touchpad no longer moves the camera
+- **Much bigger mods load**: 452 effects and 8192 materials, mod weapon overrides and loose strings
+- **Camos on the whole weapon** with real shine for Gold, Diamond, Dark Matter and Metal, never on your arms
+- **Redesigned Jool Menu**, **Model detail** setting, optional **L3/R3** touch buttons, full speed strafing
+- Fixes: touch after the Jool Menu, touch aim speed with Potato, aim assist on zombies, physics, mod map and menu slider crashes
+
+**v0.18-alpha**: Campaign checkpoints saved to disk, Zombies LAN, Jool Menu, sight and scope zoom, mod installer, smoother OpenGL ES.
 
 **v0.17-alpha**: CUSTOM MAPS in the Zombies menu, higher asset limits, View distance, AIM+FIRE button.
 
@@ -220,6 +221,7 @@ In the launcher use **Report a bug** (home screen) or Settings > Help and about 
 - [x] Custom maps and mods with their own weapons, memory fixes (v0.16)
 - [x] CUSTOM MAPS menu, higher asset limits, View distance, AIM+FIRE button (v0.17)
 - [x] Campaign saves to disk, Zombies LAN, Jool Menu, sight/scope zoom, mod installer (v0.18)
+- [x] Split-screen Zombies, PlayStation controllers, bigger mods, whole-weapon camos, Model detail (v0.19)
 - [ ] Textures converted for OpenGL ES (faster big maps on weak GPUs)
 - [ ] v0.8 features on the new engine: solo saves, Zombies co-op online
 

@@ -1,5 +1,62 @@
 # Changelog
 
+## v0.19-alpha
+*December 2026*
+
+> Split-screen Zombies for two players on one screen (experimental), DualShock 4 and DualSense support, mods that are much bigger than before load (more effects and materials, weapon overrides, loose strings), camos that cover the whole weapon with real shine, a redesigned Jool Menu, a Model detail setting, optional L3/R3 touch buttons, and fixes for touch aiming, aim assist and several crashes.
+
+### Split-screen (experimental)
+- **Two players on one screen in Zombies**, each with their own controller: great with a TV, a dock or an HDMI cable. Turn it on in the launcher (**Settings > Game > Split-screen**), then pick **SPLIT-SCREEN (2 CONTROLLERS)** in the Zombies **LAN** menu and choose a map
+- Player 2 has their own HUD (points, ammo, d-pad with equipment), can **pause** with Start, and the pause menu works from **either controller**
+- Player 2's stance button works like player 1's: tap to crouch, hold to go prone, hold while sprinting to **dive**
+- Known limits: Zombies only, the second player uses the second controller, and on weak devices the frame rate drops (two views are drawn)
+
+### Controllers
+- **DualShock 4 and DualSense** work, and their **touchpad no longer moves the camera**
+- **A second controller works as player 1** when you are not playing split-screen (for example a DualSense paired to a handheld with built-in controls)
+
+### Mods and custom maps
+- **Much bigger mods load**: the limit of effects goes from 196 to **452** and the limit of materials from 4096 to **8192**. Heavy mods (Chronicles Reawakened and others) that stopped loading now run. They need more memory than the base game
+- **Mod weapons are visible**: a mod's `<zone>_override` files are loaded after the zone they replace (before, the weapons of some mods were invisible)
+- **Mod texts**: a mod's loose `localizedstrings/*.str` files are used when its zones don't have the text, and subtitles without a translation are hidden instead of showing a reference name
+- **Co-op host on a custom map** accepts the mod's maps that are not Zombies maps too
+- **Mod installer**: RAR self-extracting archives are recognized and the launcher explains how to unpack them with an archive app
+- **Zone conversion** runs one at a time: starting it twice made both fail
+
+### Camos
+- **Camos cover the whole weapon**, the starting pistol included, and **never your arms**: the camo now follows the weapon's own model instead of material names
+- **Gold, Diamond and Dark Matter** shine like the game's own gold camo, and the camo editor has a **Metal** option built the same way
+- **Reflex sights stay visible**: reticles, lens glints and glass are no longer covered by a custom camo (the red dot of a Pack-a-Punched AK74u disappeared)
+
+### Jool Menu
+- **New round JOOL button** with the JOOL label, and a **new panel** with header, footer and clearer rows
+- You can **sprint** while the menu is open (L3 works unless you press L3 + R3 together)
+- In Zombies a **given weapon replaces the one in your hands** when both slots are full
+
+### Graphics
+- **Model detail** (Settings > Graphics): how soon models switch to simpler versions with fewer polygons as they get farther away, from **Ultra** (full detail farther) to **Lowest** (lightest for weak GPUs). **Auto** keeps what the quality setting chooses
+
+### Controls
+- **L3 and R3 touch buttons** (optional, Settings > Touch and gyro)
+- **Full speed strafing and walking backwards** (optional): the game normally slows you down to 70% when moving sideways or back
+- **Touch aiming is the same speed at every resolution**: with the Potato preset (360p) the camera turned at less than half the speed
+- **Aim assist aims at zombies' chest** instead of the middle of their body box (hips, or lower on moving and crawling zombies)
+
+### Fixes
+- **Touch controls stopped responding after opening the Jool Menu** (you could not walk and shoot at the same time)
+- **Crash after a long session** in the physics code (Five after ~40 minutes, custom maps such as zombie_back)
+- **Crash with map models of some mods** (Color Tower and others) while drawing the map
+- **Crash in the menus** when a slider was still held as its menu closed
+- **Closing the game from recent apps** is no longer reported as a crash at the next start
+
+### Known issues and in progress
+- **Split-screen** is experimental: Zombies only, and it is heavy on weak devices
+- **Black hands with some mod weapons** on Mali GPUs (Kowloon), and **flashlights** not drawn on some Mali drivers (Full Ahead)
+- **Weak GPUs** (Adreno 610, Mali-G52 and similar): heavy maps stay slow; Vulkan needs a driver with Vulkan 1.3, otherwise use OpenGL ES
+- The game closes instead of pausing when Android takes its window away
+- **Jool Menu**: perks and round change come next
+- Planned: Inno Setup installers in the mod installer, auto fire for touch, dedicated servers, a macOS build
+
 ## v0.18-alpha
 *December 2026*
 
