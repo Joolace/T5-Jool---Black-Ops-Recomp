@@ -13019,6 +13019,27 @@ void __cdecl Menu_PaintAll(int localClientNum, UiContext *dc)
     }
     
     dc->blurRadiusOut = 0.0f;
+#ifdef T5_POSIX
+    // T5Jool: a slider or list held with a finger keeps its item captured until the release. When the menu
+    // closed first (quitting, a map load freeing it), the capture pointed at a stale item and the next
+    // frame crashed in Scroll_Slider_SetThumbPos. Drop a capture whose item is not in an open menu.
+    if ( captureFunc )
+    {
+        bool open = false;
+        for ( int m = 0; m < dc->openMenuCount && !open; ++m )
+        {
+            const menuDef_t *menu = dc->menuStack[m].menu;
+            for ( int i = 0; menu && i < menu->itemCount && !open; ++i )
+                open = menu->items[i] == itemCapture;
+        }
+        if ( !open )
+        {
+            itemCapture = 0;
+            captureFunc = 0;
+            captureData = 0;
+        }
+    }
+#endif
     if ( captureFunc )
         captureFunc(localClientNum, dc, captureData);
     toastPopupMenu = Menus_FindByName(dc, "menu_toast_popup");
