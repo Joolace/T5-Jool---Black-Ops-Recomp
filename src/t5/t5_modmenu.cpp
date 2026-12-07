@@ -507,8 +507,10 @@ void T5_ModMenu_Pad(XINPUT_GAMEPAD *g)
     if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) Choose(1);
     if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) Choose(-1);
     if (pressed & XINPUT_GAMEPAD_B) Back();
-    // the menu has the buttons; the sticks keep moving the player
-    g->wButtons = 0;
+    // the menu has the buttons; the sticks keep moving the player, and L3 (sprint, also what the touch
+    // stick sends when pushed past its edge) keeps working unless it is part of the L3 + R3 combo
+    const WORD keep = (now & combo) == combo ? 0 : (now & XINPUT_GAMEPAD_LEFT_THUMB);
+    g->wButtons = keep;
     g->bLeftTrigger = g->bRightTrigger = 0;
 }
 
@@ -589,12 +591,17 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
             const float bg[4] = { 0.05f, 0.05f, 0.06f, s_open ? 0.85f : 0.5f };
             R_AddCmdDrawStretchPic(s_btnX, s_btnY, s_btnS, s_btnS, 0, 0, 1, 1, bg, white);
         }
-        // a big J with a small JOOL under it
-        const float bigSc = 1.5f * u, smallSc = 0.42f * u;
-        const float jw = (float)R_TextWidth("J", 0x7FFFFFFF, font) * bigSc;
-        R_AddCmdDrawText((char *)"J", 0x7FFFFFFF, font, cx - jw * 0.5f, cy + 8.0f * u, bigSc, bigSc, 0.0f, s_open ? red : mark, 0);
-        const float lw = (float)R_TextWidth("JOOL", 0x7FFFFFFF, font) * smallSc;
-        R_AddCmdDrawText((char *)"JOOL", 0x7FFFFFFF, font, cx - lw * 0.5f, cy + r * 0.72f, smallSc, smallSc, 0.0f, red, 0);
+        // JOOL across the middle, sized to fit inside the ring; red while the menu is open
+        const int fh = R_TextHeight(font);
+        float lsc = fh > 0 ? (r * 0.62f) / (float)fh : 0.7f * u;
+        float lw = (float)R_TextWidth("JOOL", 0x7FFFFFFF, font) * lsc;
+        if (lw > r * 1.42f)
+        {
+            lsc *= r * 1.42f / lw;
+            lw = r * 1.42f;
+        }
+        const float lh = fh > 0 ? (float)fh * lsc : 20.0f * u;
+        R_AddCmdDrawText((char *)"JOOL", 0x7FFFFFFF, font, cx - lw * 0.5f, cy + lh * 0.36f, lsc, lsc, 0.0f, s_open ? red : mark, 0);
     }
 
     if (s_noticeUntil && Sys_Milliseconds() < s_noticeUntil)
