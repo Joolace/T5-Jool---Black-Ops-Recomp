@@ -4013,6 +4013,23 @@ void __cdecl DB_LoadXZone(XZoneInfo *zoneInfo, unsigned int zoneCount)
             I_strncpyz(g_zoneInfo[zoneInfoCount].name, zoneName, 64);
             Com_Printf(16, "Adding fastfile '%s' to queue\n", g_zoneInfo[zoneInfoCount].name);
             g_zoneInfo[zoneInfoCount++].flags = zoneInfo[j].allocFlags;
+#ifdef T5_POSIX
+            // T5Jool: a mod can ship <zone>_override (zombie_theater_patch_override,
+            // common_zombie_patch_override, as Chronicles Reawakened does): on PC its game_mod.dll
+            // loads it right after the zone, so its assets win. Without it the mod's weapons had no
+            // viewmodel tags, missing images and broken animations.
+            if ( fs_gameDirVar && *fs_gameDirVar->current.string && zoneInfoCount < 0x20 )
+            {
+                char overrideName[64];
+                Com_sprintf(overrideName, sizeof(overrideName), "%s_override", zoneName);
+                if ( DB_FileExists(overrideName, FFD_MOD_DIR) )
+                {
+                    I_strncpyz(g_zoneInfo[zoneInfoCount].name, overrideName, 64);
+                    Com_Printf(16, "Adding fastfile '%s' to queue (mod override)\n", g_zoneInfo[zoneInfoCount].name);
+                    g_zoneInfo[zoneInfoCount++].flags = zoneInfo[j].allocFlags;
+                }
+            }
+#endif
         }
     }
     if ( zoneInfoCount )
