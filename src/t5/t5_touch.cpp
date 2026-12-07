@@ -844,6 +844,12 @@ bool BO1Touch_HandleEvent(const SDL_Event *e)
     // T5Jool: the mod menu's MOD button and rows (src/t5/t5_modmenu.cpp) take their own taps
     {
         static SDL_FingerID s_modFinger = -1;
+        // A new touch with the same id is a new finger: Android reuses ids (the first finger is 0).
+        // If the lift of the finger that tapped the menu went elsewhere (the menu opening or closing
+        // can change which path gets the event), that id stayed claimed and every later touch with it
+        // was swallowed: with the Jool Menu on, only one finger worked (move or shoot, not both).
+        if (e->type == SDL_FINGERDOWN && e->tfinger.fingerId == s_modFinger)
+            s_modFinger = -1;
         if (e->type == SDL_FINGERDOWN && T5_ModMenu_Covers(x, y))
         {
             s_modFinger = e->tfinger.fingerId;

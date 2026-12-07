@@ -78,6 +78,11 @@ static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextur
                                         "c_vtn", "c_cub", "c_zom", "char_", "icon",
                                         "reticle", "lens", "scope", "glass", "sight", "screen", "display",
                                         "decal", "tracer", "flash", "_fx", "muzzle" };
+    // arms and bodies: "viewmodel" or "body" in the name is a weapon part only when the name also says
+    // weapon (mtl_t5_weapon_m1911_body); otherwise it is the first-person arms, which took the camo
+    const bool weaponName = std::strstr(name, "weapon") || std::strstr(name, "wpn");
+    if (!weaponName && (std::strstr(name, "viewmodel") || std::strstr(name, "body") || std::strstr(name, "_arm")))
+        return false;
     for (const char *k : skip)
         if (std::strstr(name, k))
         {
