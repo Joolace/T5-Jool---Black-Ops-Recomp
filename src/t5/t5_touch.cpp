@@ -378,6 +378,12 @@ Uint64 s_lastFlush;
 
 void Look(float dx, float dy)
 {
+    // T5Jool: finger positions are in render pixels, so at a lower render resolution (Potato, 360p) the
+    // same swipe was fewer pixels and the camera turned much slower. Measure the swipe on a fixed 900-line
+    // screen instead (Balanced preset: unchanged there).
+    const float toRef = s_H > 0.0f ? 900.0f / s_H : 1.0f;
+    dx *= toRef;
+    dy *= toRef;
     const float sens = bo1_touch_look ? bo1_touch_look->current.value : 1.0f;
     s_pendX += dx * sens;
     s_pendY += dy * sens;
