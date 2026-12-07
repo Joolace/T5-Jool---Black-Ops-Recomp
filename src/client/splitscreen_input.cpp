@@ -262,16 +262,19 @@ void CL_SplitGuestBuildInput(usercmd_s *command, const playerState_s *player,
             if (sprinting) input.diveUntil = realtime + 300;   // T5Jool: prone while sprinting dives
         }
         if (pressed & (1u << 13)) { input.stance = 1; input.stanceHeld = false; }
+        // T5Jool: like player 1, the stance button acts on release (tap = crouch toggle) or after a hold
+        // (prone, or a dive while sprinting). Crouching on press ended the sprint, so no dive was possible.
         if (pressed & (1u << 1))
         {
             input.oldStance = input.stance;
-            input.stance = input.stance == 0 ? 1 : 0;
             input.stancePressTime = realtime;
             input.stanceHeld = true;
         }
-        if (!(held & (1u << 1)))
+        if (input.stanceHeld && !(held & (1u << 1)))
+        {
+            input.stance = input.stance == 1 ? 0 : 1;
             input.stanceHeld = false;
-        // T5Jool: holding crouch while sprinting dives to prone after 200 ms, as for player 1 (cl_dtpHoldTime)
+        }
         if (input.stanceHeld && realtime - input.stancePressTime >= (sprinting ? 200 : 400))
         {
             input.stance = input.oldStance == 2 ? 0 : 2;

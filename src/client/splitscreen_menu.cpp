@@ -243,6 +243,12 @@ void CL_SplitGuestMenuFrame()
     state.direction = direction;
 }
 #else
+// T5Jool (SP): one shared pause menu; while player 1's menu is open player 2's pad can drive it too
+// (read by t5_xinput.cpp, which then merges both pads into player 1)
+bool T5_SplitHostMenuOpen()
+{
+    return CL_IsSplitGuest(1) && Key_IsCatcherActive(0, 16);
+}
 const char *CL_SplitGuestScriptMainMenu() { return ""; }
 bool CL_SplitGuestDrawingMenu() { return false; }
 void CL_SplitGuestDrawMenu() {}

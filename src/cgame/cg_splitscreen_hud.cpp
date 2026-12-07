@@ -61,6 +61,15 @@ void CG_SplitGuestCaptureHudWidget(int localClientNum, bool text, int ownerDraw,
 {
     if (localClientNum != 0 || !CL_IsSplitGuest(1))
         return;
+    {
+        static unsigned char seen[2][512];
+        if (ownerDraw >= 0 && ownerDraw < 512 && !seen[text][ownerDraw])
+        {
+            seen[text][ownerDraw] = 1;
+            Com_Printf(0, "T5Jool split HUD: host paints %s ownerdraw %d at %.0f,%.0f %.0fx%.0f align %d/%d\n",
+                text ? "text" : "shape", ownerDraw, rect.x, rect.y, rect.w, rect.h, rect.horzAlign, rect.vertAlign);
+        }
+    }
     // Only native gameplay HUD widgets whose draw functions read player state.
     // Do not replay scoreboard, menus, credits or clientscript lifecycle widgets.
     bool include = text ? ownerDraw == 5 || ownerDraw == 20 || ownerDraw == 72
@@ -201,6 +210,19 @@ bool CG_SplitGuestDrawHud(const refdef_s *view)
         game->stanceFadeTime = game->time;
     s_guestHud.flags = snapshot.ps.eFlags;
     CG_SplitGuestUpdateDamage(game, &snapshot.ps);
+    {
+        // T5Jool: diagnostics for the d-pad: player 2's action slots, logged when they change
+        static int lastSlots = -1;
+        const int slots = snapshot.ps.actionSlotType[0] | snapshot.ps.actionSlotType[1] << 4
+            | snapshot.ps.actionSlotType[2] << 8 | snapshot.ps.actionSlotType[3] << 12;
+        if (slots != lastSlots)
+        {
+            lastSlots = slots;
+            Com_Printf(0, "T5Jool split HUD: player 2 action slots %d %d %d %d, %d widgets replayed\n",
+                snapshot.ps.actionSlotType[0], snapshot.ps.actionSlotType[1], snapshot.ps.actionSlotType[2],
+                snapshot.ps.actionSlotType[3], s_guestWidgetCount);
+        }
+    }
     s_guestDamageCount = snapshot.ps.damageCount;
     s_guestFeedbackUntil = game->v_dmg_time;
     s_guestHudTime = game->time;

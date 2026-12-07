@@ -212,8 +212,12 @@ int PhysValue(SDL_GameController *c, int slot)
 // T5Jool: in a split-screen session each pad is its own player (the second one is player 2), so the
 // first player does not take every pad. Weak: only the Zombies library has split-screen.
 bool CL_SplitScreenSessionRequested() __attribute__((weak));
+bool T5_SplitHostMenuOpen() __attribute__((weak));
 static bool SplitScreenOn()
 {
+    // T5Jool: while the shared pause menu is open both pads drive player 1 again
+    if (T5_SplitHostMenuOpen && T5_SplitHostMenuOpen())
+        return false;
     return CL_SplitScreenSessionRequested && CL_SplitScreenSessionRequested();
 }
 
