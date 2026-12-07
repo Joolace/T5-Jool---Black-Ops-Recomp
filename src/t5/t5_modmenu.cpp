@@ -37,6 +37,7 @@
 #include <string>
 #include <vector>
 
+bool T5_TouchShape(int kind, float cx, float cy, float r, const float *rgba);
 int Add_Ammo(gentity_s *ent, unsigned int weaponIndex, unsigned __int8 weaponModel, int count, int fillClip);
 
 namespace
@@ -61,6 +62,7 @@ unsigned s_noticeUntil;
 WORD s_prevButtons;
 std::vector<Row> s_rows;
 float s_rowX, s_rowY, s_rowW, s_rowH;   // last drawn layout, for touch
+float s_panelTop, s_panelBottom;         // the whole panel, header and footer included
 float s_btnX, s_btnY, s_btnS;            // the MOD button (touch)
 
 const int kSpeeds[] = { 190, 285, 380 };
@@ -538,7 +540,7 @@ bool T5_ModMenu_Covers(float x, float y)
     if (s_btnS > 0 && x >= s_btnX && x <= s_btnX + s_btnS && y >= s_btnY && y <= s_btnY + s_btnS)
         return true;
     // only the panel itself: the move stick and the buttons around it stay usable while it is open
-    return s_open && x >= s_rowX && x <= s_rowX + s_rowW && y >= s_rowY - s_rowH && y <= s_rowY + s_rowH * (float)s_rows.size();
+    return s_open && x >= s_rowX && x <= s_rowX + s_rowW && y >= s_panelTop && y <= s_panelBottom;
 }
 
 void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
@@ -561,58 +563,148 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     const float sc = 0.9f * u;
     const float textH = 24.0f * u;
 
-    // the JOOL button of the touch controls (opens the Jool Menu), top left under the pause corner
+    // the JOOL button of the touch controls: a round button like the other touch controls, with a red
+    // ring and the J mark; it glows while the menu is open
     s_btnS = 0;
     if (touchButton && ent)
     {
-        // top centre: the corners and the left edge hold the pause, menu and D-pad buttons of most layouts
-        s_btnS = 60.0f * u;
+        s_btnS = 64.0f * u;
         s_btnX = (W - s_btnS) * 0.5f;
-        s_btnY = 12.0f * u;
-        const float bg[4] = { 0.05f, 0.05f, 0.06f, s_open ? 0.85f : 0.45f };
-        const float fg[4] = { 0.95f, 0.30f, 0.25f, 1.0f };
-        R_AddCmdDrawStretchPic(s_btnX, s_btnY, s_btnS, s_btnS, 0, 0, 1, 1, bg, white);
-        const float tw = (float)R_TextWidth("JOOL", 0x7FFFFFFF, font) * sc;
-        R_AddCmdDrawText((char *)"JOOL", 0x7FFFFFFF, font, s_btnX + (s_btnS - tw) * 0.5f, s_btnY + s_btnS * 0.5f + textH * 0.35f,
-                         sc, sc, 0.0f, fg, 0);
+        s_btnY = 10.0f * u;
+        const float cx = s_btnX + s_btnS * 0.5f, cy = s_btnY + s_btnS * 0.5f, r = s_btnS * 0.5f;
+        const float fill[4] = { 0.05f, 0.05f, 0.06f, s_open ? 0.92f : 0.62f };
+        const float ring[4] = { 0.886f, 0.141f, 0.118f, s_open ? 1.0f : 0.85f };
+        const float glow[4] = { 1.0f, 0.25f, 0.18f, 0.55f };
+        const float mark[4] = { 1.0f, 1.0f, 1.0f, 0.95f };
+        const float red[4] = { 0.95f, 0.30f, 0.25f, 1.0f };
+        if (s_open)
+            T5_TouchShape(2, cx, cy, r * 1.5f, glow);
+        if (T5_TouchShape(0, cx, cy, r, fill))
+        {
+            T5_TouchShape(1, cx, cy, r, ring);
+            T5_TouchShape(1, cx, cy, r * 0.97f, ring);   // a thicker ring
+        }
+        else
+        {
+            const float bg[4] = { 0.05f, 0.05f, 0.06f, s_open ? 0.85f : 0.5f };
+            R_AddCmdDrawStretchPic(s_btnX, s_btnY, s_btnS, s_btnS, 0, 0, 1, 1, bg, white);
+        }
+        // a big J with a small JOOL under it
+        const float bigSc = 1.5f * u, smallSc = 0.42f * u;
+        const float jw = (float)R_TextWidth("J", 0x7FFFFFFF, font) * bigSc;
+        R_AddCmdDrawText((char *)"J", 0x7FFFFFFF, font, cx - jw * 0.5f, cy + 8.0f * u, bigSc, bigSc, 0.0f, s_open ? red : mark, 0);
+        const float lw = (float)R_TextWidth("JOOL", 0x7FFFFFFF, font) * smallSc;
+        R_AddCmdDrawText((char *)"JOOL", 0x7FFFFFFF, font, cx - lw * 0.5f, cy + r * 0.72f, smallSc, smallSc, 0.0f, red, 0);
     }
 
     if (s_noticeUntil && Sys_Milliseconds() < s_noticeUntil)
     {
-        const float c[4] = { 1, 1, 1, 0.9f };
+        // a small toast under the button
         const float tw = (float)R_TextWidth(s_notice.c_str(), 0x7FFFFFFF, font) * sc;
-        R_AddCmdDrawText((char *)s_notice.c_str(), 0x7FFFFFFF, font, (W - tw) * 0.5f, 90.0f * u, sc, sc, 0.0f, c, 0);
+        const float bx = (W - tw) * 0.5f - 16.0f * u, by = 82.0f * u, bw = tw + 32.0f * u, bh = 36.0f * u;
+        const float bg[4] = { 0.04f, 0.04f, 0.05f, 0.85f };
+        const float edge[4] = { 0.886f, 0.141f, 0.118f, 0.9f };
+        const float c[4] = { 1, 1, 1, 0.95f };
+        if (!s_open)
+        {
+            R_AddCmdDrawStretchPic(bx, by, bw, bh, 0, 0, 1, 1, bg, white);
+            R_AddCmdDrawStretchPic(bx, by + bh - 2.0f * u, bw, 2.0f * u, 0, 0, 1, 1, edge, white);
+            R_AddCmdDrawText((char *)s_notice.c_str(), 0x7FFFFFFF, font, (W - tw) * 0.5f, by + bh * 0.5f + textH * 0.35f, sc, sc, 0.0f, c, 0);
+        }
     }
     if (!s_open || !ent)
         return;
 
     Build(ent);
-    static const char *const titles[] = { "JOOL MENU", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION" };
-    s_rowW = 560.0f * u;
-    s_rowH = 44.0f * u;
+    static const char *const titles[] = { "", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION" };
+    s_rowW = 600.0f * u;
+    s_rowH = 46.0f * u;
     s_rowX = (W - s_rowW) * 0.5f;   // centred under the JOOL button
-    s_rowY = 84.0f * u + s_rowH;
-    const float panelH = s_rowH * (float)(s_rows.size() + 1) + 16.0f * u;
-    const float panel[4] = { 0.03f, 0.03f, 0.04f, 0.88f };
-    const float accent[4] = { 0.886f, 0.141f, 0.118f, 1.0f };
-    const float text[4] = { 0.91f, 0.90f, 0.88f, 1.0f };
-    const float dim[4] = { 0.66f, 0.63f, 0.61f, 1.0f };
-    const float hi[4] = { 0.886f, 0.141f, 0.118f, 0.35f };
-    R_AddCmdDrawStretchPic(s_rowX, s_rowY - s_rowH, s_rowW, panelH, 0, 0, 1, 1, panel, white);
-    R_AddCmdDrawStretchPic(s_rowX, s_rowY - s_rowH, 4.0f * u, panelH, 0, 0, 1, 1, accent, white);
-    R_AddCmdDrawText((char *)titles[s_page], 0x7FFFFFFF, font, s_rowX + 20.0f * u, s_rowY - s_rowH * 0.3f, sc, sc, 0.0f, accent, 0);
+    const float headH = 54.0f * u, footH = 30.0f * u;
+    const float top = 84.0f * u;
+    s_rowY = top + headH;            // the rows start under the header (tap and cover use s_rowY - s_rowH)
+    const float rowsH = s_rowH * (float)s_rows.size();
+    s_panelTop = top;
+    s_panelBottom = top + headH + rowsH + footH;
+    const float shadow[4] = { 0.0f, 0.0f, 0.0f, 0.35f };
+    const float panel[4] = { 0.035f, 0.035f, 0.045f, 0.93f };
+    const float head[4] = { 0.30f, 0.045f, 0.04f, 0.96f };
+    const float headLine[4] = { 0.886f, 0.141f, 0.118f, 1.0f };
+    const float sep[4] = { 1.0f, 1.0f, 1.0f, 0.06f };
+    const float frame[4] = { 1.0f, 1.0f, 1.0f, 0.10f };
+    const float text[4] = { 0.93f, 0.92f, 0.90f, 1.0f };
+    const float dim[4] = { 0.62f, 0.60f, 0.58f, 1.0f };
+    const float accent[4] = { 0.95f, 0.30f, 0.25f, 1.0f };
+    const float on[4] = { 0.30f, 0.82f, 0.42f, 1.0f };
+    const float hi[4] = { 0.886f, 0.141f, 0.118f, 0.22f };
+    const float white4[4] = { 1, 1, 1, 1 };
+    // shadow, body, frame
+    R_AddCmdDrawStretchPic(s_rowX + 6.0f * u, top + 6.0f * u, s_rowW, headH + rowsH + footH, 0, 0, 1, 1, shadow, white);
+    R_AddCmdDrawStretchPic(s_rowX, top, s_rowW, headH + rowsH + footH, 0, 0, 1, 1, panel, white);
+    R_AddCmdDrawStretchPic(s_rowX, top, s_rowW, 1.0f * u, 0, 0, 1, 1, frame, white);
+    R_AddCmdDrawStretchPic(s_rowX, top + headH + rowsH + footH - 1.0f * u, s_rowW, 1.0f * u, 0, 0, 1, 1, frame, white);
+    R_AddCmdDrawStretchPic(s_rowX, top, 1.0f * u, headH + rowsH + footH, 0, 0, 1, 1, frame, white);
+    R_AddCmdDrawStretchPic(s_rowX + s_rowW - 1.0f * u, top, 1.0f * u, headH + rowsH + footH, 0, 0, 1, 1, frame, white);
+    // header: JOOL MENU, then the page as a breadcrumb
+    R_AddCmdDrawStretchPic(s_rowX, top, s_rowW, headH, 0, 0, 1, 1, head, white);
+    R_AddCmdDrawStretchPic(s_rowX, top + headH - 3.0f * u, s_rowW, 3.0f * u, 0, 0, 1, 1, headLine, white);
+    const float titleSc = 1.05f * u;
+    const float titleY = top + headH * 0.5f + 11.0f * u;
+    R_AddCmdDrawText((char *)"JOOL", 0x7FFFFFFF, font, s_rowX + 22.0f * u, titleY, titleSc, titleSc, 0.0f, accent, 0);
+    const float jw = (float)R_TextWidth("JOOL ", 0x7FFFFFFF, font) * titleSc;
+    R_AddCmdDrawText((char *)"MENU", 0x7FFFFFFF, font, s_rowX + 22.0f * u + jw, titleY, titleSc, titleSc, 0.0f, white4, 0);
+    if (s_page != MAIN)
+    {
+        const float pw = (float)R_TextWidth(titles[s_page], 0x7FFFFFFF, font) * sc;
+        R_AddCmdDrawText((char *)titles[s_page], 0x7FFFFFFF, font, s_rowX + s_rowW - 22.0f * u - pw, titleY - 2.0f * u, sc, sc, 0.0f,
+                         dim, 0);
+    }
+    // rows
     for (size_t i = 0; i < s_rows.size(); ++i)
     {
         const float y = s_rowY + s_rowH * (float)i;
-        if ((int)i == s_cursor)
-            R_AddCmdDrawStretchPic(s_rowX + 4.0f * u, y, s_rowW - 4.0f * u, s_rowH, 0, 0, 1, 1, hi, white);
-        R_AddCmdDrawText((char *)s_rows[i].label.c_str(), 0x7FFFFFFF, font, s_rowX + 20.0f * u, y + s_rowH * 0.5f + textH * 0.35f,
-                         sc, sc, 0.0f, text, 0);
-        if (!s_rows[i].value.empty())
+        const bool sel = (int)i == s_cursor;
+        if (sel)
         {
-            const float tw = (float)R_TextWidth(s_rows[i].value.c_str(), 0x7FFFFFFF, font) * sc;
-            R_AddCmdDrawText((char *)s_rows[i].value.c_str(), 0x7FFFFFFF, font, s_rowX + s_rowW - 20.0f * u - tw,
-                             y + s_rowH * 0.5f + textH * 0.35f, sc, sc, 0.0f, dim, 0);
+            R_AddCmdDrawStretchPic(s_rowX + 1.0f * u, y, s_rowW - 2.0f * u, s_rowH, 0, 0, 1, 1, hi, white);
+            R_AddCmdDrawStretchPic(s_rowX + 1.0f * u, y, 4.0f * u, s_rowH, 0, 0, 1, 1, headLine, white);
         }
+        if (i + 1 < s_rows.size())
+            R_AddCmdDrawStretchPic(s_rowX + 18.0f * u, y + s_rowH - 1.0f * u, s_rowW - 36.0f * u, 1.0f * u, 0, 0, 1, 1, sep, white);
+        const bool isBack = s_rows[i].id == BACK || s_rows[i].id == CLOSE;
+        R_AddCmdDrawText((char *)s_rows[i].label.c_str(), 0x7FFFFFFF, font, s_rowX + 24.0f * u, y + s_rowH * 0.5f + textH * 0.35f,
+                         sc, sc, 0.0f, isBack ? dim : text, 0);
+        const std::string &v = s_rows[i].value;
+        if (v.empty())
+            continue;
+        const float vy = y + s_rowH * 0.5f + textH * 0.35f;
+        const float right = s_rowX + s_rowW - 22.0f * u;
+        if (v == "ON" || v == "OFF")
+        {
+            // a small switch: a pill with the state in it
+            const bool isOn = v == "ON";
+            const float pw = 64.0f * u, ph = 26.0f * u, px = right - pw, py = y + (s_rowH - ph) * 0.5f;
+            const float pill[4] = { isOn ? 0.12f : 0.16f, isOn ? 0.42f : 0.16f, isOn ? 0.2f : 0.18f, 0.95f };
+            R_AddCmdDrawStretchPic(px, py, pw, ph, 0, 0, 1, 1, pill, white);
+            const float tsc = 0.7f * u;
+            const float tw = (float)R_TextWidth(v.c_str(), 0x7FFFFFFF, font) * tsc;
+            R_AddCmdDrawText((char *)v.c_str(), 0x7FFFFFFF, font, px + (pw - tw) * 0.5f, py + ph * 0.5f + 7.0f * u, tsc, tsc, 0.0f,
+                             isOn ? on : dim, 0);
+        }
+        else
+        {
+            const bool arrow = v == ">" || v == "<";
+            const float tw = (float)R_TextWidth(v.c_str(), 0x7FFFFFFF, font) * sc;
+            R_AddCmdDrawText((char *)v.c_str(), 0x7FFFFFFF, font, right - tw, vy, sc, sc, 0.0f, arrow || sel ? accent : dim, 0);
+        }
+    }
+    // footer: how to use it
+    {
+        const char *hint = touchButton ? "Tap a row to choose  -  tap JOOL to close"
+                                       : "A choose   B back   Left / Right change   L3 + R3 close";
+        const float hsc = 0.6f * u;
+        const float hw = (float)R_TextWidth(hint, 0x7FFFFFFF, font) * hsc;
+        R_AddCmdDrawText((char *)hint, 0x7FFFFFFF, font, s_rowX + (s_rowW - hw) * 0.5f, s_rowY + rowsH + footH * 0.5f + 6.0f * u,
+                         hsc, hsc, 0.0f, dim, 0);
     }
 }

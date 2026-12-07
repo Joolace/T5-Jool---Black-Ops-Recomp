@@ -1141,6 +1141,40 @@ void DrawMenuButtons()
 }
 } // namespace
 
+namespace {
+void EnsureTextures()
+{
+    if (!s_texTried && dx.device)
+    {
+        s_texTried = true;
+        s_disc.image = MakeImage(TEX_DISC, 0, "t5jool_touch_disc");
+        s_ring.image = MakeImage(TEX_RING, 0, "t5jool_touch_ring");
+        s_glow.image = MakeImage(TEX_GLOW, 0, "t5jool_touch_glow");
+        static const char *names[ICON_COUNT] = { "t5jool_touch_fire", "t5jool_touch_ads", "t5jool_touch_reload", "t5jool_touch_jump",
+                                                 "t5jool_touch_crouch", "t5jool_touch_switch", "t5jool_touch_knife", "t5jool_touch_nade",
+                                                 "t5jool_touch_tact", "t5jool_touch_pause", "t5jool_touch_score",
+                                                 "t5jool_touch_up", "t5jool_touch_down", "t5jool_touch_left", "t5jool_touch_right",
+                                                 "t5jool_touch_adsfire", "t5jool_touch_l3", "t5jool_touch_r3" };
+        for (int i = 0; i < ICON_COUNT; ++i)
+            s_icons[i].image = MakeImage(TEX_ICON, i, names[i]);
+}
+}
+
+} // namespace
+
+// T5Jool: the touch controls' round shapes for other overlays (the Jool Menu button).
+// kind 0 disc, 1 ring, 2 glow. False when the textures are not there yet.
+bool T5_TouchShape(int kind, float cx, float cy, float r, const float *rgba)
+{
+    EnsureTextures();
+    OwnMaterial &m = kind == 1 ? s_ring : kind == 2 ? s_glow : s_disc;
+    Material *mat = Mat(m, kind == 1 ? "t5jool_touch_ring" : kind == 2 ? "t5jool_touch_glow" : "t5jool_touch_disc");
+    if (!mat)
+        return false;
+    Circle(mat, cx, cy, r, rgba);
+    return true;
+}
+
 void BO1Touch_Draw(int localClientNum)
 {
     if (!bo1_touch)
@@ -1192,20 +1226,7 @@ void BO1Touch_Draw(int localClientNum)
     const bool menuButtons = !s_inGame && !s_editing && s_inMenu && Enabled() && !s_hidden && s_W > 0.0f && s_H > 0.0f;
     if (!menuButtons && ((!s_inGame && !s_editing) || !Enabled() || (s_hidden && !s_editing) || s_W <= 0.0f || s_H <= 0.0f))
         return;
-    if (!s_texTried && dx.device)
-    {
-        s_texTried = true;
-        s_disc.image = MakeImage(TEX_DISC, 0, "t5jool_touch_disc");
-        s_ring.image = MakeImage(TEX_RING, 0, "t5jool_touch_ring");
-        s_glow.image = MakeImage(TEX_GLOW, 0, "t5jool_touch_glow");
-        static const char *names[ICON_COUNT] = { "t5jool_touch_fire", "t5jool_touch_ads", "t5jool_touch_reload", "t5jool_touch_jump",
-                                                 "t5jool_touch_crouch", "t5jool_touch_switch", "t5jool_touch_knife", "t5jool_touch_nade",
-                                                 "t5jool_touch_tact", "t5jool_touch_pause", "t5jool_touch_score",
-                                                 "t5jool_touch_up", "t5jool_touch_down", "t5jool_touch_left", "t5jool_touch_right",
-                                                 "t5jool_touch_adsfire", "t5jool_touch_l3", "t5jool_touch_r3" };
-        for (int i = 0; i < ICON_COUNT; ++i)
-            s_icons[i].image = MakeImage(TEX_ICON, i, names[i]);
-    }
+    EnsureTextures();
     if (menuButtons)
     {
         DrawMenuButtons();
@@ -1350,6 +1371,7 @@ void BO1Touch_Draw(int localClientNum)
 }
 
 #else // _WIN32: niente touch
+bool T5_TouchShape(int, float, float, float, const float *) { return false; }
 void BO1Touch_Init() {}
 void BO1Touch_Draw(int) {}
 void BO1Touch_StartEdit() {}
