@@ -5,9 +5,6 @@
 struct snapshot_s;
 void CG_SplitGuestCaptureHudText(int localClientNum, UiContext *dc, itemDef_s *item);
 void CG_SplitGuestResetMpHud();
-// T5Jool: plain d-pad images of the host HUD menu (not owner draws), redrawn on player 2's screen
-void CG_SplitGuestCaptureHudPic(const ScreenPlacement *scrPlace, float x, float y, float w, float h,
-    int horzAlign, int vertAlign, const float *color, float angle, Material *material);
 void CG_SplitGuestUpdateMpHud(snapshot_s *snapshot);
 void CG_SplitGuestDrawMpHudText();
 

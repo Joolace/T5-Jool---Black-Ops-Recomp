@@ -1,8 +1,3 @@
-#if defined(T5_POSIX) && defined(KISAK_EXPERIMENTAL_SPLITSCREEN)
-#include <dlfcn.h>
-#include <client/splitscreen.h>
-#include <gfx_d3d/r_material.h>
-#endif
 #include "cl_cgame_mp.h"
 #ifdef KISAK_NX
 #include <nx/nx_load_boost.h>
@@ -867,27 +862,6 @@ void __cdecl CL_DrawStretchPic(
                 const float *color,
                 Material *material)
 {
-#if defined(T5_POSIX) && defined(KISAK_EXPERIMENTAL_SPLITSCREEN)
-    // T5Jool: diagnostics for player 2's missing d-pad: every image player 1's HUD draws in the
-    // view, once per material, with the function that drew it
-    if (scrPlace == &scrPlaceView[0] && material && material->info.name && CL_IsSplitGuest(1))
-    {
-        static const Material *seen[128];
-        static int seenCount;
-        bool known = false;
-        for (int i = 0; i < seenCount && !known; ++i) known = seen[i] == material;
-        if (!known && seenCount < 128)
-        {
-            seen[seenCount++] = material;
-            Dl_info info{};
-            void *caller = __builtin_return_address(0);
-            dladdr(caller, &info);
-            Com_Printf(0, "T5Jool split HUD: host draws %s at %.0f,%.0f %.0fx%.0f align %d/%d from %s+%ld\n",
-                material->info.name, x, y, w, h, horzAlign, vertAlign, info.dli_sname ? info.dli_sname : "?",
-                info.dli_saddr ? (long)((char *)caller - (char *)info.dli_saddr) : 0L);
-        }
-    }
-#endif
     if ( !color || color[3] != 0.0 )
     {
         ScrPlace_ApplyRect(scrPlace, &x, &y, &w, &h, horzAlign, vertAlign);

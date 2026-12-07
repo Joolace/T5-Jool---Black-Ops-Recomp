@@ -298,25 +298,6 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
         {
             Pad *src = sources[si];
             XINPUT_GAMEPAD one{};
-            // T5Jool: log raw axes that move a lot (at most 40 lines per pad), to see where a touchpad lands
-            if (SDL_Joystick *j = SDL_GameControllerGetJoystick(src->ctrl))
-            {
-                static Sint16 last[XUSER_MAX_COUNT][16];
-                static int lines[XUSER_MAX_COUNT];
-                const int slot = int(src - g_pads);
-                const int na = SDL_JoystickNumAxes(j) < 16 ? SDL_JoystickNumAxes(j) : 16;
-                for (int ax = 0; ax < na && lines[slot] < 300; ++ax)
-                {
-                    const Sint16 v = SDL_JoystickGetAxis(j, ax);
-                    if (abs(v - last[slot][ax]) > 9000)
-                    {
-                        last[slot][ax] = v;
-                        ++lines[slot];
-                        fprintf(stderr, "T5Jool pad %d '%s' at %u ms: raw axis %d = %d\n", slot,
-                                SDL_GameControllerName(src->ctrl) ? SDL_GameControllerName(src->ctrl) : "?", SDL_GetTicks(), ax, v);
-                    }
-                }
-            }
             if (!g_padMapLoaded)
                 LoadPadMap();
             (void)map;

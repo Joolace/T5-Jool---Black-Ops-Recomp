@@ -63,15 +63,6 @@ void CG_SplitGuestCaptureHudWidget(int localClientNum, bool text, int ownerDraw,
 {
     if (localClientNum != 0 || !CL_IsSplitGuest(1))
         return;
-    {
-        static unsigned char seen[2][512];
-        if (ownerDraw >= 0 && ownerDraw < 512 && !seen[text][ownerDraw])
-        {
-            seen[text][ownerDraw] = 1;
-            Com_Printf(0, "T5Jool split HUD: host paints %s ownerdraw %d at %.0f,%.0f %.0fx%.0f align %d/%d\n",
-                text ? "text" : "shape", ownerDraw, rect.x, rect.y, rect.w, rect.h, rect.horzAlign, rect.vertAlign);
-        }
-    }
     // Only native gameplay HUD widgets whose draw functions read player state.
     // Do not replay scoreboard, menus, credits or clientscript lifecycle widgets.
     bool include = text ? ownerDraw == 5 || ownerDraw == 20 || ownerDraw == 72
@@ -113,67 +104,8 @@ void CG_SplitGuestCaptureHudWidget(int localClientNum, bool text, int ownerDraw,
     item.textStyle = textStyle; item.textAlignMode = textAlignMode;
 }
 
-// T5Jool: the Zombies d-pad frame and its overlays are plain images in the HUD menu, not owner draws.
-// Keep the ones player 1's HUD painted in the last half second and paint them on player 2's view.
-struct SplitGuestHudPic
-{
-    float x, y, w, h, angle, color[4];
-    int horzAlign, vertAlign, time;
-    Material *material;
-};
-static SplitGuestHudPic s_guestPics[24];
-static int s_guestPicCount = 0;
-static bool s_guestPicReplay = false;
-
-void CG_SplitGuestCaptureHudPic(const ScreenPlacement *scrPlace, float x, float y, float w, float h,
-    int horzAlign, int vertAlign, const float *color, float angle, Material *material)
-{
-    if (s_guestPicReplay || scrPlace != &scrPlaceView[0] || !material || !CL_IsSplitGuest(1))
-        return;
-    const char *name = material->info.name;
-    if (!name || strncmp(name, "hud_dpad", 8) != 0)
-        return;
-    int i = 0;
-    while (i < s_guestPicCount && !(s_guestPics[i].material == material && s_guestPics[i].x == x
-        && s_guestPics[i].y == y && s_guestPics[i].w == w && s_guestPics[i].h == h))
-        ++i;
-    if (i == s_guestPicCount)
-    {
-        if (s_guestPicCount == 24)
-            return;
-        ++s_guestPicCount;
-        Com_Printf(0, "T5Jool split HUD: host paints image %s at %.0f,%.0f %.0fx%.0f align %d/%d\n",
-            name, x, y, w, h, horzAlign, vertAlign);
-    }
-    SplitGuestHudPic &pic = s_guestPics[i];
-    pic.x = x; pic.y = y; pic.w = w; pic.h = h; pic.angle = angle;
-    pic.horzAlign = horzAlign; pic.vertAlign = vertAlign; pic.material = material;
-    pic.time = cls.realtime;
-    if (color) std::memcpy(pic.color, color, sizeof(pic.color));
-    else pic.color[0] = pic.color[1] = pic.color[2] = pic.color[3] = 1.0f;
-}
-
-static void CG_SplitGuestHudPics()
-{
-    s_guestPicReplay = true;
-    for (int i = 0; i < s_guestPicCount; ++i)
-    {
-        const SplitGuestHudPic &pic = s_guestPics[i];
-        if (cls.realtime - pic.time > 500)
-            continue;
-        if (pic.angle == 0.0f)
-            UI_DrawHandlePic(&scrPlaceView[1], pic.x, pic.y, pic.w, pic.h, pic.horzAlign, pic.vertAlign,
-                pic.color, pic.material);
-        else
-            UI_DrawHandlePicRotated(&scrPlaceView[1], pic.x, pic.y, pic.w, pic.h, pic.horzAlign,
-                pic.vertAlign, pic.color, pic.angle, pic.material);
-    }
-    s_guestPicReplay = false;
-}
-
 static void CG_SplitGuestNativeWidgets()
 {
-    CG_SplitGuestHudPics();
     // Native ammo drawing publishes widths to global layout dvars. Restore the
     // host values after the guest pass so its later UI layout is unaffected.
     const int hostClipWidth = ui_right_ammo_width->current.integer;
@@ -202,7 +134,6 @@ void CG_SplitGuestResetHud()
     s_guestHudFrames = s_guestHudPaints = s_guestMenuPaints = 0;
     s_guestDamageCount = s_guestFeedbackUntil = s_guestHudTime = 0;
     s_guestWidgetCount = 0;
-    s_guestPicCount = 0;
     CG_SplitGuestResetMpHud();
 #ifdef KISAK_SP
     CG_SplitGuestResetNames();
@@ -276,19 +207,6 @@ bool CG_SplitGuestDrawHud(const refdef_s *view)
         game->stanceFadeTime = game->time;
     s_guestHud.flags = snapshot.ps.eFlags;
     CG_SplitGuestUpdateDamage(game, &snapshot.ps);
-    {
-        // T5Jool: diagnostics for the d-pad: player 2's action slots, logged when they change
-        static int lastSlots = -1;
-        const int slots = snapshot.ps.actionSlotType[0] | snapshot.ps.actionSlotType[1] << 4
-            | snapshot.ps.actionSlotType[2] << 8 | snapshot.ps.actionSlotType[3] << 12;
-        if (slots != lastSlots)
-        {
-            lastSlots = slots;
-            Com_Printf(0, "T5Jool split HUD: player 2 action slots %d %d %d %d, %d widgets replayed\n",
-                snapshot.ps.actionSlotType[0], snapshot.ps.actionSlotType[1], snapshot.ps.actionSlotType[2],
-                snapshot.ps.actionSlotType[3], s_guestWidgetCount);
-        }
-    }
     s_guestDamageCount = snapshot.ps.damageCount;
     s_guestFeedbackUntil = game->v_dmg_time;
     s_guestHudTime = game->time;

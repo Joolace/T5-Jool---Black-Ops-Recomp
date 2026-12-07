@@ -6,9 +6,6 @@
 #include <universal/q_shared.h>
 #include <database/db_file_load.h>
 #include "ui_shared.h"
-#ifdef KISAK_EXPERIMENTAL_SPLITSCREEN
-#include <cgame/cg_splitscreen_hud.h>
-#endif
 #include <qcommon/common.h>
 #ifdef KISAK_64BIT
 #include <client/client.h>
@@ -27,9 +24,6 @@ void __cdecl UI_DrawHandlePic(
                 const float *color,
                 Material *material)
 {
-#ifdef KISAK_EXPERIMENTAL_SPLITSCREEN
-    CG_SplitGuestCaptureHudPic(scrPlace, x, y, w, h, horzAlign, vertAlign, color, 0.0f, material);
-#endif
     float t0; // [esp+30h] [ebp-10h]
     float t1; // [esp+34h] [ebp-Ch]
     float s1; // [esp+38h] [ebp-8h]
@@ -84,9 +78,6 @@ void __cdecl UI_DrawHandlePicRotated(
                 float angle,
                 Material *material)
 {
-#ifdef KISAK_EXPERIMENTAL_SPLITSCREEN
-    CG_SplitGuestCaptureHudPic(scrPlace, x, y, w, h, horzAlign, vertAlign, color, angle, material);
-#endif
     float t0; // [esp+2Ch] [ebp-10h]
     float t1; // [esp+30h] [ebp-Ch]
     float s1; // [esp+34h] [ebp-8h]
