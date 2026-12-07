@@ -405,8 +405,10 @@ final class ModInstaller {
         }
         String kind = at[3] >= 0 ? "an Inno Setup installer" : at[4] >= 0 ? "an NSIS installer"
             : at[2] >= 0 ? "a RAR self-extracting archive" : "a Windows program with no archive this can read";
-        r.error = exeName + " is " + kind + ". Run it on a PC (pointing it at any folder) or open it there with 7-Zip, "
-            + "then copy the mods/<name> folder it creates to this device and install that folder.";
+        r.error = exeName + " is " + kind + ", which the launcher can't unpack yet. "
+            + (at[2] >= 0 ? "Open it with an archive app on this device (ZArchiver, RAR) and extract it, "
+                          : "Run it on a PC (pointing it at any folder) or open it there with 7-Zip, ")
+            + "then install the mods/<name> folder it creates.";
         return r;
     }
 
