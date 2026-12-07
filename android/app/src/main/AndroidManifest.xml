@@ -50,6 +50,10 @@
 
         <!-- il gioco gira in un processo a parte: un crash non chiude il lanciatore, che salva i log -->
         <activity
+            android:name=".CamoEditorActivity"
+            android:exported="false"
+            android:theme="@style/T5JoolLauncher" />
+        <activity
             android:name=".GameActivity"
             android:process=":game"
             android:exported="false"

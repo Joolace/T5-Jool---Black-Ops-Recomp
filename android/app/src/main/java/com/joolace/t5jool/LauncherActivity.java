@@ -1300,6 +1300,8 @@ public class LauncherActivity extends Activity {
         toggle("Jool Menu (mod menu)", "Built-in mod. On: open it with L3 + R3 or the JOOL touch button, only in your own games "
             + "(solo, as host, campaign, Multiplayer vs bots). Off: not installed, nothing in the game",
             mSettings.modMenu, v -> mSettings.modMenu = v != 0);
+        card("Camo editor", "Make weapon camos for the Jool Menu: patterns, colours, or an image from your gallery",
+            "Open", chevron(), v -> startActivity(new android.content.Intent(this, CamoEditorActivity.class)));
         {
             List<String> mods = T5Settings.mods(mSettings.gameDir);
             String[] labels = new String[mods.size() + 1];
