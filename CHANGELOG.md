@@ -48,7 +48,7 @@
 
 ### Launcher
 - **Weapon camo without the Jool Menu** (Settings > Mods > Weapon camo): pick a built-in or custom camo for the weapon in your hands in every game, online included. Only you see it
-- **Camo editor** (Settings > Mods): make weapon camos for the Jool Menu from 7 patterns (woodland, digital, tiger, carbon, hexagons, gradient, metallic), up to 4 colours, scale, contrast, grain and a metallic look, or from an image in your gallery. Camos are saved as PNG in `T5Jool/home/camos/`, with a list to delete them
+- **Camo editor** (Settings > Mods): make weapon camos from 9 patterns (woodland, digital, tiger, carbon, hexagons, gradient, metallic, polished metal, gem facets), a **Shine** switch that gives the camo metal reflections in game like Gold and Diamond, up to 4 colours, scale, contrast, grain and a metallic look, or from an image in your gallery. Camos are saved as PNG in `T5Jool/home/camos/`, with a list to delete them
 - **Report a problem** sends the logs straight away: **Send to Discord** opens the Discord app with the zip and your device info attached, **Share with another app** works with Telegram, mail, Drive and others, and **Save the logs somewhere else** lets you pick the folder (SD card, Drive...). The zip is still saved in Download too
 - **About** redone in the style of the new home screen: version, build (ARMv8.2-A or generic), renderer in use, engine and license. The old card still listed out-of-date components
 - **Warns when the game copy is not up to date** before starting a mod: without `zone/english/common_zombie_patch.ff` custom Zombies maps stop with "Could not find script ..." (`_zombiemode_ffotd`, `zombie_jump_down_127`)

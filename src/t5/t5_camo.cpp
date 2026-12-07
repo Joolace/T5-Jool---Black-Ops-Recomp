@@ -33,6 +33,7 @@ constexpr int kBuiltinCount = 5;
 constexpr int kSize = 256;
 
 std::vector<std::string> s_files;   // custom camo files, listed once
+std::vector<int> s_shine;           // per file: shine tint 0xRRGGBB from <name>.shine (Camo editor), -1 = none
 bool s_listed;
 GfxImage s_images[64];
 bool s_made[64], s_failed[64];
@@ -70,6 +71,19 @@ void List()
     std::sort(s_files.begin(), s_files.end());
     if (s_files.size() > 64 - kBuiltinCount - 1)
         s_files.resize(64 - kBuiltinCount - 1);
+    // a camo saved with Shine on has <name>.shine next to it, holding the reflection tint (RRGGBB)
+    for (const auto &f : s_files)
+    {
+        int tint = -1;
+        const std::string base = f.substr(0, f.rfind('.'));
+        if (FILE *sf = fopen((CamoDir() + "/" + base + ".shine").c_str(), "r"))
+        {
+            unsigned v = 0;
+            tint = fscanf(sf, "%6x", &v) == 1 ? int(v & 0xFFFFFF) : 0xFFFFFF;
+            fclose(sf);
+        }
+        s_shine.push_back(tint);
+    }
     Com_Printf(14, "T5Jool camos: %d custom in %s\n", int(s_files.size()), CamoDir().c_str());
 }
 
@@ -187,16 +201,16 @@ namespace
 {
 // Shine for the metal camos: a bright specular colour and a high gloss, so Gold, Diamond and Dark
 // Matter reflect light like the game's own gold camo instead of keeping the weapon's dull paint.
-GfxImage s_spec[4], s_gloss;
-bool s_specMade[4], s_glossMade;
+GfxImage s_spec[64], s_gloss;
+bool s_specMade[64], s_glossMade;
 GfxImage *Solid(GfxImage &image, bool &made, const char *name, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 {
     if (!made)
     {
         made = true;
-        static char stored[8][24];
+        static char stored[72][24];
         static int used;
-        image.name = stored[used++ & 7];
+        image.name = stored[used++ % 72];
         char copy[24];
         snprintf(copy, sizeof(copy), "%s", name);
         Image_Construct(copy, int(strlen(copy) + 1), 3, 2, 0, &image);
@@ -219,14 +233,26 @@ GfxImage *T5_CamoImage(int slot)
         if (!camoDvar)
             camoDvar = Dvar_FindVar("bo1_camo");
         const int index = camoDvar && camoDvar->type == DVAR_TYPE_INT ? camoDvar->current.integer : 0;
-        if (index < 1 || index > 3)
-            return nullptr;   // other camos keep the weapon's own shine
+        static const unsigned char tint[4][3] = { { 0, 0, 0 }, { 255, 205, 110 }, { 205, 232, 255 }, { 190, 130, 240 } };
+        unsigned char r, g, b;
+        if (index >= 1 && index <= 3)
+        {
+            r = tint[index][0]; g = tint[index][1]; b = tint[index][2];
+        }
+        else
+        {
+            // a custom camo saved with Shine
+            List();
+            const int f = index - kBuiltinCount - 1;
+            if (index >= 64 || f < 0 || f >= int(s_shine.size()) || s_shine[f] < 0)
+                return nullptr;   // other camos keep the weapon's own shine
+            r = (unsigned char)(s_shine[f] >> 16); g = (unsigned char)(s_shine[f] >> 8); b = (unsigned char)s_shine[f];
+        }
         if (slot == 3)
             return Solid(s_gloss, s_glossMade, "$t5jool_camo_gloss", 235, 235, 235, 235);
-        static const unsigned char tint[4][3] = { { 0, 0, 0 }, { 255, 205, 110 }, { 205, 232, 255 }, { 190, 130, 240 } };
         char name[24];
         snprintf(name, sizeof(name), "$t5jool_camo_spec%d", index);
-        return Solid(s_spec[index], s_specMade[index], name, tint[index][0], tint[index][1], tint[index][2], 230);
+        return Solid(s_spec[index], s_specMade[index], name, r, g, b, 230);
     }
     if (slot != 1)
         return nullptr;

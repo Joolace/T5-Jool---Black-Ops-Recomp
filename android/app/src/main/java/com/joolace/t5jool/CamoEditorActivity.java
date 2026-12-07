@@ -46,6 +46,7 @@ public class CamoEditorActivity extends Activity {
 
     private static final String[] PATTERNS = {
         "Woodland (blotches)", "Digital (pixels)", "Tiger (stripes)", "Carbon fibre", "Hexagons", "Gradient", "Metallic",
+        "Polished metal (bands)", "Gem facets",
     };
     private static final int[] PALETTE = {
         0xFF1B1B1B, 0xFF3A3A3A, 0xFF7A7A7A, 0xFFE8E8E8, 0xFF2F3B23, 0xFF4E5B31, 0xFF7C7148, 0xFFB9A57A,
@@ -57,6 +58,7 @@ public class CamoEditorActivity extends Activity {
     private final int[] mColors = { 0xFF2F3B23, 0xFF4E5B31, 0xFF7C7148, 0xFF1B1B1B };
     private int mScale = 50, mContrast = 50, mNoise = 30, mMetal = 0;
     private long mSeed = 1234;
+    private boolean mShine;   // saved as <name>.shine: the game gives the camo a metal reflection in colour 1
     private Bitmap mImported;   // a gallery image, when chosen
 
     private ImageView mPreview;
@@ -114,6 +116,13 @@ public class CamoEditorActivity extends Activity {
         mContrastBar = slider(root, "Contrast", mContrast, v -> mContrast = v);
         mNoiseBar = slider(root, "Noise and grain", mNoise, v -> mNoise = v);
         mMetalBar = slider(root, "Metallic", mMetal, v -> mMetal = v);
+        android.widget.Switch shine = new android.widget.Switch(this);
+        shine.setText("Shine in game (metal reflections, tinted by colour 1)");
+        shine.setTextColor(TEXT);
+        shine.setPadding(0, dp(10), 0, dp(4));
+        shine.setChecked(mShine);
+        shine.setOnCheckedChangeListener((b2, on) -> mShine = on);
+        root.addView(shine);
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setPadding(0, dp(12), 0, dp(4));
@@ -381,6 +390,18 @@ public class CamoEditorActivity extends Activity {
                         c = t < 0.33f ? mix(mColors[0], mColors[1], t * 3) : t < 0.66f ? mix(mColors[1], mColors[2], (t - 0.33f) * 3) : mix(mColors[2], mColors[3], (t - 0.66f) * 3);
                         break;
                     }
+                    case 7: { // polished metal: colour 1 with bright bands, like a polished surface
+                        float band = (float) Math.pow(0.5 + 0.5 * Math.sin((y / (float) SIZE) * Math.PI * 2 * Math.max(1, cells / 3f) + x / (float) SIZE * 1.3), 6);
+                        float v2 = 0.62f + 0.10f * noise(u * 0.5f, v * 4, cells * 4, mSeed) + 0.45f * band * contrast;
+                        c = shade(mix(mColors[0], mColors[1], band), v2 * 1.25f);
+                        break;
+                    }
+                    case 8: { // gem facets: diagonal facets with bright edges
+                        float a = (float) Math.abs(Math.sin((u + v) * 1.4f)), d = (float) Math.abs(Math.sin((u - v) * 1.4f));
+                        float edge = (float) Math.pow(Math.max(a, d), 12);
+                        c = shade(mix(mColors[0], mColors[1], Math.max(a, d)), 0.8f + 0.7f * edge * contrast);
+                        break;
+                    }
                     default: { // metallic: one colour, brushed
                         c = shade(mColors[0], 0.85f + noise(u * 4, v * 0.3f, cells * 4, mSeed) * 0.3f * contrast);
                         break;
@@ -409,8 +430,16 @@ public class CamoEditorActivity extends Activity {
                 File dir = camoDir();
                 dir.mkdirs();
                 File out = new File(dir, n + ".png");
+                File shine = new File(dir, n + ".shine");
                 try (FileOutputStream os = new FileOutputStream(out)) {
                     mBitmap.compress(Bitmap.CompressFormat.PNG, 100, os);
+                    if (mShine) {
+                        try (FileOutputStream ss = new FileOutputStream(shine)) {
+                            ss.write(String.format(Locale.US, "%06X\n", mColors[0] & 0xFFFFFF).getBytes());
+                        }
+                    } else {
+                        shine.delete();
+                    }
                     toast("Saved: " + n + " (restart the game to see it)");
                     listSaved();
                 } catch (Exception e) {
@@ -447,7 +476,11 @@ public class CamoEditorActivity extends Activity {
             del.setPadding(dp(10), dp(6), dp(4), dp(6));
             del.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Delete " + f.getName() + "?")
-                .setPositiveButton("Delete", (d, w) -> { f.delete(); listSaved(); })
+                .setPositiveButton("Delete", (d, w) -> {
+                    f.delete();
+                    new File(f.getParentFile(), f.getName().replaceAll("\\.[^.]*$", "") + ".shine").delete();
+                    listSaved();
+                })
                 .setNegativeButton("Cancel", null)
                 .show());
             r.addView(del);
