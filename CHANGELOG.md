@@ -19,6 +19,7 @@
   - **Weapons**: refill ammo, Pack-a-Punch the current weapon, give any weapon of the map, take the current one
   - **Game**: kill all enemies, freeze AI, stop AI spawning, time scale, gravity
   - **View and position**: third person, save a position and go back to it
+  - The **JOOL** button sits at the top centre of the screen, away from the D-pad and pause buttons, and the open menu takes only the taps on its own rows: the move stick and the other buttons keep working
 
 ### Mods and custom maps
 - **Mods in a folder with spaces in its name work** (for example "Project 115"): every map stopped with "file sum/name mismatch", because the game separates its list of files with spaces. The launcher now renames such a folder (spaces become `_`) before starting the game

@@ -471,14 +471,15 @@ bool T5_ModMenu_Tap(float x, float y)
             return true;
         }
     }
-    return true;   // the menu covers the left of the screen: taps there are its own
+    return true;   // the title row: the menu's own, does nothing
 }
 
 bool T5_ModMenu_Covers(float x, float y)
 {
     if (s_btnS > 0 && x >= s_btnX && x <= s_btnX + s_btnS && y >= s_btnY && y <= s_btnY + s_btnS)
         return true;
-    return s_open && x >= s_rowX && x <= s_rowX + s_rowW && y >= s_rowY - s_rowH && y <= s_rowY + s_rowH * 10;
+    // only the panel itself: the move stick and the buttons around it stay usable while it is open
+    return s_open && x >= s_rowX && x <= s_rowX + s_rowW && y >= s_rowY - s_rowH && y <= s_rowY + s_rowH * (float)s_rows.size();
 }
 
 void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
@@ -505,9 +506,10 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     s_btnS = 0;
     if (touchButton && ent)
     {
-        s_btnS = 56.0f * u;
-        s_btnX = 24.0f * u;
-        s_btnY = 150.0f * u;
+        // top centre: the corners and the left edge hold the pause, menu and D-pad buttons of most layouts
+        s_btnS = 60.0f * u;
+        s_btnX = (W - s_btnS) * 0.5f;
+        s_btnY = 12.0f * u;
         const float bg[4] = { 0.05f, 0.05f, 0.06f, s_open ? 0.85f : 0.45f };
         const float fg[4] = { 0.95f, 0.30f, 0.25f, 1.0f };
         R_AddCmdDrawStretchPic(s_btnX, s_btnY, s_btnS, s_btnS, 0, 0, 1, 1, bg, white);
@@ -529,8 +531,8 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     static const char *const titles[] = { "JOOL MENU", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION" };
     s_rowW = 560.0f * u;
     s_rowH = 44.0f * u;
-    s_rowX = 110.0f * u;
-    s_rowY = 150.0f * u + s_rowH;
+    s_rowX = (W - s_rowW) * 0.5f;   // centred under the JOOL button
+    s_rowY = 84.0f * u + s_rowH;
     const float panelH = s_rowH * (float)(s_rows.size() + 1) + 16.0f * u;
     const float panel[4] = { 0.03f, 0.03f, 0.04f, 0.88f };
     const float accent[4] = { 0.886f, 0.141f, 0.118f, 1.0f };
