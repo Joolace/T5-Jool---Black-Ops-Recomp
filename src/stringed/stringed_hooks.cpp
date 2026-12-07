@@ -488,6 +488,7 @@ const char *__cdecl SE_GetString(char *psPackageAndStringReference)
         return (const char *)SE_GetString_LoadObj(psPackageAndStringReference);
 }
 
+extern CStringEdPackage *TheStringPackage;
 const char *__cdecl SE_GetString_FastFile(char *psPackageAndStringReference)
 {
     LocalizeEntry *localize; // [esp+8h] [ebp-8h]
@@ -499,8 +500,42 @@ const char *__cdecl SE_GetString_FastFile(char *psPackageAndStringReference)
     localize = DB_FindXAssetHeader(ASSET_TYPE_LOCALIZE_ENTRY, psPackageAndStringReference, 1, -1).localize;
     if ( localize )
         return localize->value;
-    else
-        return 0;
+#ifdef T5_POSIX
+    // T5Jool: mods can ship their strings loose (mods/<mod>/english/localizedstrings/*.str) instead of
+    // in mod.ff; on PC game_mod.dll reads them. With fast files the game only looked in the zones, so a
+    // line such as CAST_PLR_2_KILL_STREAK_2 showed its name. Loaded once, on the first string missing.
+    {
+        static bool loaded;
+        if ( !loaded && TheStringPackage )
+        {
+            loaded = true;
+            int total = 0;
+            const char *dirs[] = { "english/localizedstrings", "localizedstrings" };
+            for ( const char *dir : dirs )
+            {
+                int n = 0;
+                const char **files = FS_ListFiles(dir, (char *)"str", FS_LIST_ALL, &n);
+                for ( int i = 0; files && i < n; ++i )
+                {
+                    char path[256];
+                    Com_sprintf(path, sizeof(path), "%s/%s", dir, files[i]);
+                    if ( const char *err = SE_Load(path, false) )
+                        Com_PrintWarning(16, "T5Jool: %s\n", err);
+                    else
+                        ++total;
+                }
+                if ( files )
+                    FS_FreeFileList(files);
+            }
+            if ( total )
+                Com_Printf(16, "T5Jool: loaded %d loose localized string files\n", total);
+        }
+        if ( TheStringPackage )
+            if ( const char *loose = SE_GetString_LoadObj(psPackageAndStringReference) )
+                return loose;
+    }
+#endif
+    return 0;
 }
 
 const char *__cdecl SEH_StringEd_GetString(char *pszReference)
