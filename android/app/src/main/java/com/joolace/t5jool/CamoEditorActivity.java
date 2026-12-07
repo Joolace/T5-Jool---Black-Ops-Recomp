@@ -58,7 +58,7 @@ public class CamoEditorActivity extends Activity {
     private final int[] mColors = { 0xFF2F3B23, 0xFF4E5B31, 0xFF7C7148, 0xFF1B1B1B };
     private int mScale = 50, mContrast = 50, mNoise = 30, mMetal = 0;
     private long mSeed = 1234;
-    private boolean mMetal;   // "metal" in the .shine file: built like Gold (dark base, whole weapon)
+    private boolean mMetalCamo;   // "metal" in the .shine file: built like Gold (dark base, whole weapon)
     private boolean mShine;   // saved as <name>.shine: the game gives the camo a metal reflection in colour 1
     private Bitmap mImported;   // a gallery image, when chosen
 
@@ -126,9 +126,9 @@ public class CamoEditorActivity extends Activity {
         metal.setText("Metal (like Gold: darker base, the colour comes from the reflection, covers the whole weapon)");
         metal.setTextColor(TEXT);
         metal.setPadding(0, dp(4), 0, dp(4));
-        metal.setChecked(mMetal);
+        metal.setChecked(mMetalCamo);
         shine.setOnCheckedChangeListener((b2, on) -> { mShine = on; if (!on) metal.setChecked(false); });
-        metal.setOnCheckedChangeListener((b2, on) -> { mMetal = on; if (on) shine.setChecked(true); });
+        metal.setOnCheckedChangeListener((b2, on) -> { mMetalCamo = on; if (on) shine.setChecked(true); });
         root.addView(shine);
         root.addView(metal);
 
@@ -443,7 +443,7 @@ public class CamoEditorActivity extends Activity {
                     mBitmap.compress(Bitmap.CompressFormat.PNG, 100, os);
                     if (mShine) {
                         try (FileOutputStream ss = new FileOutputStream(shine)) {
-                            ss.write(String.format(Locale.US, mMetal ? "%06X metal\n" : "%06X\n",
+                            ss.write(String.format(Locale.US, mMetalCamo ? "%06X metal\n" : "%06X\n",
                                 mColors[0] & 0xFFFFFF).getBytes());
                         }
                     } else {
