@@ -5,6 +5,74 @@
 #include "rb_shade.h"
 #include "r_water.h"
 #include <universal/profile.h>
+#ifdef T5_POSIX
+#include "r_image.h"
+#include "r_image_load_obj.h"
+#include <universal/dvar.h>
+#include <cmath>
+#include <cstring>
+// T5Jool golden weapon (bo1_gold_weapon, from the Jool Menu): a brushed-gold texture generated
+// once on the render thread, used in place of the first-person weapon's colour map.
+static bool T5_GoldWeaponOn()
+{
+    static const dvar_t *gold;
+    if (!gold)
+        gold = Dvar_FindVar("bo1_gold_weapon");
+    return gold && gold->current.enabled;
+}
+static bool T5_GoldWeaponMaterial(const Material *material, const MaterialTextureDef *texDef)
+{
+    static const unsigned colorMap = R_HashString("colorMap");
+    if (texDef->nameHash != colorMap || !material || !material->info.name)
+        return false;
+    const char *name = material->info.name;
+    // only the weapon: hands, gloves and sleeves share the first-person pass; sights, scopes,
+    // lenses and lights keep their look
+    if (!std::strstr(name, "weapon") && !std::strstr(name, "wpn"))
+        return false;
+    static const char *const skip[] = { "hand", "glove", "arm", "sleeve", "reticle", "lens", "scope", "glass",
+                                        "light", "sight", "screen", "display", "decal", "tracer", "flash" };
+    for (const char *k : skip)
+        if (std::strstr(name, k))
+            return false;
+    return true;
+}
+static GfxImage *T5_GoldImage()
+{
+    static GfxImage image;
+    static bool made;
+    if (!made)
+    {
+        made = true;
+        static char name[] = "$t5jool_gold";
+        Image_Construct(name, sizeof(name), 3, 2, 0, &image);
+        const int n = 256;
+        static unsigned char pixels[256 * 256 * 4];
+        unsigned seed = 0x9E3779B9u;
+        float streak[256];
+        for (int y = 0; y < n; ++y)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            streak[y] = float(seed >> 8) / 16777216.0f;   // one brushed line per row
+        }
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+            {
+                seed = seed * 1664525u + 1013904223u;
+                const float grain = float(seed >> 8) / 16777216.0f;
+                const float wave = 0.5f + 0.5f * sinf(float(x) * 0.049f + float(y) * 0.012f);
+                const float v = 0.78f + 0.12f * streak[y] + 0.06f * grain + 0.06f * wave;
+                const int r = int(fminf(255.0f, 236.0f * v + 10.0f));
+                const int g = int(fminf(255.0f, 184.0f * v + 6.0f));
+                const int b = int(fminf(255.0f, 68.0f * v));
+                unsigned char *p = &pixels[(y * n + x) * 4];
+                p[0] = (unsigned char)b; p[1] = (unsigned char)g; p[2] = (unsigned char)r; p[3] = 255;   // A8R8G8B8
+            }
+        Image_Generate2D(&image, pixels, n, n, D3DFMT_A8R8G8B8);
+    }
+    return &image;
+}
+#endif
 
 bool Use_R_SetVertexShaderConstantFromCode_New = true;
 
@@ -568,6 +636,12 @@ const MaterialTextureDef *__cdecl R_SetPixelSamplerFromMaterial(
 
     if ( rg.hasAnyImageOverrides )
         R_OverrideImage((GfxImage **)&image, texDef);
+#ifdef T5_POSIX
+    // T5Jool: golden weapon (Jool Menu > Weapons). The colour map of the weapon in first person is
+    // swapped for a gold texture made here; its normal and specular maps stay, so the details show.
+    if ( context.source->depthHackFlags == 2 && T5_GoldWeaponOn() && T5_GoldWeaponMaterial(material, texDef) )
+        image = T5_GoldImage();
+#endif
 
     /// lwss: removed mature content hack
     //if ( texDef->isMatureContent && context.source->input.data->hideMatureContent && (unsigned __int8)((unsigned __int8)HIBYTE(material->info.layeredSurfaceTypes) >> 5) > 1u )

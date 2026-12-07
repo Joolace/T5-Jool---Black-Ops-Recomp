@@ -17,7 +17,7 @@
 ### Mod menu
 - **Jool Menu**, a mod menu built in as a mod you install from the launcher (**Settings > Mods > Jool Menu**, off by default), for your own games: Zombies solo or as host, Campaign, and Multiplayer against bots only (it stays off on someone else's server, and in a Multiplayer match with other people). Opens with **L3 + R3** on a pad, the **JOOL** button of the touch controls, or `t5_modmenu` in the console
   - **Player**: god mode, demi-god, infinite ammo, no target, noclip, UFO, speed, refill health
-  - **Weapons**: refill ammo, Pack-a-Punch the current weapon, give any weapon of the map, take the current one
+  - **Weapons**: refill ammo, Pack-a-Punch the current weapon, **golden weapon** (the weapon in your hands in gold, made by the game, details kept), give any weapon of the map, take the current one
   - **Game**: kill all enemies, freeze AI, stop AI spawning, time scale, gravity
   - **View and position**: third person, save a position and go back to it
   - The **JOOL** button sits at the top centre of the screen, away from the D-pad and pause buttons, and the open menu takes only the taps on its own rows: the move stick and the other buttons keep working

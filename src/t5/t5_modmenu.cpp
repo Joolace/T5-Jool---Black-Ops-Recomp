@@ -70,7 +70,7 @@ enum Id
 {
     GO_PLAYER = 1, GO_WEAPONS, GO_GAME, GO_VIEW, CLOSE, BACK,
     GOD, DEMIGOD, AMMO_INF, NOTARGET, NOCLIP, UFO, SPEED, HEAL,
-    REFILL, PAP, GO_GIVE, TAKE, GIVE_PREV, GIVE_NEXT,
+    REFILL, PAP, GOLD, GO_GIVE, TAKE, GIVE_PREV, GIVE_NEXT,
     KILL_ALL, FREEZE_AI, NO_SPAWN, TIMESCALE, GRAVITY,
     THIRD, SAVE_POS, LOAD_POS,
     GIVE_WEAPON = 1000,
@@ -87,6 +87,9 @@ void Notice(const std::string &s)
 bool Installed()
 {
     static const dvar_t *on = _Dvar_RegisterBool("bo1_modmenu", false, 1, "T5Jool: the built-in mod menu is installed");
+    // first-person weapon in gold (r_shade.cpp); kept in the config, so it stays on between games
+    static const dvar_t *gold = _Dvar_RegisterBool("bo1_gold_weapon", false, 1, "T5Jool: golden first-person weapon");
+    (void)gold;
     return on && on->current.enabled;
 }
 
@@ -205,6 +208,7 @@ void Build(gentity_s *ent)
     case WEAPONS:
         add("Refill ammo", "", REFILL);
         add("Pack-a-Punch this weapon", "", PAP);
+        add("Golden weapon", OnOff(DvarOn("bo1_gold_weapon")), GOLD);
         add("Give a weapon", ">", GO_GIVE);
         add("Take this weapon", "", TAKE);
         add("Back", "", BACK);
@@ -297,6 +301,7 @@ void Activate(gentity_s *ent, int id, int dir)
         Notice("Health refilled");
         return;
     case REFILL: RefillAmmo(ent); Notice("Ammo refilled"); return;
+    case GOLD: DvarToggle("bo1_gold_weapon"); return;
     case PAP:
     {
         const int cur = ent->client->ps.weapon;
