@@ -33,6 +33,7 @@ constexpr int kBuiltinCount = 5;
 constexpr int kSize = 256;
 
 std::vector<std::string> s_files;   // custom camo files, listed once
+std::vector<char> s_metal;          // per file: "metal" after the tint, built like Gold (dark base, whole weapon)
 std::vector<int> s_shine;           // per file: shine tint 0xRRGGBB from <name>.shine (Camo editor), -1 = none
 bool s_listed;
 GfxImage s_images[64];
@@ -75,14 +76,18 @@ void List()
     for (const auto &f : s_files)
     {
         int tint = -1;
+        bool metal = false;
         const std::string base = f.substr(0, f.rfind('.'));
         if (FILE *sf = fopen((CamoDir() + "/" + base + ".shine").c_str(), "r"))
         {
             unsigned v = 0;
+            char word[16] = {};
             tint = fscanf(sf, "%6x", &v) == 1 ? int(v & 0xFFFFFF) : 0xFFFFFF;
+            metal = fscanf(sf, "%15s", word) == 1 && !strcmp(word, "metal");
             fclose(sf);
         }
         s_shine.push_back(tint);
+        s_metal.push_back(metal);
     }
     Com_Printf(14, "T5Jool camos: %d custom in %s\n", int(s_files.size()), CamoDir().c_str());
 }
@@ -275,7 +280,11 @@ GfxImage *T5_CamoImage(int slot)
     // slot 5, the colour map of a weapon that has a camo slot: only Gold and Diamond cover the whole
     // weapon (as the gold camo does); the pattern camos stay where the weapon's own camo mask allows
     if (slot == 5 && index != 1 && index != 2)
-        return nullptr;
+    {
+        const int f = index - kBuiltinCount - 1;   // a custom camo saved as Metal covers it all too
+        if (f < 0 || f >= int(s_metal.size()) || !s_metal[f])
+            return nullptr;
+    }
     if (!s_made[index])
     {
         List();
@@ -290,6 +299,12 @@ GfxImage *T5_CamoImage(int slot)
         {
             const int f = index - kBuiltinCount - 1;
             ok = f < int(s_files.size()) && LoadFile(s_files[f], px);
+            // Metal (Camo editor): darkened like the Gold base, so the colour comes from the reflection;
+            // the pattern stays visible as darker and lighter metal
+            if (ok && f < int(s_metal.size()) && s_metal[f])
+                for (int i = 0; i < kSize * kSize * 4; i += 4)
+                    for (int c = 0; c < 3; ++c)
+                        px[i + c] = (unsigned char)(px[i + c] * 0.28f);
         }
         if (!ok)
         {
