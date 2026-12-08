@@ -2640,7 +2640,7 @@ public class LauncherActivity extends Activity {
                     return;
                 new AlertDialog.Builder(this, dialogTheme())
                     .setTitle("Vulkan could not start")
-                    .setMessage("This GPU's Vulkan driver could not run the game (\"Couldn't create a Direct3D device\"). "
+                    .setMessage("This GPU's Vulkan driver could not run the game (the Vulkan renderer needs a Vulkan 1.3 driver). "
                         + "The OpenGL ES renderer usually works on these devices: switch to it, with the light Potato preset, and start again?\n\n"
                         + "You can change it back in Settings > Graphics > Renderer.")
                     .setPositiveButton("Use OpenGL ES", (d, w) -> {

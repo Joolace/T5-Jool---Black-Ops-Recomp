@@ -300,6 +300,25 @@ void __cdecl R_UpdateGpuSyncType()
     dx.gpuSync = integer;
 }
 
+#ifdef __ANDROID__
+// T5Jool: with Vulkan (DXVK) the launcher reads this file at its next start and offers the OpenGL ES
+// renderer, instead of the player finding out from DirectX's error box alone.
+static void T5_NoteVulkanFailed(const char *reason)
+{
+    const char *renderer = getenv("T5_RENDERER");
+    const char *failFile = getenv("T5_VK_FAIL_FILE");
+    if ( failFile && *failFile && !(renderer && !strcmp(renderer, "gl")) )
+    {
+        if ( FILE *f = fopen(failFile, "w") )
+        {
+            fprintf(f, "%s\n", reason);
+            fclose(f);
+        }
+    }
+}
+#endif
+
+
 char __cdecl R_CreateDevice(const GfxWindowParms *wndParms)
 {
     const char *v1; // eax
@@ -356,20 +375,7 @@ char __cdecl R_CreateDevice(const GfxWindowParms *wndParms)
         v1 = R_ErrorDescription(hr);
         Com_Printf(8, "Couldn't create a Direct3D device: %s\n", v1);
 #ifdef __ANDROID__
-        // T5Jool: with Vulkan (DXVK) the launcher reads this file at its next start and offers the OpenGL ES
-        // renderer, instead of the player finding out from DirectX's error box alone.
-        {
-            const char *renderer = getenv("T5_RENDERER");
-            const char *failFile = getenv("T5_VK_FAIL_FILE");
-            if ( failFile && *failFile && !(renderer && !strcmp(renderer, "gl")) )
-            {
-                if ( FILE *f = fopen(failFile, "w") )
-                {
-                    fprintf(f, "%s\n", v1);
-                    fclose(f);
-                }
-            }
-        }
+        T5_NoteVulkanFailed(v1);
 #endif
         return 0;
     }
@@ -1095,6 +1101,10 @@ void __cdecl R_GetDirect3DCaps(unsigned int adapterIndex, _D3DCAPS9 *caps)
         {
             v2 = R_ErrorDescription(hr);
             v3 = va("GetDeviceCaps failed: %s", v2);
+#ifdef __ANDROID__
+            // no Vulkan adapter at all (a Vulkan 1.1 driver, which DXVK skips) fails here, before device creation
+            T5_NoteVulkanFailed(v3);
+#endif
             R_FatalInitError(v3);
         }
     }
