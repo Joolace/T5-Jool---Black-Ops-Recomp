@@ -2589,7 +2589,13 @@ bool __cdecl SV_SanitizeName(const char *name, char *sanitizedName, int size)
         ++name;
     }
     sanitizedName[sanitizedLength] = 0;
+#ifdef T5_POSIX
+    // T5Jool: short nicknames ("Guy", "Max") were rejected and the player became "Unknown Soldier 0", also in
+    // the Zombies revive text. Two letters or digits are enough for a local or LAN game.
+    return validCharCount >= 2;
+#else
     return validCharCount >= 4;
+#endif
 }
 
 #ifdef OPENBLOPS_NO_STEAM_AUTH
@@ -2607,7 +2613,7 @@ static bool SV_ChooseDirectPlayerName(client_t *cl, char *cleanName, int size)
         char ending[16];
         Com_sprintf(ending, sizeof(ending), "(%d)", suffix);
         const int prefixLength = size - 1 - static_cast<int>(strlen(ending));
-        if (prefixLength < 4)
+        if (prefixLength < 2)
             break;
         Com_sprintf(cleanName, size, "%.*s%s", prefixLength, requested, ending);
         if (SV_ValidateName(cl, cleanName))
