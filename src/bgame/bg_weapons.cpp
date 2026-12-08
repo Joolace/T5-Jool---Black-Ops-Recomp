@@ -5680,6 +5680,17 @@ WeaponVariantDef *__cdecl BG_LoadWeaponVariantDef_LoadObj(char *name)
     weapVariantDef = (WeaponVariantDef*)BG_LoadWeaponVariantDefInternal("sp", name); // KISAKTODO: bad cast
     if ( weapVariantDef )
         return weapVariantDef;
+#ifdef T5_POSIX
+    // T5Jool: with a mod running weapons are read from loose weapons/sp files, but many mods (Kowloon) only
+    // ship them compiled in their zones. Without this the Kiparis bought from the wall, and the last-stand
+    // pistol, became "defaultweapon" with empty hands. Use the zone's weapon when there is no loose file.
+    if ( useFastFile->current.enabled && !DB_IsXAssetDefault(ASSET_TYPE_WEAPON, name) )
+    {
+        if ( WeaponVariantDef *zoned = DB_FindXAssetHeader(ASSET_TYPE_WEAPON, name, 1, -1).weapon )
+            return zoned;
+    }
+    Com_Printf(0, "T5Jool weapons: '%s' is neither a loose file nor in a zone, using defaultweapon\n", name);
+#endif
     weapVariantDefa = (WeaponVariantDef*)BG_LoadWeaponVariantDefInternal("sp", (char*)"defaultweapon");
 #else
     weapVariantDef = (WeaponVariantDef*)BG_LoadWeaponVariantDefInternal("mp", name); // KISAKTODO: bad cast
