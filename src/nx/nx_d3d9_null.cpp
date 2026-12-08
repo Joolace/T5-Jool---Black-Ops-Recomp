@@ -7086,7 +7086,13 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
         // writes the tiles out and reads them back, ~30-40 times a frame, which cost Mali phones
         // frame rate and gave them 100-200 ms stalls with no shader builds behind them.
         const char *gpu = (const char *)glGetString(GL_RENDERER);
+#ifdef T5_GL_ANDROID
+        // Adreno too: on an Odin 3 (Adreno 830) at 6800 draws a frame it went from 12 to 9.6 ms
+        // without the flushes, and the draw path from 7.4 to 4.2 ms. Phone GPUs are all tilers.
+        const bool tiler = true;
+#else
         const bool tiler = gpu && (strstr(gpu, "Mali") || strstr(gpu, "PowerVR") || strstr(gpu, "IMG"));
+#endif
         s_glFlushDvar = _Dvar_RegisterInt("nx_glflush", tiler ? 0 : 64, 0, 100000, 0,
                                           "glFlush every N draws so the GPU starts before the swap (0: off)");
         printf("[nx-gl] mid-frame glFlush every %d draws (%s)\n", s_glFlushDvar->current.integer,
