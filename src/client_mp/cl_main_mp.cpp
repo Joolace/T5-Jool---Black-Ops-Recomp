@@ -3669,6 +3669,12 @@ void __cdecl CL_RunOncePerClientFrame(int localClientNum, int msec)
 
 void __cdecl CL_Frame(int localClientNum, int msec)
 {
+#if defined(KISAK_SP) && defined(T5_POSIX)
+    {
+        void G_CheckpointWatch_SP(bool server);
+        G_CheckpointWatch_SP(false);
+    }
+#endif
     int UIContextIndex; // eax
     clientActive_t *LocalClientGlobals; // [esp+10h] [ebp-10h]
     const char *buf; // [esp+14h] [ebp-Ch]

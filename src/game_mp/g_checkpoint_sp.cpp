@@ -347,7 +347,31 @@ bool FinishEncodeJob_SP(){
     return true;
 }
 }
+// T5Jool: after a restore, log once a second for 8 seconds what the server and the client are doing, to find
+// restores that leave the game frozen (Payback's helicopter section): which side stops advancing.
+void G_CheckpointWatch_SP(bool server){
+    static unsigned lastServer=0,lastClient=0;
+    if(!loadedWallTime)return;
+    const unsigned now=static_cast<unsigned>(Sys_Milliseconds());
+    if(now-loadedWallTime>8000u)return;
+    unsigned& last=server?lastServer:lastClient;
+    if(last>=loadedWallTime&&now-last<1000u)return;
+    last=now;
+    if(server){
+        const gentity_s& p=g_entities[0];
+        const bool ok=p.r.inuse&&p.client;
+        Com_Printf(15,"CHECKPOINT_WATCH {\"side\":\"server\",\"ms\":%u,\"level_time\":%i,\"health\":%i,\"pm_type\":%i,\"vehicle_type\":%i,\"pm_flags\":%i,\"eflags\":%i,\"reloading\":%i}\n",
+            now-loadedWallTime,level.time,ok?p.health:-1,ok?p.client->ps.pm_type:-1,ok?p.client->ps.vehicleType:-1,
+            ok?p.client->ps.pm_flags:0,ok?p.client->ps.eFlags:0,Dvar_GetInt("g_reloading"));
+    }else{
+        const cg_s* game=CG_GetLocalClientGlobals(0);
+        Com_Printf(15,"CHECKPOINT_WATCH {\"side\":\"client\",\"ms\":%u,\"cg_time\":%i,\"snap_time\":%i,\"next_snap\":%i,\"state\":%i,\"catchers\":%i,\"paused\":%i,\"timescale\":%.2f}\n",
+            now-loadedWallTime,game?game->time:-1,game&&game->snap?game->snap->serverTime:-1,game&&game->nextSnap?game->nextSnap->serverTime:-1,
+            clientUIActives[0].connectionState,clientUIActives[0].keyCatchers,Dvar_GetInt("cl_paused"),Com_GetTimeScale());
+    }
+}
 void G_CheckpointFrame_SP(){
+    G_CheckpointWatch_SP(true);
     if(!FinishEncodeJob_SP())return;
     if(restoredAt){
         if(static_cast<unsigned>(level.time)-restoredAt>=5000u){

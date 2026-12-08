@@ -21001,6 +21001,21 @@ void __cdecl GScr_UpdateChangeLevel_SP()
     if (!zombiemode->current.enabled && !Com_IsMenuLevel(Dvar_GetString("mapname")))
     {
         gentity_s *player = G_Find(NULL, G_FIND_CLASSNAME, scr_const.player);
+#ifdef T5_POSIX
+        {
+            // T5Jool: log once what happens when the player dies, to find deaths that never reload
+            static bool reported = false;
+            const bool dead = !player || player->health <= 0;
+            if (dead && !reported && s_spChangeLevel.playerWasAlive)
+            {
+                reported = true;
+                Com_Printf(15, "CHECKPOINT_DEATH_SEEN {\"player\":%i,\"health\":%i,\"reloading\":%i}\n",
+                    player ? 1 : 0, player ? player->health : -1, g_reloading->current.integer);
+            }
+            else if (!dead)
+                reported = false;
+        }
+#endif
         if (player && player->health > 0)
             s_spChangeLevel.playerWasAlive = true;
         else if (player && s_spChangeLevel.playerWasAlive && g_reloading->current.integer == 0)
