@@ -12,7 +12,7 @@
 // same code as before. Every other device call waits for the worker to run it (nxqSync), so anything
 // that returns something sees all the work queued before it. Resource calls (Lock, Unlock, GetDesc...)
 // touch no GL and still run on the caller, as they always did for the loading threads; the few that
-// would overwrite bytes a queued draw still has to send wait for the worker first (nxqFenceFor).
+// buffer locks get a copy of their own whose bytes are queued at Unlock (nxqBufferLock).
 // A frame may be queued while the worker draws the one before it, never more (the present ticket).
 
 #include <atomic>
@@ -283,9 +283,17 @@ extern "C" HRESULT t5gl_IDirect3DDevice9_SetVertexShader(IDirect3DDevice9 *self,
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetPixelShader(IDirect3DDevice9 *self, IDirect3DPixelShader9 *shader)
 { NXQ_SIMPLE(SetPixelShader, shader); }
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetStreamSource(IDirect3DDevice9 *self, UINT stream, IDirect3DVertexBuffer9 *vb, UINT offset, UINT stride)
-{ NXQ_SIMPLE(SetStreamSource, stream, vb, offset, stride); }
+{
+    if (vb && nxqUse())
+        ((NxBuffer *)vb)->nxqUsed = true;
+    NXQ_SIMPLE(SetStreamSource, stream, vb, offset, stride);
+}
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetIndices(IDirect3DDevice9 *self, IDirect3DIndexBuffer9 *ib)
-{ NXQ_SIMPLE(SetIndices, ib); }
+{
+    if (ib && nxqUse())
+        ((NxBuffer *)ib)->nxqUsed = true;
+    NXQ_SIMPLE(SetIndices, ib);
+}
 extern "C" HRESULT t5gl_IDirect3DDevice9_BeginScene(IDirect3DDevice9 *self)
 {
     if (!nxqUse())
@@ -491,9 +499,52 @@ static unsigned nxqRelease(void *self)
     return 0;
 }
 
-// Before a Lock that will overwrite bytes the GPU copy may still need: wait for the worker.
-static void nxqFenceFor(const NxBuffer *b, DWORD flags)
+// Buffer locks. An append (NOOVERWRITE) or a DISCARD gets the engine's own copy of the buffer
+// (engineBits); its Unlock queues the bytes, and the worker writes them into `bits` and uploads them
+// exactly where the Lock and Unlock used to run, between the same draws. So the engine never waits
+// for a discard (4-5 a frame, which cost it 1.7-3 ms of waiting). Any other lock -- one that may read
+// or keep what is there, or one too big for the ring -- waits for the worker and writes `bits` as
+// before, once nothing queued can still use the buffer.
+static void nxBufferLockRange(NxBuffer *b, UINT offset, UINT size, DWORD flags);
+enum : UINT { NXQ_LOCK_MAX = 8u << 20 };
+static bool nxqBufferLock(NxBuffer *b, UINT offset, UINT size, void **data, DWORD flags)
 {
-    if (b->glName && ((flags & D3DLOCK_DISCARD) || !(flags & D3DLOCK_NOOVERWRITE)))
+    if (!nxqUse())
+        return false;
+    if (offset > b->length)
+        offset = b->length;
+    const UINT len = (size == 0 || size > b->length - offset) ? b->length - offset : size;
+    const bool write = (flags & (D3DLOCK_NOOVERWRITE | D3DLOCK_DISCARD)) && !(flags & D3DLOCK_READONLY);
+    if (write && len <= NXQ_LOCK_MAX) {
+        if (!b->engineBits)
+            b->engineBits = malloc(b->length ? b->length : 1);
+        if (b->engineBits) {
+            b->eLockLo = offset;
+            b->eLockLen = len;
+            b->eLockFlags = flags;
+            b->eLocked = true;
+            *data = (BYTE *)b->engineBits + offset;
+            return true;
+        }
+    }
+    if (b->glName || b->nxqUsed)
         nxqFence();
+    return false;
+}
+static bool nxqBufferUnlock(NxBuffer *b, GLenum target)
+{
+    if (!b->eLocked)
+        return false;
+    b->eLocked = false;
+    struct P { NxBuffer *b; UINT lo, len; DWORD flags; GLenum target; } p{b, b->eLockLo, b->eLockLen, b->eLockFlags, target};
+    nxqPush(+[](const uint8_t *d) {
+        const P &q = *(const P *)d;
+        if ((q.flags & D3DLOCK_DISCARD) || !(q.flags & D3DLOCK_NOOVERWRITE))
+            nxDrawFlushPending();   // as the Lock did on this thread
+        nxBufferLockRange(q.b, q.lo, q.len, q.flags);
+        if (q.len)
+            memcpy((BYTE *)q.b->bits + q.lo, d + nxqAlign16(sizeof(P)), q.len);
+        nxGlBufferDirty(q.b, q.target);
+    }, &p, sizeof p, (const BYTE *)b->engineBits + p.lo, p.len);
+    return true;
 }

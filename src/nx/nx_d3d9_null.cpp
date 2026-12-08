@@ -832,6 +832,14 @@ struct NxBuffer {
     bool glAllocated;  // glBufferData has given the GL buffer its storage
     struct NxGlRing *ring;  // dynamic buffers: persistent-mapped storage, see nxGlSyncRing
     bool noRing;            // that storage could not be made: upload instead
+    // T5Jool, GL worker thread (nx_gl_thread.inc): with it on, an append or discard lock hands the
+    // engine this copy instead of `bits`, and the Unlock queues the bytes for the worker, which writes
+    // them into `bits` in order with the draws. Only the engine's thread touches these fields.
+    void *engineBits;
+    UINT eLockLo, eLockLen;
+    DWORD eLockFlags;
+    bool eLocked;
+    bool nxqUsed;           // set as a stream or index buffer of a queued call
 };
 
 static void nxGlReleaseRing(NxBuffer *b);
@@ -1290,6 +1298,7 @@ static void nxDestroy(NxD3DObject *o)
             nxDeleteBuffer(&b->glName);
 #endif
         free(b->bits);
+        free(b->engineBits);
         free(b);
         break;
     }
@@ -7428,7 +7437,8 @@ static void nxBufferLockRange(NxBuffer *b, UINT offset, UINT size, DWORD flags)
 HRESULT IDirect3DVertexBuffer9::Lock(UINT offset, UINT size, void **data, DWORD flags)
 {
 #ifdef T5_GL_ANDROID
-    nxqFenceFor((NxBuffer *)this, flags);   // GL worker thread: bytes a queued draw may still send
+    if (nxqBufferLock((NxBuffer *)this, offset, size, data, flags))   // GL worker thread
+        return D3D_OK;
 #endif
     // An append (NOOVERWRITE) leaves what a held draw reads untouched: keep it held.
     if (!(flags & D3DLOCK_NOOVERWRITE) || (flags & D3DLOCK_DISCARD))
@@ -7440,6 +7450,10 @@ HRESULT IDirect3DVertexBuffer9::Lock(UINT offset, UINT size, void **data, DWORD 
 }
 HRESULT IDirect3DVertexBuffer9::Unlock()
 {
+#ifdef T5_GL_ANDROID
+    if (nxqBufferUnlock((NxBuffer *)this, GL_ARRAY_BUFFER))
+        return D3D_OK;
+#endif
     nxGlBufferDirty((NxBuffer *)this, GL_ARRAY_BUFFER);
     return D3D_OK;
 }
@@ -7458,7 +7472,8 @@ HRESULT IDirect3DVertexBuffer9::GetDesc(D3DVERTEXBUFFER_DESC *desc)
 HRESULT IDirect3DIndexBuffer9::Lock(UINT offset, UINT size, void **data, DWORD flags)
 {
 #ifdef T5_GL_ANDROID
-    nxqFenceFor((NxBuffer *)this, flags);   // GL worker thread: bytes a queued draw may still send
+    if (nxqBufferLock((NxBuffer *)this, offset, size, data, flags))   // GL worker thread
+        return D3D_OK;
 #endif
     // An append (NOOVERWRITE) leaves what a held draw reads untouched: keep it held.
     if (!(flags & D3DLOCK_NOOVERWRITE) || (flags & D3DLOCK_DISCARD))
@@ -7470,6 +7485,10 @@ HRESULT IDirect3DIndexBuffer9::Lock(UINT offset, UINT size, void **data, DWORD f
 }
 HRESULT IDirect3DIndexBuffer9::Unlock()
 {
+#ifdef T5_GL_ANDROID
+    if (nxqBufferUnlock((NxBuffer *)this, GL_ELEMENT_ARRAY_BUFFER))
+        return D3D_OK;
+#endif
     nxGlBufferDirty((NxBuffer *)this, GL_ELEMENT_ARRAY_BUFFER);
     return D3D_OK;
 }
