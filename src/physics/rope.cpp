@@ -42,6 +42,13 @@ contact_t g_contacts[600];
 
 bool __cdecl Rope_IsValid(int rope_index)
 {
+#ifdef T5_POSIX
+    // T5Jool: between two levels the clip map is freed and loaded again, while the rope table still points
+    // at the old one until Rope_Reset. A rope command arriving then wrote into freed memory (crash in
+    // Rope_SetFlag at the end of the SR-71 mission, wmd_sr71). Only the current map's table counts.
+    if (!g_ropes || g_ropes != cm.ropes)
+        return false;
+#endif
     return rope_index >= 0 && rope_index < g_max_ropes;
 }
 

@@ -1115,6 +1115,16 @@ static void CG_RopeServerCommand_SP(int localClientNum)
 {
     int command = atoi(Cmd_Argv(1));
     int rope_index = atoi(Cmd_Argv(2));
+#ifdef T5_POSIX
+    // T5Jool: a rope command for a rope the client never created (out of ropes, or a checkpoint restore that
+    // replayed commands for ropes of the old timeline) wrote outside the rope table: crash in Rope_SetFlag on
+    // the SR-71 mission (wmd_sr71). Creation keeps its own check and warning.
+    if (command != 0x4e && !Rope_IsValid(rope_index))
+    {
+        Com_PrintWarning(16, "WARNING: rope command %i for invalid rope %i ignored\n", command, rope_index);
+        return;
+    }
+#endif
     switch (command)
     {
     case 0x4e:
