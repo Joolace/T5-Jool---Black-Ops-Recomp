@@ -16,6 +16,23 @@
 #include <client/splitscreen.h>
 #include <game_mp/g_main_mp.h>
 
+#ifdef T5_POSIX
+// T5Jool: "Full speed strafing and backwards" (bo1_fullspeed). Setting the two dvars at start was not
+// enough: map and Zombies scripts set them again (SetSavedDvar), so the option is read here, where the
+// speed is computed.
+static bool T5_FullSpeed()
+{
+    // set from the launcher's command line (+set), so it is a string dvar
+    const char *value = Dvar_GetString("bo1_fullspeed");
+    return value && value[0] == '1';
+}
+static inline float T5_BackSpeedScale() { return T5_FullSpeed() ? 1.0f : player_backSpeedScale->current.value; }
+static inline float T5_StrafeSpeedScale() { return T5_FullSpeed() ? 1.0f : player_strafeSpeedScale->current.value; }
+#else
+static inline float T5_BackSpeedScale() { return player_backSpeedScale->current.value; }
+static inline float T5_StrafeSpeedScale() { return player_strafeSpeedScale->current.value; }
+#endif
+
 const scriptAnimMoveTypes_t notMovingAnims[3] =
 { ANIM_MT_IDLE, ANIM_MT_TURNRIGHT, ANIM_MT_TURNLEFT };
 
@@ -3123,10 +3140,10 @@ double __cdecl PM_CmdScale_Walk(pmove_t *pm, usercmd_s *cmd)
     if ( cmd->forwardmove >= 0 )
         v2 = fabs((float)cmd->forwardmove);
     else
-        v2 = fabs((float)cmd->forwardmove * player_backSpeedScale->current.value);
+        v2 = fabs((float)cmd->forwardmove * T5_BackSpeedScale());
     if ( (float)(v2
-                         - fabs((float)cmd->rightmove * player_strafeSpeedScale->current.value)) < 0.0 )
-        v4 = fabs((float)cmd->rightmove * player_strafeSpeedScale->current.value);
+                         - fabs((float)cmd->rightmove * T5_StrafeSpeedScale())) < 0.0 )
+        v4 = fabs((float)cmd->rightmove * T5_StrafeSpeedScale());
     else
         v4 = v2;
     if ( v4 == 0.0 )
@@ -5034,21 +5051,21 @@ double __cdecl PM_GetMaxSpeed(pmove_t *pm, int walking, int sprinting)
     {
         if ( pm->cmd.rightmove )
         {
-            fMaxSpeed = (float)((float)((float)((float)((float)(player_strafeSpeedScale->current.value - 1.0) * 0.75) + 1.0)
+            fMaxSpeed = (float)((float)((float)((float)((float)(T5_StrafeSpeedScale() - 1.0) * 0.75) + 1.0)
                                                                 + 1.0)
                                                 * 0.5)
                                 * fMaxSpeed;
             if ( pm->cmd.forwardmove < 0 )
-                fMaxSpeed = (float)((float)(player_backSpeedScale->current.value + 1.0) * 0.5) * fMaxSpeed;
+                fMaxSpeed = (float)((float)(T5_BackSpeedScale() + 1.0) * 0.5) * fMaxSpeed;
         }
         else if ( pm->cmd.forwardmove < 0 )
         {
-            fMaxSpeed = fMaxSpeed * player_backSpeedScale->current.value;
+            fMaxSpeed = fMaxSpeed * T5_BackSpeedScale();
         }
     }
     else if ( pm->cmd.rightmove )
     {
-        fMaxSpeed = (float)((float)((float)(player_strafeSpeedScale->current.value - 1.0) * 0.75) + 1.0) * fMaxSpeed;
+        fMaxSpeed = (float)((float)((float)(T5_StrafeSpeedScale() - 1.0) * 0.75) + 1.0) * fMaxSpeed;
     }
     if ( walking )
     {
