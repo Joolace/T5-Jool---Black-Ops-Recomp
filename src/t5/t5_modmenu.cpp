@@ -2,7 +2,7 @@
 // (solo, campaign, offline bots, or the host of a co-op / LAN / online game). On someone else's
 // server it stays closed: the server is not ours to change.
 //
-// Opens with L3 + R3 on a pad, or the JOOL button of the touch controls. Pad: up/down move,
+// Opens with L3 + R3 on a controller (never from touch buttons), or the JOOL button of the touch controls. Pad: up/down move,
 // left/right change a value, A selects, B goes back. Touch: tap a row.
 //
 // Everything runs on the main thread, between frames, straight on the server's entities.
@@ -490,12 +490,18 @@ void T5_ModMenu_Toggle()
     Go(MAIN);
 }
 
-void T5_ModMenu_Pad(XINPUT_GAMEPAD *g)
+void T5_ModMenu_Pad(XINPUT_GAMEPAD *g, unsigned short touchButtons)
 {
     const WORD now = g->wButtons, pressed = now & ~s_prevButtons;
     s_prevButtons = now;
     const WORD combo = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
-    if ((now & combo) == combo && (pressed & combo))
+    // T5Jool: only a controller's own stick clicks open the menu. With touch, the stick pushed past its edge
+    // sends L3 (sprint) and the knife button sends R3, so knifing while running opened it by accident;
+    // touch players have the JOOL button.
+    static WORD s_prevPad;
+    const WORD pad = now & ~touchButtons, padPressed = pad & ~s_prevPad;
+    s_prevPad = pad;
+    if ((pad & combo) == combo && (padPressed & combo))
         T5_ModMenu_Toggle();
     if (!s_open)
         return;
@@ -509,7 +515,7 @@ void T5_ModMenu_Pad(XINPUT_GAMEPAD *g)
     if (pressed & XINPUT_GAMEPAD_B) Back();
     // the menu has the buttons; the sticks keep moving the player, and L3 (sprint, also what the touch
     // stick sends when pushed past its edge) keeps working unless it is part of the L3 + R3 combo
-    const WORD keep = (now & combo) == combo ? 0 : (now & XINPUT_GAMEPAD_LEFT_THUMB);
+    const WORD keep = (pad & combo) == combo ? 0 : (now & XINPUT_GAMEPAD_LEFT_THUMB);
     g->wButtons = keep;
     g->bLeftTrigger = g->bRightTrigger = 0;
 }

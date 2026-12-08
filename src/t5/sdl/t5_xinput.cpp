@@ -248,6 +248,7 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
     // comandi touch: controller virtuale nello slot 0, unito al pad vero se c'e'
     XINPUT_GAMEPAD touch{};
     const bool touchOn = user == 0 && BO1Touch_GetPad(&touch);
+    WORD touchButtons = 0;   // T5Jool: the Jool Menu combo counts only real controller buttons
     bool anyPad = p.ctrl != nullptr;
     if (user == 0 && !SplitScreenOn())
         for (Pad &q : g_pads) anyPad |= q.ctrl != nullptr;
@@ -327,6 +328,7 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
         }
         if (touchOn)
         {
+            touchButtons = touch.wButtons;
             g.wButtons |= touch.wButtons;
             if (touch.bLeftTrigger > g.bLeftTrigger) g.bLeftTrigger = touch.bLeftTrigger;
             if (touch.bRightTrigger > g.bRightTrigger) g.bRightTrigger = touch.bRightTrigger;
@@ -339,7 +341,7 @@ DWORD XInputGetState(DWORD user, XINPUT_STATE *state)
     }
     // T5Jool: L3 + R3 opens the mod menu; while it is open it takes the buttons
     if (user == 0)
-        T5_ModMenu_Pad(&g);
+        T5_ModMenu_Pad(&g, touchButtons);
     if (memcmp(&g, &p.last, sizeof(g)) != 0) { ++p.packet; p.last = g; }
     state->dwPacketNumber = p.packet;
     state->Gamepad = g;
