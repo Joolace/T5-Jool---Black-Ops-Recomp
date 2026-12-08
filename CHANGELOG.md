@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.20-alpha
+*December 2026*
+
+> A Zombies page in the Jool Menu (perks, rounds, power-ups), split-screen on custom maps, mod weapons that no longer turn into an empty "default weapon", no more freeze after loading a checkpoint, and fixes for full speed movement, accidental Jool Menu opening, short player names, the WMD crash and the Home button.
+
+### Jool Menu
+- **New Zombies page** (Zombies maps only): **give any perk** or all of them, **go to a round** (the map starts it itself, with the right zombie health and round number), **drop a power-up** in front of you (Max Ammo, Insta-Kill, Double Points, Nuke, Carpenter, Fire Sale) and **Pack-a-Punch** the weapon in your hands
+- **No more accidental opening**: sprinting and knifing sent the same buttons as the menu combo (L3 + R3). Now you **hold L3 + R3 for half a second** on a controller, and touch buttons never open it (touch has the JOOL button)
+- The **JOOL button hides while you use a controller**, together with the touch controls, and comes back when you touch the screen
+
+### Split-screen (experimental)
+- **Split-screen on custom maps**: start the mod, then Zombies > LAN > **SPLIT-SCREEN ON A CUSTOM MAP** and pick one of its maps
+
+### Mods
+- **Mod weapons work** (Kowloon and others): with a mod running the game only read weapons as separate files, while many mods keep them inside their .ff files. Wall weapons, the last-stand pistol, upgraded weapons and turrets became an empty "default weapon"
+
+### Fixes
+- **Freeze after loading a checkpoint** (Payback, helicopter section): after a restore the whole scene is sent at once and it no longer fits the internal queue, so the game froze for seconds or minutes (the queue now holds 128 packets instead of 16)
+- **Full speed strafing and backwards** now really works: map and Zombies scripts set the speed back to 70%
+- **Crash in the WMD mission** (SR-71 part) with the ropes while the next section loads
+- **Short player names** ("Guy") became "Unknown Soldier 0": 2 letters are now enough
+- **Home and then the app icon** showed the launcher and reported a crash while the game was only paused: the game comes back
+- **Vulkan 1.1 GPUs** (PowerVR BXM-8-256 and others): the launcher now offers OpenGL ES instead of a crash report (the Vulkan renderer needs a Vulkan 1.3 driver)
+
+### Being tested (tell us how it goes)
+- The **checkpoint freeze fix**: if loading a checkpoint still freezes the screen, send your logs (they include extra checkpoint information in this version)
+- The **Jool Menu Zombies page** on custom maps: perks and power-ups use the map's own scripts, a map that renamed them shows a message
+- **Split-screen on custom maps**, and mod weapons in co-op
+- **Turrets** on Kowloon (should be fixed by the mod weapons fix)
+
+### Known issues
+- After a death the game sometimes **does not reload the checkpoint by itself**: open the pause menu and choose Restart from checkpoint
+- **Lag spikes with OpenGL ES** on heavy custom maps (Kowloon) on mid-range phones: lower the Render resolution or use the Battery preset
+- **Split-screen** is experimental: Zombies only, heavy on weak devices
+- **Black hands with some mod weapons** on Mali GPUs, **flashlights** not drawn on some Mali drivers (Full Ahead)
+- **Weak GPUs** (Adreno 610, Mali-G52, PowerVR): heavy maps stay slow; Vulkan needs a Vulkan 1.3 driver, otherwise use OpenGL ES
+- When Android closes the game in the background to free memory, you go back to the launcher
+
 ## v0.19-alpha
 *December 2026*
 

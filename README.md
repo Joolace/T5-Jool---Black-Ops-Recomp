@@ -7,7 +7,7 @@
 A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux and Android</p>
 
 <p align="center">
-  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.19--alpha-e2242a?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.20--alpha-e2242a?style=for-the-badge" alt="Download"></a>
   <a href="https://discord.gg/rcMeKZcShx"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge" alt="Discord"></a>
   <a href="https://joolace.github.io/T5Jool/"><img src="https://img.shields.io/badge/website-visit-111114?style=for-the-badge" alt="Website"></a>
 </p>
@@ -122,13 +122,13 @@ installer must be extracted first (on a PC, or with 7-Zip), then their `mods/<na
 
 ## What's new
 
-See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.19-alpha**:
-- **Split-screen Zombies** (experimental): two players on one screen, each with their own controller
-- **DualShock 4 and DualSense** supported, the touchpad no longer moves the camera
-- **Much bigger mods load**: 452 effects and 8192 materials, mod weapon overrides and loose strings
-- **Camos on the whole weapon** with real shine for Gold, Diamond, Dark Matter and Metal, never on your arms
-- **Redesigned Jool Menu**, **Model detail** setting, optional **L3/R3** touch buttons, full speed strafing
-- Fixes: touch after the Jool Menu, touch aim speed with Potato, aim assist on zombies, physics, mod map and menu slider crashes
+See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.20-alpha**:
+- **Jool Menu Zombies page**: perks, go to a round, power-ups, Pack-a-Punch
+- **Split-screen on custom maps**
+- **Mod weapons work** (Kowloon and others): no more empty "default weapon"
+- Fixes: freeze after loading a checkpoint, full speed movement, accidental Jool Menu opening, WMD crash, short player names, Home button, Vulkan 1.1 GPUs offered OpenGL ES
+
+**v0.19-alpha**: Split-screen Zombies, DualShock 4 and DualSense, much bigger mods, whole-weapon camos, redesigned Jool Menu, Model detail.
 
 **v0.18-alpha**: Campaign checkpoints saved to disk, Zombies LAN, Jool Menu, sight and scope zoom, mod installer, smoother OpenGL ES.
 
@@ -222,6 +222,7 @@ In the launcher use **Report a bug** (home screen) or Settings > Help and about 
 - [x] CUSTOM MAPS menu, higher asset limits, View distance, AIM+FIRE button (v0.17)
 - [x] Campaign saves to disk, Zombies LAN, Jool Menu, sight/scope zoom, mod installer (v0.18)
 - [x] Split-screen Zombies, PlayStation controllers, bigger mods, whole-weapon camos, Model detail (v0.19)
+- [x] Jool Menu Zombies page, split-screen on custom maps, mod weapons in zones, checkpoint freeze fix (v0.20)
 - [ ] Textures converted for OpenGL ES (faster big maps on weak GPUs)
 - [ ] v0.8 features on the new engine: solo saves, Zombies co-op online
 
