@@ -418,6 +418,21 @@ extern "C" HRESULT t5gl_IDirect3DDevice9_ColorFill(IDirect3DDevice9 *self, IDire
     return D3D_OK;
 }
 
+// The renderer's dvars are registered at the first present; registering takes the engine's
+// per-thread values (Sys_GetValue), which only the engine's own threads have, so with the worker on
+// the engine's thread registers them before queuing it (the first frame crashed in Dvar_Register).
+static void nxqRegisterDvars(void)
+{
+    if (!s_glReportDvar)
+        s_glReportDvar = _Dvar_RegisterBool("nx_glreport", false, 0,
+                                            "Full [nx-gl] report every 60 frames (causes a hitch each time)");
+    if (!s_glFlushDvar) {
+        s_glFlushDvar = _Dvar_RegisterInt("nx_glflush", 0, 0, 100000, 0,
+                                          "glFlush every N draws so the GPU starts before the swap (0: off)");
+        printf("[nx-gl] mid-frame glFlush every %d draws\n", s_glFlushDvar->current.integer);
+    }
+}
+
 // Presents are queued too, but the engine may only be one frame ahead of the worker: before queuing
 // this frame's present, wait until the worker has shown the last one.
 static void nxqFrameAhead(uint64_t ticket)
@@ -433,6 +448,7 @@ extern "C" HRESULT t5gl_IDirect3DDevice9_Present(IDirect3DDevice9 *self, const R
 {
     if (!nxqUse())
         return self->Present(srcRect, dstRect, window, dirtyRegion);
+    nxqRegisterDvars();
     struct P { IDirect3DDevice9 *self; NxqRects r; HWND window; } p{self, nxqRects(srcRect, dstRect), window};
     nxqFrameAhead(nxqPush(+[](const uint8_t *b) {
         const P &q = *(const P *)b;
@@ -445,6 +461,7 @@ extern "C" HRESULT t5gl_IDirect3DSwapChain9_Present(IDirect3DSwapChain9 *self, c
 {
     if (!nxqUse())
         return self->Present(srcRect, dstRect, window, dirtyRegion, flags);
+    nxqRegisterDvars();
     struct P { IDirect3DSwapChain9 *self; NxqRects r; HWND window; DWORD flags; } p{self, nxqRects(srcRect, dstRect), window, flags};
     nxqFrameAhead(nxqPush(+[](const uint8_t *b) {
         const P &q = *(const P *)b;

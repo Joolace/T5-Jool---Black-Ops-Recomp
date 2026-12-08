@@ -70,6 +70,7 @@ static const char *nxProgramCacheDir(void);
 static bool s_nxqEnabled;            // decided once, before the first device call
 static unsigned s_nxqThread = ~0u;   // the worker's thread id
 #endif
+static const dvar_s *s_glReportDvar;   // nx_glreport, registered at the first present
 
 // Counters for the D3D9 call census. The point is to learn which subset of
 // the API the engine actually uses before writing any real backend.
@@ -6760,7 +6761,6 @@ HRESULT IDirect3DDevice9::EvictManagedResources() { nxDrawFlushPendingAt(__PRETT
 // frame before it) costs a visible hitch, so it runs only with nx_glreport set
 // (+set nx_glreport 1). Without it a short summary -- frame time, the
 // profile, the buffers re-sent whole -- goes out every 600 presents.
-static const dvar_s *s_glReportDvar;
 static bool nxGlFullReport() { return s_glReportDvar && s_glReportDvar->current.enabled; }
 
 static int s_vsyncApplied = -1;
