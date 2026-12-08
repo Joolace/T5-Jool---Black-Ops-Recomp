@@ -28,12 +28,20 @@
 #include <qcommon/cmd.h>
 #include <server_mp/sv_init_mp.h>
 #include <win32/win_shared.h>
+#ifdef KISAK_SP
+#include <clientscript/cscr_main.h>
+#include <clientscript/cscr_stringlist.h>
+#include <clientscript/cscr_variable.h>
+#include <clientscript/cscr_vm.h>
+#include <game_mp/g_spawn_mp.h>
+#endif
 
 #include <windows.h>
 #include <XInput.h>
 
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -42,7 +50,7 @@ int Add_Ammo(gentity_s *ent, unsigned int weaponIndex, unsigned __int8 weaponMod
 
 namespace
 {
-enum Page { MAIN, PLAYER, WEAPONS, GIVE, GAME, VIEW };
+enum Page { MAIN, PLAYER, WEAPONS, GIVE, GAME, VIEW, ZOMBIES };
 struct Row
 {
     std::string label, value;
@@ -57,7 +65,7 @@ int s_speedStep, s_timeStep, s_gravityStep;
 bool s_havePos;
 float s_pos[3], s_ang[3];
 unsigned s_ammoAt;
-std::string s_notice;
+char s_notice[96];          // fixed buffer: the server thread writes notices too (Zombies jobs)
 unsigned s_noticeUntil;
 WORD s_prevButtons;
 std::vector<Row> s_rows;
@@ -76,12 +84,13 @@ enum Id
     REFILL, PAP, GOLD, GO_GIVE, TAKE, GIVE_PREV, GIVE_NEXT,
     KILL_ALL, FREEZE_AI, NO_SPAWN, TIMESCALE, GRAVITY,
     THIRD, SAVE_POS, LOAD_POS,
+    GO_ZOMBIES, ZM_PERK, ZM_ALL_PERKS, ZM_ROUND, ZM_POWERUP,
     GIVE_WEAPON = 1000,
 };
 
 void Notice(const std::string &s)
 {
-    s_notice = s;
+    snprintf(s_notice, sizeof(s_notice), "%s", s.c_str());
     s_noticeUntil = Sys_Milliseconds() + 2500;
 }
 
@@ -184,6 +193,63 @@ bool Available(int index)
     return index > 0 && index < n && s_avail[index];
 }
 
+#ifdef KISAK_SP
+// ---- Zombies: perks, rounds and power-ups go through the map's own scripts ----------------------
+// The functions are looked up while the level's scripts load (T5_ModMenu_ScriptsLoaded) and run on the
+// server frame (T5_ModMenu_ServerFrame), never from the input thread the menu runs on.
+struct Named { const char *name, *label; };
+const Named kPerks[] = {
+    { "specialty_armorvest", "Juggernog" }, { "specialty_fastreload", "Speed Cola" },
+    { "specialty_rof", "Double Tap" }, { "specialty_quickrevive", "Quick Revive" },
+    { "specialty_longersprint", "Stamin-Up" }, { "specialty_additionalprimaryweapon", "Mule Kick" },
+    { "specialty_flakjacket", "PhD Flopper" }, { "specialty_deadshot", "Deadshot Daiquiri" },
+};
+const int kPerkCount = sizeof(kPerks) / sizeof(kPerks[0]);
+const Named kPowerups[] = {
+    { "full_ammo", "Max Ammo" }, { "insta_kill", "Insta-Kill" }, { "double_points", "Double Points" },
+    { "nuke", "Nuke" }, { "carpenter", "Carpenter" }, { "fire_sale", "Fire Sale" },
+};
+const int kPowerupCount = sizeof(kPowerups) / sizeof(kPowerups[0]);
+int s_perk, s_powerup, s_roundTarget = 1;
+int s_givePerkFunc, s_powerupDropFunc;
+
+enum JobKind { JOB_PERK, JOB_ROUND, JOB_POWERUP };
+struct Job { JobKind kind; int arg; };
+std::vector<Job> s_jobs;
+std::mutex s_jobsLock;        // the menu runs on the input thread, the jobs on the server thread
+std::vector<Job> s_jobsIn;
+
+void Queue(JobKind kind, int arg)
+{
+    std::lock_guard<std::mutex> lock(s_jobsLock);
+    if (s_jobsIn.size() < 32)
+        s_jobsIn.push_back({ kind, arg });
+}
+
+unsigned LevelField(const char *name)
+{
+    const unsigned str = SL_FindString(name, SCRIPTINSTANCE_SERVER);
+    if (!str)
+        return 0;
+    return FindVariable(SCRIPTINSTANCE_SERVER, gScrVarPub[SCRIPTINSTANCE_SERVER].levelId, str);
+}
+int LevelInt(const char *name, int fallback)
+{
+    const unsigned id = LevelField(name);
+    if (!id || GetValueType(SCRIPTINSTANCE_SERVER, id) != VAR_INTEGER)
+        return fallback;
+    return GetVariableValueAddress(SCRIPTINSTANCE_SERVER, id)->u.intValue;
+}
+bool SetLevelInt(const char *name, int value)
+{
+    const unsigned id = LevelField(name);
+    if (!id || GetValueType(SCRIPTINSTANCE_SERVER, id) != VAR_INTEGER)
+        return false;
+    GetVariableValueAddress(SCRIPTINSTANCE_SERVER, id)->u.intValue = value;
+    return true;
+}
+#endif
+
 void Build(gentity_s *ent)
 {
     s_rows.clear();
@@ -195,6 +261,10 @@ void Build(gentity_s *ent)
         add("Weapons", ">", GO_WEAPONS);
         add("Game", ">", GO_GAME);
         add("View and position", ">", GO_VIEW);
+#ifdef KISAK_SP
+        if (Com_IsZombieMap(Dvar_GetString("mapname")))
+            add("Zombies", ">", GO_ZOMBIES);
+#endif
         add("Close", "", CLOSE);
         break;
     case PLAYER:
@@ -252,6 +322,16 @@ void Build(gentity_s *ent)
         add("Gravity", std::to_string(kGravity[s_gravityStep]), GRAVITY);
         add("Back", "", BACK);
         break;
+#ifdef KISAK_SP
+    case ZOMBIES:
+        add("Give perk  (Left / Right to pick)", kPerks[s_perk].label, ZM_PERK);
+        add("Give all perks", "", ZM_ALL_PERKS);
+        add("Go to round  (Left / Right to pick)", std::to_string(s_roundTarget) + "  (now " + std::to_string(LevelInt("round_number", 0)) + ")", ZM_ROUND);
+        add("Drop power-up  (Left / Right to pick)", kPowerups[s_powerup].label, ZM_POWERUP);
+        add("Pack-a-Punch this weapon", "", PAP);
+        add("Back", "", BACK);
+        break;
+#endif
     case VIEW:
         add("Third person", OnOff(DvarOn("cg_thirdPerson")), THIRD);
         add("Save position", "", SAVE_POS);
@@ -325,6 +405,27 @@ void Activate(gentity_s *ent, int id, int dir)
     case GO_GAME: Go(GAME); return;
     case GO_VIEW: Go(VIEW); return;
     case GO_GIVE: s_giveFirst = 1; Go(GIVE); return;
+#ifdef KISAK_SP
+    case GO_ZOMBIES:
+        s_roundTarget = LevelInt("round_number", 1) + 1;
+        Go(ZOMBIES);
+        return;
+    case ZM_PERK:
+        if (change) { s_perk = (s_perk + (dir < 0 ? kPerkCount - 1 : 1)) % kPerkCount; return; }
+        Queue(JOB_PERK, s_perk);
+        return;
+    case ZM_ALL_PERKS:
+        if (!change) for (int i = 0; i < kPerkCount; ++i) Queue(JOB_PERK, i);
+        return;
+    case ZM_ROUND:
+        if (change) { s_roundTarget += dir < 0 ? -1 : 1; if (s_roundTarget < 1) s_roundTarget = 1; if (s_roundTarget > 255) s_roundTarget = 255; return; }
+        Queue(JOB_ROUND, s_roundTarget);
+        return;
+    case ZM_POWERUP:
+        if (change) { s_powerup = (s_powerup + (dir < 0 ? kPowerupCount - 1 : 1)) % kPowerupCount; return; }
+        Queue(JOB_POWERUP, s_powerup);
+        return;
+#endif
     case CLOSE: s_open = false; return;
     case BACK: Go(s_page == GIVE ? WEAPONS : MAIN); return;
     case GOD: ent->flags ^= 1; return;
@@ -631,7 +732,7 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     if (s_noticeUntil && Sys_Milliseconds() < s_noticeUntil)
     {
         // a small toast under the button
-        const float tw = (float)R_TextWidth(s_notice.c_str(), 0x7FFFFFFF, font) * sc;
+        const float tw = (float)R_TextWidth(s_notice, 0x7FFFFFFF, font) * sc;
         const float bx = (W - tw) * 0.5f - 16.0f * u, by = 82.0f * u, bw = tw + 32.0f * u, bh = 36.0f * u;
         const float bg[4] = { 0.04f, 0.04f, 0.05f, 0.85f };
         const float edge[4] = { 0.886f, 0.141f, 0.118f, 0.9f };
@@ -640,14 +741,14 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
         {
             R_AddCmdDrawStretchPic(bx, by, bw, bh, 0, 0, 1, 1, bg, white);
             R_AddCmdDrawStretchPic(bx, by + bh - 2.0f * u, bw, 2.0f * u, 0, 0, 1, 1, edge, white);
-            R_AddCmdDrawText((char *)s_notice.c_str(), 0x7FFFFFFF, font, (W - tw) * 0.5f, by + bh * 0.5f + textH * 0.35f, sc, sc, 0.0f, c, 0);
+            R_AddCmdDrawText(s_notice, 0x7FFFFFFF, font, (W - tw) * 0.5f, by + bh * 0.5f + textH * 0.35f, sc, sc, 0.0f, c, 0);
         }
     }
     if (!s_open || !ent)
         return;
 
     Build(ent);
-    static const char *const titles[] = { "", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION" };
+    static const char *const titles[] = { "", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION", "ZOMBIES" };
     s_rowW = 600.0f * u;
     s_rowH = 46.0f * u;
     s_rowX = (W - s_rowW) * 0.5f;   // centred under the JOOL button
@@ -739,3 +840,79 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
                          hsc, hsc, 0.0f, dim, 0);
     }
 }
+
+#ifdef KISAK_SP
+// Called by GScr_LoadScripts while the level's scripts are still loaded (the function positions are
+// freed when loading ends). Zombies maps only; a custom map without these scripts leaves them at 0.
+void T5_ModMenu_ScriptsLoaded()
+{
+    s_givePerkFunc = s_powerupDropFunc = 0;
+    {
+        std::lock_guard<std::mutex> lock(s_jobsLock);
+        s_jobsIn.clear();
+    }
+    if (!Com_IsZombieMap(Dvar_GetString("mapname")))
+        return;
+    s_givePerkFunc = Scr_GetFunctionHandle(SCRIPTINSTANCE_SERVER, "maps/_zombiemode_perks", "give_perk");
+    s_powerupDropFunc = Scr_GetFunctionHandle(SCRIPTINSTANCE_SERVER, "maps/_zombiemode_powerups", "specific_powerup_drop");
+    Com_Printf(0, "T5Jool Jool Menu: zombies scripts give_perk %s, specific_powerup_drop %s\n",
+        s_givePerkFunc ? "found" : "missing", s_powerupDropFunc ? "found" : "missing");
+}
+
+// Server frame (G_RunFrame): run what the menu asked for.
+void T5_ModMenu_ServerFrame()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_jobsLock);
+        if (s_jobsIn.empty())
+            return;
+        s_jobs.swap(s_jobsIn);
+        s_jobsIn.clear();
+    }
+    gentity_s *ent = HostPlayer();
+    for (const Job &job : s_jobs)
+    {
+        if (!ent)
+            break;
+        switch (job.kind)
+        {
+        case JOB_PERK:
+            if (!s_givePerkFunc) { Notice("Perks: this map has no perk script"); break; }
+            Scr_AddString(kPerks[job.arg].name, SCRIPTINSTANCE_SERVER);
+            Scr_FreeThread(Scr_ExecEntThread(ent, s_givePerkFunc, 1), SCRIPTINSTANCE_SERVER);
+            Notice(std::string("Perk: ") + kPerks[job.arg].label);
+            break;
+        case JOB_POWERUP:
+        {
+            if (!s_powerupDropFunc) { Notice("Power-ups: this map has no power-up script"); break; }
+            // a little in front of the player, on the ground
+            const float yaw = ent->client->ps.viewangles[1] * 0.017453292f;
+            float spot[3] = { ent->client->ps.origin[0] + cosf(yaw) * 96.0f, ent->client->ps.origin[1] + sinf(yaw) * 96.0f,
+                              ent->client->ps.origin[2] + 16.0f };
+            Scr_AddVector(spot, SCRIPTINSTANCE_SERVER);
+            Scr_AddString(kPowerups[job.arg].name, SCRIPTINSTANCE_SERVER);
+            Scr_FreeThread(Scr_ExecThread(SCRIPTINSTANCE_SERVER, s_powerupDropFunc, 2), SCRIPTINSTANCE_SERVER);
+            Notice(std::string("Power-up: ") + kPowerups[job.arg].label);
+            break;
+        }
+        case JOB_ROUND:
+        {
+            // The round loop raises round_number when a round ends (no zombies alive, none left to spawn):
+            // set it one below the target, stop the spawning and clear the zombies, and the map starts the
+            // target round itself, with its health and the round number on the HUD.
+            if (!SetLevelInt("round_number", job.arg - 1)) { Notice("Rounds: this map has no round counter"); break; }
+            SetLevelInt("zombie_total", 0);
+            for (int i = 0; i < level.num_entities; ++i)
+            {
+                gentity_s *e = &g_entities[i];
+                if (e->r.inuse && e->s.eType == ET_ACTOR && e->health > 0)
+                    G_Damage(e, ent, ent, nullptr, nullptr, e->health + 100000, 0, MOD_UNKNOWN, 0, HITLOC_NONE, 0, 0, 0);
+            }
+            Notice("Round " + std::to_string(job.arg) + " starts when the current one ends");
+            break;
+        }
+        }
+    }
+    s_jobs.clear();
+}
+#endif

@@ -4090,6 +4090,12 @@ void    G_RunFrame(int levelTime)
     G_LogCubaProgress_SP();
     G_ZombiesEndGameFrame_SP();
     G_CheckpointFrame_SP();
+#ifdef T5_POSIX
+    {
+        void T5_ModMenu_ServerFrame();
+        T5_ModMenu_ServerFrame();
+    }
+#endif
 #endif
 }
 

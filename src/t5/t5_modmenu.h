@@ -5,6 +5,10 @@ struct _XINPUT_GAMEPAD;
 bool T5_ModMenu_Open();
 void T5_ModMenu_Toggle();
 // Pad 0 each poll: L3 + R3 opens/closes; while open the menu takes the buttons (sticks still move).
+#ifdef KISAK_SP
+void T5_ModMenu_ScriptsLoaded();   // GScr_LoadScripts, before the script positions are freed
+void T5_ModMenu_ServerFrame();     // G_RunFrame
+#endif
 void T5_ModMenu_Pad(struct _XINPUT_GAMEPAD *pad, unsigned short touchButtons);
 // Touch, screen pixels: true when the tap was the menu's (the MOD button or a row).
 bool T5_ModMenu_Tap(float x, float y);

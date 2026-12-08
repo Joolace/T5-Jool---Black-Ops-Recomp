@@ -652,6 +652,12 @@ void __cdecl    GScr_LoadScripts(scriptInstance_t inst)
 #ifdef KISAK_SP
     G_CacheCubaScriptFields_SP();
 #endif
+#if defined(KISAK_SP) && defined(T5_POSIX)
+    {
+        void T5_ModMenu_ScriptsLoaded();
+        T5_ModMenu_ScriptsLoaded();
+    }
+#endif
 
     Scr_EndLoadScripts(inst);
 }
