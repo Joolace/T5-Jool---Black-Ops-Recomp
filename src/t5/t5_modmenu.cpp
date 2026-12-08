@@ -287,7 +287,10 @@ void Build(gentity_s *ent)
         break;
     case WEAPONS:
         add("Refill ammo", "", REFILL);
-        add("Pack-a-Punch this weapon", "", PAP);
+#ifdef KISAK_SP
+        if (Com_IsZombieMap(Dvar_GetString("mapname")))
+#endif
+            add("Pack-a-Punch this weapon", "", PAP);
         add("Camo", T5_CamoName(Dvar_GetInt("bo1_camo")), GOLD);
         add("Give a weapon", ">", GO_GIVE);
         add("Take this weapon", "", TAKE);
@@ -466,7 +469,9 @@ void Activate(gentity_s *ent, int id, int dir)
         if (base.empty()) return;
         const size_t zm = base.rfind("_zm");
         const std::string up = zm != std::string::npos ? base.substr(0, zm) + "_upgraded_zm" : base + "_upgraded";
-        const int index = BG_GetWeaponIndexForName(up.c_str());
+        // Look the upgraded weapon up only: BG_GetWeaponIndexForName would load and register a weapon
+        // the level never precached (every campaign weapon), which crashed the game.
+        const int index = (int)BG_FindWeaponIndexForName(up.c_str());
         if (index <= 0 || !Available(index)) { Notice("No Pack-a-Punch version of this weapon on this map"); return; }
         BG_TakePlayerWeapon(&ent->client->ps, cur);
         Give(ent, index);
