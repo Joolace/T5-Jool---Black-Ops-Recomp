@@ -353,20 +353,24 @@ void G_CheckpointWatch_SP(bool server){
     static unsigned lastServer=0,lastClient=0;
     if(!loadedWallTime)return;
     const unsigned now=static_cast<unsigned>(Sys_Milliseconds());
-    if(now-loadedWallTime>8000u)return;
+    if(now-loadedWallTime>20000u)return;
     unsigned& last=server?lastServer:lastClient;
     if(last>=loadedWallTime&&now-last<1000u)return;
     last=now;
     if(server){
         const gentity_s& p=g_entities[0];
         const bool ok=p.r.inuse&&p.client;
-        Com_Printf(15,"CHECKPOINT_WATCH {\"side\":\"server\",\"ms\":%u,\"level_time\":%i,\"health\":%i,\"pm_type\":%i,\"vehicle_type\":%i,\"pm_flags\":%i,\"eflags\":%i,\"reloading\":%i}\n",
-            now-loadedWallTime,level.time,ok?p.health:-1,ok?p.client->ps.pm_type:-1,ok?p.client->ps.vehicleType:-1,
-            ok?p.client->ps.pm_flags:0,ok?p.client->ps.eFlags:0,Dvar_GetInt("g_reloading"));
+        const client_t& c=svs.clients[0];
+        Com_Printf(15,"CHECKPOINT_WATCH {\"side\":\"server\",\"ms\":%u,\"level_time\":%i,\"svs_time\":%i,\"next_snap\":%i,\"last_snap\":%i,\"delta_msg\":%i,\"out_seq\":%i,\"state\":%i,\"last_cmd\":%i,\"health\":%i,\"pm_type\":%i,\"vehicle_type\":%i,\"reloading\":%i,\"sv_paused\":%i}\n",
+            now-loadedWallTime,level.time,svs.time,c.nextSnapshotTime,c.lastSnapshotTime,c.header.deltaMessage,c.header.netchan.outgoingSequence,
+            c.header.state,c.lastUsercmd.serverTime,ok?p.health:-1,ok?p.client->ps.pm_type:-1,ok?p.client->ps.vehicleType:-1,
+            Dvar_GetInt("g_reloading"),Dvar_GetInt("sv_paused"));
     }else{
         const cg_s* game=CG_GetLocalClientGlobals(0);
-        Com_Printf(15,"CHECKPOINT_WATCH {\"side\":\"client\",\"ms\":%u,\"cg_time\":%i,\"snap_time\":%i,\"next_snap\":%i,\"state\":%i,\"catchers\":%i,\"paused\":%i,\"timescale\":%.2f}\n",
-            now-loadedWallTime,game?game->time:-1,game&&game->snap?game->snap->serverTime:-1,game&&game->nextSnap?game->nextSnap->serverTime:-1,
+        const clientConnection_t* conn=CL_GetLocalClientConnection(0);const clientActive_t& cl=*CL_GetLocalClientGlobals(0);
+        Com_Printf(15,"CHECKPOINT_WATCH {\"side\":\"client\",\"ms\":%u,\"cg_time\":%i,\"cg_snap\":%i,\"cl_snap\":%i,\"cl_snap_msg\":%i,\"server_msg_seq\":%i,\"in_seq\":%i,\"cl_time\":%i,\"state\":%i,\"catchers\":%i,\"paused\":%i,\"timescale\":%.2f}\n",
+            now-loadedWallTime,game?game->time:-1,game&&game->snap?game->snap->serverTime:-1,cl.snap.serverTime,cl.snap.messageNum,
+            conn->serverMessageSequence,conn->netchan.incomingSequence,cl.serverTime,
             clientUIActives[0].connectionState,clientUIActives[0].keyCatchers,Dvar_GetInt("cl_paused"),Com_GetTimeScale());
     }
 }
