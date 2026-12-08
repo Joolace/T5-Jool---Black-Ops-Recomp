@@ -145,6 +145,9 @@ file(WRITE "${T5_GENERATED}/nx_renderer_build.h"
 find_program(T5_PYTHON python3 REQUIRED)
 execute_process(COMMAND "${T5_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/nx/gen-d3d9-bridge.py"
     "${NX_DIR}/compat/d3d9.h" "${T5_GENERATED}/d3d9_forwarders.inc" COMMAND_ERROR_IS_FATAL ANY)
+# The generated forwarders and GL thunks follow the facade header and the generator (re-run on change).
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${NX_DIR}/compat/d3d9.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/nx/gen-d3d9-bridge.py")
 add_library(t5_d3d9_bridge STATIC "${NX_DIR}/dxvk/d3d9_bridge.cpp")
 target_compile_definitions(t5_d3d9_bridge PRIVATE NX_DXVK T5_POSIX)
 target_include_directories(t5_d3d9_bridge PRIVATE

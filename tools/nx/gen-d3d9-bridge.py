@@ -41,6 +41,12 @@ for name in sorted(structs - enums):
             lines += [f'static_assert(offsetof({name}, {member}) == offsetof(::{name}, {member}));']
 
 method_count = 0
+GL_QUEUED = {f'IDirect3DDevice9::{m}' for m in (
+    'SetRenderTarget', 'SetDepthStencilSurface', 'SetRenderState', 'SetTexture', 'SetTextureStageState',
+    'SetSamplerState', 'DrawPrimitive', 'DrawIndexedPrimitive', 'SetVertexDeclaration', 'SetFVF',
+    'SetVertexShader', 'SetPixelShader', 'SetStreamSource', 'SetIndices', 'BeginScene', 'EndScene',
+    'SetVertexShaderConstantF', 'SetPixelShaderConstantF', 'SetViewport', 'SetScissorRect', 'Clear',
+    'DrawPrimitiveUP', 'StretchRect', 'ColorFill', 'Present')} | {'IDirect3DSwapChain9::Present'}
 # T5Jool: the OpenGL ES renderer (src/nx/nx_d3d9_null.cpp, built without NX_DXVK) implements the same facade in
 # the global namespace. Every forwarder hands its call to that backend's thunk when it is the active renderer;
 # the thunks are C symbols, so the two spellings of the facade types meet only at the ABI, which is the same.
@@ -96,7 +102,20 @@ for cls, body in classes:
         arg_names = [re.fullmatch(r'\s*(.*?)\s*([A-Za-z_]\w*)\s*', p).group(2) for p in params.split(',')] if params else []
         thunk = f't5gl_{cls}_{method}'
         thunk_params = ', '.join([f'{cls}* self'] + ([params] if params else []))
-        gl_lines += [f'extern "C" {ret} {thunk}({thunk_params}) {{ return self->{method}({", ".join(arg_names)}); }}']
+        # T5Jool: the GL worker thread (src/nx/nx_gl_thread.inc). The calls it queues have their thunks
+        # written there; every other call of the device, the swap chain and Direct3D runs on the worker
+        # (nxqSync, which calls straight through when the worker is off). Resource calls stay direct.
+        call_args = ", ".join(arg_names)
+        if f'{cls}::{method}' in GL_QUEUED:
+            pass
+        elif cls in ('IDirect3D9', 'IDirect3DDevice9', 'IDirect3DSwapChain9'):
+            body = f'self->{method}({call_args})'
+            if ret == 'void':
+                gl_lines += [f'extern "C" {ret} {thunk}({thunk_params}) {{ nxqSync([&] {{ {body}; }}); }}']
+            else:
+                gl_lines += [f'extern "C" {ret} {thunk}({thunk_params}) {{ return nxqSync([&] {{ return {body}; }}); }}']
+        else:
+            gl_lines += [f'extern "C" {ret} {thunk}({thunk_params}) {{ return self->{method}({call_args}); }}']
         lines += [f'extern "C" __attribute__((weak)) {ret} {thunk}({thunk_params});']
         lines += [f'{ret} {cls}::{method}({params}) {{']
         lines += [f'    if (t5glActive()) return {thunk}({", ".join(["this"] + arg_names)});']

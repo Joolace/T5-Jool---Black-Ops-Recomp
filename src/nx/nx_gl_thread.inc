@@ -1,0 +1,482 @@
+// T5Jool: the GL worker thread. Included by nx_d3d9_null.cpp (T5_GL_ANDROID), just before the
+// generated thunks, which call into it.
+//
+// Why: with OpenGL ES, every draw the engine makes is translated (state, samplers, constants,
+// attributes) on the engine's own render thread. A busy view is 6000-9000 draws a frame, and the
+// translation alone was 4-7 ms of it while the GPU sat at ~25% (Odin 3, Adreno 830); DXVK does the
+// same work on a thread of its own, which is why it did not drop there.
+//
+// How: with T5_GL_THREAD=1 the device lives on one worker thread, which owns the EGL context. The
+// calls the engine makes most -- state setters and draws -- are copied, arguments and any data behind
+// their pointers, into a ring of commands and return at once; the worker runs them in order with the
+// same code as before. Every other device call waits for the worker to run it (nxqSync), so anything
+// that returns something sees all the work queued before it. Resource calls (Lock, Unlock, GetDesc...)
+// touch no GL and still run on the caller, as they always did for the loading threads; the few that
+// would overwrite bytes a queued draw still has to send wait for the worker first (nxqFenceFor).
+// A frame may be queued while the worker draws the one before it, never more (the present ticket).
+
+#include <atomic>
+#include <condition_variable>
+#include <thread>
+#include <tuple>
+#include <type_traits>
+
+typedef void (*NxqFn)(const uint8_t *payload);
+struct NxqHeader {
+    NxqFn fn;      // nullptr: wrap to the start of the ring
+    uint64_t size; // the whole command, header included, a multiple of 16
+};
+static_assert(sizeof(NxqHeader) == 16, "the command header is 16 bytes");
+
+enum : size_t { NXQ_RING_BYTES = 32u << 20 };
+static uint8_t *s_nxqRing;
+static std::atomic<uint64_t> s_nxqWrite{0}, s_nxqRead{0};  // byte positions, never wrapped
+static std::atomic<uint64_t> s_nxqPushed{0}, s_nxqDone{0}; // commands
+static std::mutex s_nxqPushLock;
+static std::mutex s_nxqWaitLock;
+static std::condition_variable s_nxqWakeCv, s_nxqDoneCv;
+static std::atomic<bool> s_nxqSleeping{false};
+static std::atomic<int> s_nxqWaiters{0};
+static std::atomic<uint64_t> s_nxqLastPresent{0};
+// For the report: how often the engine had to wait, and for what.
+static std::atomic<unsigned> s_nxqSyncCalls{0}, s_nxqFences{0}, s_nxqPresentWaits{0};
+static std::atomic<uint64_t> s_nxqWaitTicks{0};
+
+static thread_local bool t_nxqIsWorker;
+
+static inline uint64_t nxqAlign16(uint64_t v) { return (v + 15) & ~(uint64_t)15; }
+
+static void nxqWorkerMain(void);
+
+static void nxqInit(void)
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        const char *e = getenv("T5_GL_THREAD");
+        if (!(e && e[0] == '1')) {
+            printf("[t5-gl] GL worker thread: off (T5_GL_THREAD=1 turns it on)\n");
+            return;
+        }
+        s_nxqRing = (uint8_t *)aligned_alloc(64, NXQ_RING_BYTES);
+        if (!s_nxqRing) {
+            printf("[t5-gl] GL worker thread: off, no memory for its %u MB command ring\n",
+                   (unsigned)(NXQ_RING_BYTES >> 20));
+            return;
+        }
+        std::atomic<bool> started{false};
+        std::thread([&started] {
+            t_nxqIsWorker = true;
+            s_nxqThread = Sys_GetCurrentThreadId();
+            started.store(true, std::memory_order_release);
+            nxqWorkerMain();
+        }).detach();
+        while (!started.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        s_nxqEnabled = true;
+        printf("[t5-gl] GL worker thread: on (thread id %u), %u MB command ring\n", s_nxqThread,
+               (unsigned)(NXQ_RING_BYTES >> 20));
+        fflush(stdout);
+    });
+}
+
+// True when this call has to go through the worker: it is on, and this is not the worker itself.
+static inline bool nxqUse(void)
+{
+    nxqInit();
+    return s_nxqEnabled && !t_nxqIsWorker;
+}
+
+// Wait until the worker has run every command up to `ticket`.
+static void nxqWaitTicket(uint64_t ticket)
+{
+    if (s_nxqDone.load(std::memory_order_acquire) >= ticket)
+        return;
+    const uint64_t start = armGetSystemTick();
+    for (int spin = 0; spin < 200; ++spin) {
+        if (s_nxqDone.load(std::memory_order_acquire) >= ticket)
+            goto done;
+        std::this_thread::yield();
+    }
+    {
+        s_nxqWaiters.fetch_add(1);
+        std::unique_lock<std::mutex> lock(s_nxqWaitLock);
+        while (s_nxqDone.load(std::memory_order_acquire) < ticket)
+            s_nxqDoneCv.wait_for(lock, std::chrono::milliseconds(2));
+        s_nxqWaiters.fetch_sub(1);
+    }
+done:
+    s_nxqWaitTicks.fetch_add(armGetSystemTick() - start, std::memory_order_relaxed);
+}
+
+// Queue one command: fn runs on the worker with a pointer to a copy of `a` followed, 16 bytes
+// aligned, by a copy of `b`. Returns its ticket.
+static uint64_t nxqPush(NxqFn fn, const void *a, size_t alen, const void *b, size_t blen)
+{
+    const uint64_t need = nxqAlign16(sizeof(NxqHeader) + nxqAlign16(alen) + blen);
+    uint64_t ticket;
+    {
+        std::lock_guard<std::mutex> lock(s_nxqPushLock);
+        uint64_t w = s_nxqWrite.load(std::memory_order_relaxed);
+        uint64_t off = w % NXQ_RING_BYTES;
+        const uint64_t toEnd = NXQ_RING_BYTES - off;
+        auto waitSpace = [](uint64_t end) {
+            while (end - s_nxqRead.load(std::memory_order_acquire) > NXQ_RING_BYTES) {
+                s_nxqWakeCv.notify_one();
+                std::this_thread::yield();
+            }
+        };
+        if (toEnd < need) {
+            // Not enough room before the end: a wrap marker fills it, the command starts at 0.
+            waitSpace(w + toEnd);
+            NxqHeader *h = (NxqHeader *)(s_nxqRing + off);
+            h->fn = nullptr;
+            h->size = toEnd;
+            w += toEnd;
+            off = 0;
+        }
+        waitSpace(w + need);
+        NxqHeader *h = (NxqHeader *)(s_nxqRing + off);
+        h->fn = fn;
+        h->size = need;
+        uint8_t *p = s_nxqRing + off + sizeof(NxqHeader);
+        if (alen)
+            memcpy(p, a, alen);
+        if (blen)
+            memcpy(p + nxqAlign16(alen), b, blen);
+        ticket = s_nxqPushed.fetch_add(1, std::memory_order_relaxed) + 1;
+        s_nxqWrite.store(w + need, std::memory_order_release);
+    }
+    if (s_nxqSleeping.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> lock(s_nxqWaitLock);
+        s_nxqWakeCv.notify_one();
+    }
+    return ticket;
+}
+
+static void nxqWorkerMain(void)
+{
+    uint64_t r = 0;
+    for (;;) {
+        uint64_t w = s_nxqWrite.load(std::memory_order_acquire);
+        if (r == w) {
+            // Nothing queued: spin a moment (the next command is usually microseconds away), then sleep.
+            for (int spin = 0; spin < 64 && r == w; ++spin) {
+                std::this_thread::yield();
+                w = s_nxqWrite.load(std::memory_order_acquire);
+            }
+            if (r == w) {
+                std::unique_lock<std::mutex> lock(s_nxqWaitLock);
+                s_nxqSleeping.store(true, std::memory_order_release);
+                while (s_nxqWrite.load(std::memory_order_acquire) == r)
+                    s_nxqWakeCv.wait_for(lock, std::chrono::milliseconds(5));
+                s_nxqSleeping.store(false, std::memory_order_release);
+            }
+            continue;
+        }
+        while (r != w) {
+            const NxqHeader *h = (const NxqHeader *)(s_nxqRing + r % NXQ_RING_BYTES);
+            const uint64_t size = h->size;
+            if (h->fn) {
+                h->fn((const uint8_t *)h + sizeof(NxqHeader));
+                s_nxqDone.fetch_add(1, std::memory_order_release);
+            }
+            r += size;
+            s_nxqRead.store(r, std::memory_order_release);
+        }
+        if (s_nxqWaiters.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lock(s_nxqWaitLock);
+            s_nxqDoneCv.notify_all();
+        }
+    }
+}
+
+// Run f on the worker and wait for it (and for everything queued before it).
+template <class F> static auto nxqSync(F f) -> decltype(f())
+{
+    using R = decltype(f());
+    if (!nxqUse())
+        return f();
+    struct Ctx {
+        F *f;
+        typename std::conditional<std::is_void<R>::value, char, R>::type r;
+    } ctx{&f, {}};
+    Ctx *pc = &ctx;
+    const uint64_t t = nxqPush(+[](const uint8_t *p) {
+        Ctx *c = *(Ctx *const *)p;
+        if constexpr (std::is_void<R>::value)
+            (*c->f)();
+        else
+            c->r = (*c->f)();
+    }, &pc, sizeof pc, nullptr, 0);
+    s_nxqSyncCalls.fetch_add(1, std::memory_order_relaxed);
+    nxqWaitTicket(t);
+    if constexpr (!std::is_void<R>::value)
+        return ctx.r;
+}
+
+// Wait until the worker has run everything queued so far, the draw it may be holding back for a merge
+// included (that draw still reads the buffer through its index range).
+static void nxqFence(void)
+{
+    if (!nxqUse())
+        return;
+    s_nxqFences.fetch_add(1, std::memory_order_relaxed);
+    nxqWaitTicket(nxqPush(+[](const uint8_t *) { nxDrawFlushPending(); }, nullptr, 0, nullptr, 0));
+}
+
+// A device call with plain arguments: queued, D3D_OK at once.
+template <auto M, class... A> static HRESULT nxqAsync(IDirect3DDevice9 *self, A... args)
+{
+    struct P {
+        IDirect3DDevice9 *self;
+        std::tuple<A...> args;
+    } p{self, std::tuple<A...>(args...)};
+    nxqPush(+[](const uint8_t *b) {
+        const P &q = *(const P *)b;
+        std::apply([&](auto... x) { (q.self->*M)(x...); }, q.args);
+    }, &p, sizeof p, nullptr, 0);
+    return D3D_OK;
+}
+
+// The worker's report line, with the frame pacing (every 600 frames).
+static void nxqReport(unsigned frames)
+{
+    if (!s_nxqEnabled || !frames)
+        return;
+    const unsigned syncs = s_nxqSyncCalls.exchange(0), fences = s_nxqFences.exchange(0),
+                   presents = s_nxqPresentWaits.exchange(0);
+    const uint64_t ticks = s_nxqWaitTicks.exchange(0);
+    printf("[t5-gl] GL thread: the engine waited %.2f ms per frame (%.1f calls run on the worker, "
+           "%.1f fences, %.1f frame-ahead waits per frame)\n",
+           (double)armTicksToNs(ticks) / 1e6 / frames, (double)syncs / frames, (double)fences / frames,
+           (double)presents / frames);
+}
+
+// ---- the calls that are queued -------------------------------------------------------------------
+#define NXQ_SIMPLE(method, ...)                                                                       \
+    if (!nxqUse())                                                                                    \
+        return self->method(__VA_ARGS__);                                                             \
+    return nxqAsync<&IDirect3DDevice9::method>(self, __VA_ARGS__)
+
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetRenderTarget(IDirect3DDevice9 *self, DWORD index, IDirect3DSurface9 *rt)
+{ NXQ_SIMPLE(SetRenderTarget, index, rt); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetDepthStencilSurface(IDirect3DDevice9 *self, IDirect3DSurface9 *ds)
+{ NXQ_SIMPLE(SetDepthStencilSurface, ds); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetRenderState(IDirect3DDevice9 *self, D3DRENDERSTATETYPE state, DWORD value)
+{ NXQ_SIMPLE(SetRenderState, state, value); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetTexture(IDirect3DDevice9 *self, DWORD stage, IDirect3DBaseTexture9 *texture)
+{ NXQ_SIMPLE(SetTexture, stage, texture); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetTextureStageState(IDirect3DDevice9 *self, DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD value)
+{ NXQ_SIMPLE(SetTextureStageState, stage, type, value); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetSamplerState(IDirect3DDevice9 *self, DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
+{ NXQ_SIMPLE(SetSamplerState, sampler, type, value); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_DrawPrimitive(IDirect3DDevice9 *self, D3DPRIMITIVETYPE type, UINT startVertex, UINT primitiveCount)
+{ NXQ_SIMPLE(DrawPrimitive, type, startVertex, primitiveCount); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_DrawIndexedPrimitive(IDirect3DDevice9 *self, D3DPRIMITIVETYPE type, INT baseVertexIndex, UINT minVertexIndex, UINT numVertices, UINT startIndex, UINT primCount)
+{ NXQ_SIMPLE(DrawIndexedPrimitive, type, baseVertexIndex, minVertexIndex, numVertices, startIndex, primCount); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetVertexDeclaration(IDirect3DDevice9 *self, IDirect3DVertexDeclaration9 *decl)
+{ NXQ_SIMPLE(SetVertexDeclaration, decl); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetFVF(IDirect3DDevice9 *self, DWORD fvf)
+{ NXQ_SIMPLE(SetFVF, fvf); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetVertexShader(IDirect3DDevice9 *self, IDirect3DVertexShader9 *shader)
+{ NXQ_SIMPLE(SetVertexShader, shader); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetPixelShader(IDirect3DDevice9 *self, IDirect3DPixelShader9 *shader)
+{ NXQ_SIMPLE(SetPixelShader, shader); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetStreamSource(IDirect3DDevice9 *self, UINT stream, IDirect3DVertexBuffer9 *vb, UINT offset, UINT stride)
+{ NXQ_SIMPLE(SetStreamSource, stream, vb, offset, stride); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetIndices(IDirect3DDevice9 *self, IDirect3DIndexBuffer9 *ib)
+{ NXQ_SIMPLE(SetIndices, ib); }
+extern "C" HRESULT t5gl_IDirect3DDevice9_BeginScene(IDirect3DDevice9 *self)
+{
+    if (!nxqUse())
+        return self->BeginScene();
+    return nxqAsync<&IDirect3DDevice9::BeginScene>(self);
+}
+extern "C" HRESULT t5gl_IDirect3DDevice9_EndScene(IDirect3DDevice9 *self)
+{
+    if (!nxqUse())
+        return self->EndScene();
+    return nxqAsync<&IDirect3DDevice9::EndScene>(self);
+}
+
+// The calls with data behind a pointer: the data goes into the command.
+static void nxqConstants(IDirect3DDevice9 *self, bool pixel, UINT start, const float *data, UINT count)
+{
+    struct P { IDirect3DDevice9 *self; UINT start, count; bool pixel; } p{self, start, count, pixel};
+    nxqPush(+[](const uint8_t *b) {
+        const P &q = *(const P *)b;
+        const float *d = (const float *)(b + nxqAlign16(sizeof(P)));
+        if (q.pixel)
+            q.self->SetPixelShaderConstantF(q.start, d, q.count);
+        else
+            q.self->SetVertexShaderConstantF(q.start, d, q.count);
+    }, &p, sizeof p, data, (size_t)count * 16);
+}
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetVertexShaderConstantF(IDirect3DDevice9 *self, UINT start, const float *data, UINT count)
+{
+    if (!nxqUse() || !data)
+        return nxqSync([&] { return self->SetVertexShaderConstantF(start, data, count); });
+    nxqConstants(self, false, start, data, count);
+    return D3D_OK;
+}
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetPixelShaderConstantF(IDirect3DDevice9 *self, UINT start, const float *data, UINT count)
+{
+    if (!nxqUse() || !data)
+        return nxqSync([&] { return self->SetPixelShaderConstantF(start, data, count); });
+    nxqConstants(self, true, start, data, count);
+    return D3D_OK;
+}
+
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetViewport(IDirect3DDevice9 *self, const D3DVIEWPORT9 *vp)
+{
+    if (!nxqUse() || !vp)
+        return nxqSync([&] { return self->SetViewport(vp); });
+    struct P { IDirect3DDevice9 *self; D3DVIEWPORT9 vp; } p{self, *vp};
+    nxqPush(+[](const uint8_t *b) { const P &q = *(const P *)b; q.self->SetViewport(&q.vp); }, &p, sizeof p, nullptr, 0);
+    return D3D_OK;
+}
+
+extern "C" HRESULT t5gl_IDirect3DDevice9_SetScissorRect(IDirect3DDevice9 *self, const RECT *rect)
+{
+    if (!nxqUse() || !rect)
+        return nxqSync([&] { return self->SetScissorRect(rect); });
+    struct P { IDirect3DDevice9 *self; RECT r; } p{self, *rect};
+    nxqPush(+[](const uint8_t *b) { const P &q = *(const P *)b; q.self->SetScissorRect(&q.r); }, &p, sizeof p, nullptr, 0);
+    return D3D_OK;
+}
+
+extern "C" HRESULT t5gl_IDirect3DDevice9_Clear(IDirect3DDevice9 *self, DWORD count, const D3DRECT *rects, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
+{
+    if (!nxqUse())
+        return self->Clear(count, rects, flags, color, z, stencil);
+    struct P { IDirect3DDevice9 *self; DWORD count, flags; D3DCOLOR color; float z; DWORD stencil; bool rects; }
+        p{self, rects ? count : 0, flags, color, z, stencil, rects != nullptr};
+    nxqPush(+[](const uint8_t *b) {
+        const P &q = *(const P *)b;
+        q.self->Clear(q.count, q.rects ? (const D3DRECT *)(b + nxqAlign16(sizeof(P))) : nullptr, q.flags, q.color, q.z, q.stencil);
+    }, &p, sizeof p, rects, rects ? (size_t)count * sizeof(D3DRECT) : 0);
+    return D3D_OK;
+}
+
+static UINT nxqVertexCount(D3DPRIMITIVETYPE type, UINT prims)
+{
+    switch (type) {
+    case D3DPT_POINTLIST: return prims;
+    case D3DPT_LINELIST: return prims * 2;
+    case D3DPT_LINESTRIP: return prims + 1;
+    case D3DPT_TRIANGLELIST: return prims * 3;
+    case D3DPT_TRIANGLESTRIP:
+    case D3DPT_TRIANGLEFAN: return prims + 2;
+    default: return 0;
+    }
+}
+extern "C" HRESULT t5gl_IDirect3DDevice9_DrawPrimitiveUP(IDirect3DDevice9 *self, D3DPRIMITIVETYPE type, UINT prims, const void *data, UINT stride)
+{
+    const UINT verts = nxqVertexCount(type, prims);
+    if (!nxqUse() || !data || !verts)
+        return nxqSync([&] { return self->DrawPrimitiveUP(type, prims, data, stride); });
+    struct P { IDirect3DDevice9 *self; D3DPRIMITIVETYPE type; UINT prims, stride; } p{self, type, prims, stride};
+    nxqPush(+[](const uint8_t *b) {
+        const P &q = *(const P *)b;
+        q.self->DrawPrimitiveUP(q.type, q.prims, b + nxqAlign16(sizeof(P)), q.stride);
+    }, &p, sizeof p, data, (size_t)verts * stride);
+    return D3D_OK;
+}
+
+struct NxqRects { bool src, dst; RECT s, d; };
+static NxqRects nxqRects(const RECT *s, const RECT *d)
+{
+    NxqRects r{s != nullptr, d != nullptr, {}, {}};
+    if (s) r.s = *s;
+    if (d) r.d = *d;
+    return r;
+}
+
+extern "C" HRESULT t5gl_IDirect3DDevice9_StretchRect(IDirect3DDevice9 *self, IDirect3DSurface9 *src, const RECT *srcRect, IDirect3DSurface9 *dst, const RECT *dstRect, D3DTEXTUREFILTERTYPE filter)
+{
+    if (!nxqUse())
+        return self->StretchRect(src, srcRect, dst, dstRect, filter);
+    struct P { IDirect3DDevice9 *self; IDirect3DSurface9 *src, *dst; NxqRects r; D3DTEXTUREFILTERTYPE filter; }
+        p{self, src, dst, nxqRects(srcRect, dstRect), filter};
+    nxqPush(+[](const uint8_t *b) {
+        const P &q = *(const P *)b;
+        q.self->StretchRect(q.src, q.r.src ? &q.r.s : nullptr, q.dst, q.r.dst ? &q.r.d : nullptr, q.filter);
+    }, &p, sizeof p, nullptr, 0);
+    return D3D_OK;
+}
+
+extern "C" HRESULT t5gl_IDirect3DDevice9_ColorFill(IDirect3DDevice9 *self, IDirect3DSurface9 *surface, const RECT *rect, D3DCOLOR color)
+{
+    if (!nxqUse())
+        return self->ColorFill(surface, rect, color);
+    struct P { IDirect3DDevice9 *self; IDirect3DSurface9 *surface; NxqRects r; D3DCOLOR color; }
+        p{self, surface, nxqRects(rect, nullptr), color};
+    nxqPush(+[](const uint8_t *b) {
+        const P &q = *(const P *)b;
+        q.self->ColorFill(q.surface, q.r.src ? &q.r.s : nullptr, q.color);
+    }, &p, sizeof p, nullptr, 0);
+    return D3D_OK;
+}
+
+// Presents are queued too, but the engine may only be one frame ahead of the worker: before queuing
+// this frame's present, wait until the worker has shown the last one.
+static void nxqFrameAhead(uint64_t ticket)
+{
+    const uint64_t last = s_nxqLastPresent.exchange(ticket);
+    if (last && s_nxqDone.load(std::memory_order_acquire) < last) {
+        s_nxqPresentWaits.fetch_add(1, std::memory_order_relaxed);
+        nxqWaitTicket(last);
+    }
+}
+
+extern "C" HRESULT t5gl_IDirect3DDevice9_Present(IDirect3DDevice9 *self, const RECT *srcRect, const RECT *dstRect, HWND window, const void *dirtyRegion)
+{
+    if (!nxqUse())
+        return self->Present(srcRect, dstRect, window, dirtyRegion);
+    struct P { IDirect3DDevice9 *self; NxqRects r; HWND window; } p{self, nxqRects(srcRect, dstRect), window};
+    nxqFrameAhead(nxqPush(+[](const uint8_t *b) {
+        const P &q = *(const P *)b;
+        q.self->Present(q.r.src ? &q.r.s : nullptr, q.r.dst ? &q.r.d : nullptr, q.window, nullptr);
+    }, &p, sizeof p, nullptr, 0));
+    return D3D_OK;
+}
+
+extern "C" HRESULT t5gl_IDirect3DSwapChain9_Present(IDirect3DSwapChain9 *self, const RECT *srcRect, const RECT *dstRect, HWND window, const void *dirtyRegion, DWORD flags)
+{
+    if (!nxqUse())
+        return self->Present(srcRect, dstRect, window, dirtyRegion, flags);
+    struct P { IDirect3DSwapChain9 *self; NxqRects r; HWND window; DWORD flags; } p{self, nxqRects(srcRect, dstRect), window, flags};
+    nxqFrameAhead(nxqPush(+[](const uint8_t *b) {
+        const P &q = *(const P *)b;
+        q.self->Present(q.r.src ? &q.r.s : nullptr, q.r.dst ? &q.r.d : nullptr, q.window, nullptr, q.flags);
+    }, &p, sizeof p, nullptr, 0));
+    return D3D_OK;
+}
+
+// Release: the count drops at once; an object that reaches zero is destroyed by the worker, after
+// every queued command that may still use it.
+static unsigned nxqRelease(void *self)
+{
+    if (!nxIsOurObject(self)) {
+        nxForeignRef(self, "Release");
+        return 0;
+    }
+    NxD3DObject *o = nxRefTarget(self);
+    if (o == &s_d3d9.obj || o == &s_device.obj || o == &s_device.swapChain.obj)
+        return 1;
+    LONG r = __atomic_sub_fetch(&o->refCount, 1, __ATOMIC_SEQ_CST);
+    if (r > 0)
+        return (unsigned)r;
+    nxqPush(+[](const uint8_t *b) {
+        nxDrawFlushPending();   // a held draw may read this buffer
+        nxDestroy(*(NxD3DObject *const *)b);
+    }, &o, sizeof o, nullptr, 0);
+    return 0;
+}
+
+// Before a Lock that will overwrite bytes the GPU copy may still need: wait for the worker.
+static void nxqFenceFor(const NxBuffer *b, DWORD flags)
+{
+    if (b->glName && ((flags & D3DLOCK_DISCARD) || !(flags & D3DLOCK_NOOVERWRITE)))
+        nxqFence();
+}

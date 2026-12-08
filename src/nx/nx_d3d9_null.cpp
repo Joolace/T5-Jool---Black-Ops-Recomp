@@ -64,6 +64,13 @@ static const char *nxProgramCacheDir(void);
 #include <gfx_d3d/r_image.h>   // MapType
 #include <universal/dvar.h>
 
+#ifdef T5_GL_ANDROID
+// T5Jool: the GL worker thread (T5_GL_THREAD=1, see "GL worker thread" further down). Declared here
+// because nxGlAcquire keeps the context off every other thread when it is on.
+static bool s_nxqEnabled;            // decided once, before the first device call
+static unsigned s_nxqThread = ~0u;   // the worker's thread id
+#endif
+
 // Counters for the D3D9 call census. The point is to learn which subset of
 // the API the engine actually uses before writing any real backend.
 // The two presentation paths are counted apart: RB_SwapBuffers goes through
@@ -315,6 +322,12 @@ static void deinitEgl(void)
 static bool nxGlAcquire(void)
 {
     unsigned int self = Sys_GetCurrentThreadId();
+#ifdef T5_GL_ANDROID
+    // With the worker on, only it may make the context (and so own it): a buffer Unlock on the
+    // engine's render thread must not get there first.
+    if (s_nxqEnabled && self != s_nxqThread)
+        return false;
+#endif
 
     if (!s_glReady && !s_glFailed) {
         mutexLock(&s_glLock);
@@ -4988,6 +5001,9 @@ static bool nxDrawTryJoin(D3DPRIMITIVETYPE type, INT base, UINT startIndex, UINT
 // T5Jool: frame pacing on the GL thread, present to present, every 600 frames: average, worst, how
 // many frames were slow, and what the worst one did (programs linked or loaded = first-use shader
 // hitches). Players report "frame drops" without numbers.
+#ifdef T5_GL_ANDROID
+static void nxqReport(unsigned frames);   // nx_gl_thread.inc
+#endif
 static void nxFramePacingNote(bool print, unsigned draws)
 {
     using clock = std::chrono::steady_clock;
@@ -5015,6 +5031,9 @@ static void nxFramePacingNote(bool print, unsigned draws)
     printf("[t5-gl] frame pacing: %.1f ms average, worst %.1f ms (%u draws, %u programs linked, %u from cache), "
            "%u frames over 33 ms, %u over 50 ms (of %u)\n",
            sum / frames, worst, worstDraws, worstLinks, worstBin, over33, over50, frames);
+#ifdef T5_GL_ANDROID
+    nxqReport(frames);
+#endif
     sum = worst = 0;
     frames = over33 = over50 = 0;
 }
@@ -5843,7 +5862,13 @@ IDirect3D9 *Direct3DCreate9(UINT)
 // The renderer's entry points for the D3D9 bridge: it forwards every facade call here when T5_RENDERER=gl.
 extern "C" void *T5GL_Direct3DCreate9(unsigned sdkVersion) { return Direct3DCreate9(sdkVersion); }
 extern "C" unsigned int t5gl_AddRef(void *self) { return ((IUnknown9Like *)self)->AddRef(); }
-extern "C" unsigned int t5gl_Release(void *self) { return ((IUnknown9Like *)self)->Release(); }
+#include "nx_gl_thread.inc"
+extern "C" unsigned int t5gl_Release(void *self)
+{
+    if (nxqUse())
+        return nxqRelease(self);
+    return ((IUnknown9Like *)self)->Release();
+}
 #include "d3d9_gl_thunks.inc"
 #endif
 
@@ -7402,6 +7427,9 @@ static void nxBufferLockRange(NxBuffer *b, UINT offset, UINT size, DWORD flags)
 
 HRESULT IDirect3DVertexBuffer9::Lock(UINT offset, UINT size, void **data, DWORD flags)
 {
+#ifdef T5_GL_ANDROID
+    nxqFenceFor((NxBuffer *)this, flags);   // GL worker thread: bytes a queued draw may still send
+#endif
     // An append (NOOVERWRITE) leaves what a held draw reads untouched: keep it held.
     if (!(flags & D3DLOCK_NOOVERWRITE) || (flags & D3DLOCK_DISCARD))
         nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
@@ -7429,6 +7457,9 @@ HRESULT IDirect3DVertexBuffer9::GetDesc(D3DVERTEXBUFFER_DESC *desc)
 
 HRESULT IDirect3DIndexBuffer9::Lock(UINT offset, UINT size, void **data, DWORD flags)
 {
+#ifdef T5_GL_ANDROID
+    nxqFenceFor((NxBuffer *)this, flags);   // GL worker thread: bytes a queued draw may still send
+#endif
     // An append (NOOVERWRITE) leaves what a held draw reads untouched: keep it held.
     if (!(flags & D3DLOCK_NOOVERWRITE) || (flags & D3DLOCK_DISCARD))
         nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
