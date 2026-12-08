@@ -126,6 +126,33 @@ public class LauncherActivity extends Activity {
     }
 
     /** Il gioco ha chiesto di ripartire per la mappa successiva: si aspetta che il suo processo sia finito e lo si riapre. */
+    /** 0.20: the game is still running in the background (the player pressed Home and then the app icon,
+     *  which opens this task): bring the game back instead of showing the launcher and a crash report. */
+    private boolean resumeBackgroundGame() {
+        File bg = T5Settings.background(this);
+        if (!bg.exists())
+            return false;
+        boolean alive = false;
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am != null && am.getRunningAppProcesses() != null)
+            for (ActivityManager.RunningAppProcessInfo p : am.getRunningAppProcesses())
+                if (p.processName != null && p.processName.endsWith(":game"))
+                    alive = true;
+        if (!alive) {
+            bg.delete();   // Android closed it in the background
+            return false;
+        }
+        Intent i = new Intent(this, GameActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        try {
+            startActivity(i);
+            return true;
+        } catch (Exception e) {
+            android.util.Log.w("T5Jool", "resume game: " + e);
+            return false;
+        }
+    }
+
     private void relaunchWhenGameExited(String cmd, int tries) {
         boolean alive = false;
         ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
@@ -166,6 +193,8 @@ public class LauncherActivity extends Activity {
             return;
         }
         if (launchRequestedMap())
+            return;
+        if (resumeBackgroundGame())
             return;
         checkPreviousCrash();
         if (mInMapping)

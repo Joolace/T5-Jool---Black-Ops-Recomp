@@ -182,6 +182,11 @@ final class T5Settings {
         return new File(ctx.getFilesDir(), "game_running");
     }
 
+    /** 0.20: the game is alive but in the background (Home, another app): written in GameActivity.onStop */
+    static File background(Context ctx) {
+        return new File(ctx.getFilesDir(), "game_background");
+    }
+
     /** written by the game when Vulkan (DXVK) could not create its device: the launcher then offers OpenGL ES */
     static File vulkanFailed(Context ctx) {
         return new File(ctx.getFilesDir(), "vulkan_failed");

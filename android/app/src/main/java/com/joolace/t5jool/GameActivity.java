@@ -152,8 +152,25 @@ public class GameActivity extends SDLActivity {
     public void onBackPressed() {
     }
 
+    /** 0.20: Home or another app. The game keeps running behind (paused by SDL); the app icon opens the
+     *  launcher's task, which sees this file and brings the game back instead of reporting a crash. */
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!isFinishing()) {
+            try { new FileOutputStream(T5Settings.background(this)).close(); } catch (Exception e) { }
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        T5Settings.background(this).delete();
+    }
+
     @Override
     protected void onDestroy() {
+        T5Settings.background(this).delete();
         try { if (mLanLock != null) mLanLock.release(); } catch (Exception e) { }
         super.onDestroy();
         // il motore non si puo' riavviare nello stesso processo
