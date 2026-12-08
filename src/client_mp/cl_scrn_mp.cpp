@@ -906,7 +906,9 @@ LABEL_31:
             if (CL_GetLocalClientConnectionState(localClientNum) == CA_ACTIVE && !Key_IsCatcherActive(localClientNum, 0x11))
             {
 #ifdef T5_TOUCH
-                const bool touchButton = Dvar_GetBool("bo1_touch");
+                // T5Jool: with a controller in use the touch controls hide, and the JOOL button with them
+                // (the menu opens by holding L3 + R3); touching the screen brings both back
+                const bool touchButton = Dvar_GetBool("bo1_touch") && !BO1Touch_HiddenForPad();
 #else
                 const bool touchButton = false;
 #endif

@@ -14,10 +14,12 @@ bool BO1Touch_DropTouchMouse(const SDL_Event *e);  // true: ignore this mouse ev
 bool BO1Touch_GetPad(struct _XINPUT_GAMEPAD *pad); // the virtual pad; false: controls off
 void BO1Touch_FlushLook();                         // once a frame, before the mouse is read: the smoothed touch aim
 void BO1Touch_PhysicalPadUsed();                   // a real pad is in use: hide the controls
+bool BO1Touch_HiddenForPad();                      // the controls are hidden because a real pad is in use
 #else
 inline bool BO1Touch_HandleEvent(const SDL_Event *) { return false; }
 inline bool BO1Touch_DropTouchMouse(const SDL_Event *) { return false; }
 inline bool BO1Touch_GetPad(struct _XINPUT_GAMEPAD *) { return false; }
 inline void BO1Touch_FlushLook() {}
 inline void BO1Touch_PhysicalPadUsed() {}
+inline bool BO1Touch_HiddenForPad() { return false; }
 #endif

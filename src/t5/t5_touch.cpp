@@ -1098,6 +1098,11 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
     return true;
 }
 
+bool BO1Touch_HiddenForPad()
+{
+    return s_hidden;
+}
+
 void BO1Touch_PhysicalPadUsed()
 {
     if (!bo1_touch_autohide || bo1_touch_autohide->current.enabled)
