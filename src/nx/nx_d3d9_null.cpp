@@ -4917,7 +4917,7 @@ static void nxMergeCensus(GLenum mode, INT base, unsigned start, unsigned count)
 // have changed in between (every other device and resource call issues the held draw first), so the
 // two become one glDrawElements. About a third of a Kino der Toten frame (5000-7000 draws) joins the
 // draw before it. T5_GL_MERGE=0 turns it off.
-static struct { GLenum mode, idxType; UINT idxSize, start; GLsizei count; INT base; bool valid; } s_drawPending;
+static struct { GLenum mode, idxType; UINT idxSize, start; GLsizei count; INT base; bool valid; GLuint ib; } s_drawPending;
 static unsigned long long s_mergeJoined;
 static bool nxMergeEnabled(void)
 {
@@ -4936,6 +4936,10 @@ static void nxDrawFlushPending(void)
         return;
     s_drawPending.valid = false;
     NxProfScope prof(NXP_DRAW_CALL);
+    // The index buffer binding belongs to the vertex array, and an Unlock of another index buffer
+    // while this draw was held (an append, which does not issue it) binds that one to upload it:
+    // the held draw then read someone else's indices (glow's bloom passes drew streaks on GL).
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s_drawPending.ib);
     glDrawElementsBaseVertex(s_drawPending.mode, s_drawPending.count, s_drawPending.idxType,
                              (const void *)(uintptr_t)(s_drawPending.start * s_drawPending.idxSize),
                              s_drawPending.base);
@@ -5230,7 +5234,7 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
     bool checkErrors = nxGlFullReport() && (s_nSwapPresent % 60) == 0;
     if (checkErrors) { NxProfScope p(NXP_GETERROR); glGetError(); }   // clear anything stale
     if (nxMergeEnabled() && !checkErrors && !s_traceThisFrame && (mode == GL_TRIANGLES || mode == GL_LINES)) {
-        s_drawPending = {mode, idxType, idxSize, startIndex, count, baseVertexIndex, true};
+        s_drawPending = {mode, idxType, idxSize, startIndex, count, baseVertexIndex, true, ib->glName};
     } else {
     NxProfScope prof(NXP_DRAW_CALL);
     glDrawElementsBaseVertex(mode, count, idxType,
