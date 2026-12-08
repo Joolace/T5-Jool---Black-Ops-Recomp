@@ -1297,7 +1297,7 @@ public class LauncherActivity extends Activity {
         section("MODS", "Community mods and custom maps made with the Black Ops mod tools");
         card("Install a mod or custom map", "From a .zip you downloaded, its .ff files or an extracted folder",
             "Pick", chevron(), v -> pickModSource());
-        toggle("Jool Menu (mod menu)", "Built-in mod. On: open it with L3 + R3 or the JOOL touch button, only in your own games "
+        toggle("Jool Menu (mod menu)", "Built-in mod. On: open it by holding L3 + R3 on a controller or with the JOOL touch button, only in your own games "
             + "(solo, as host, campaign, Multiplayer vs bots). Off: not installed, nothing in the game",
             mSettings.modMenu, v -> mSettings.modMenu = v != 0);
         toggle("Split-screen (experimental)", "Two players on one screen in Zombies, for a TV: connect two controllers, "

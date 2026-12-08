@@ -2,7 +2,7 @@
 // (solo, campaign, offline bots, or the host of a co-op / LAN / online game). On someone else's
 // server it stays closed: the server is not ours to change.
 //
-// Opens with L3 + R3 on a controller (never from touch buttons), or the JOOL button of the touch controls. Pad: up/down move,
+// Opens by holding L3 + R3 on a controller for 600 ms (never from touch buttons), or the JOOL button of the touch controls. Pad: up/down move,
 // left/right change a value, A selects, B goes back. Touch: tap a row.
 //
 // Everything runs on the main thread, between frames, straight on the server's entities.
@@ -498,11 +498,29 @@ void T5_ModMenu_Pad(XINPUT_GAMEPAD *g, unsigned short touchButtons)
     // T5Jool: only a controller's own stick clicks open the menu. With touch, the stick pushed past its edge
     // sends L3 (sprint) and the knife button sends R3, so knifing while running opened it by accident;
     // touch players have the JOOL button.
+    // On a controller sprint is L3 and the knife is R3 too, so a quick knife while running is the same
+    // combo: both must be held together for 600 ms (a knife is a tap).
     static WORD s_prevPad;
-    const WORD pad = now & ~touchButtons, padPressed = pad & ~s_prevPad;
+    static unsigned s_comboSince;
+    static bool s_comboFired;
+    const WORD pad = now & ~touchButtons;
     s_prevPad = pad;
-    if ((pad & combo) == combo && (padPressed & combo))
-        T5_ModMenu_Toggle();
+    if ((pad & combo) == combo)
+    {
+        const unsigned t = static_cast<unsigned>(Sys_Milliseconds());
+        if (!s_comboSince)
+            s_comboSince = t ? t : 1;
+        else if (!s_comboFired && t - s_comboSince >= 600u)
+        {
+            s_comboFired = true;
+            T5_ModMenu_Toggle();
+        }
+    }
+    else
+    {
+        s_comboSince = 0;
+        s_comboFired = false;
+    }
     if (!s_open)
         return;
     if (pressed & XINPUT_GAMEPAD_DPAD_UP) --s_cursor;
@@ -714,7 +732,7 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     // footer: how to use it
     {
         const char *hint = touchButton ? "Tap a row to choose  -  tap JOOL to close"
-                                       : "A choose   B back   Left / Right change   L3 + R3 close";
+                                       : "A choose   B back   Left / Right change   hold L3 + R3 close";
         const float hsc = 0.6f * u;
         const float hw = (float)R_TextWidth(hint, 0x7FFFFFFF, font) * hsc;
         R_AddCmdDrawText((char *)hint, 0x7FFFFFFF, font, s_rowX + (s_rowW - hw) * 0.5f, s_rowY + rowsH + footH * 0.5f + 6.0f * u,
