@@ -3838,12 +3838,36 @@ void __cdecl RemoveVariableValue(scriptInstance_t inst, unsigned int parentId, u
     {
         __debugbreak();
     }
+#ifdef T5_POSIX
+    // T5Jool: mods made for Plutonium (Ambush, Stairway to Hell) clear fields in ways the original engine never
+    // did, and a bad parent or entry crashed here. Check what the original only asserted, and skip the
+    // clear: the field keeps its value, which a script can live with, instead of the game crashing.
+    if ( !index || index + 0x8000 >= 0x47FFEu || parentId + 1 >= 0x8000u )
+    {
+        static int reported;
+        if ( reported++ < 5 )
+            Com_Printf(23, "T5Jool script: skipped clearing a field (parent %u, index %u out of range)\n", parentId, index);
+        return;
+    }
+#endif
     id = gScrVarGlob[inst].variableList[index + 0x8000].hash.id;
     if ( !id
         && !Assert_MyHandler("C:\\projects_pc\\cod\\codsrc\\src\\clientscript\\cscr_variable.cpp", 2722, 0, "%s", "id") )
     {
         __debugbreak();
     }
+#ifdef T5_POSIX
+    {
+        const unsigned status = id + 0x8000 < 0x47FFEu ? gScrVarGlob[inst].variableList[id + 0x8000].w.status & 0x60 : 0;
+        if ( !id || (status != 0x20 && status != 0x40) )
+        {
+            static int reported;
+            if ( reported++ < 5 )
+                Com_Printf(23, "T5Jool script: skipped clearing a field (parent %u, index %u, entry %u not in use)\n", parentId, index, id);
+            return;
+        }
+    }
+#endif
     MakeVariableExternal(inst, index, &gScrVarGlob[inst].variableList[parentId + 1]);
     FreeChildValue(inst, parentId, id);
 }
