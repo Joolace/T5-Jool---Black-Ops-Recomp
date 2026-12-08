@@ -381,6 +381,8 @@ void PatchEntry(menuDef_t *menu)
 // --- T5Jool: custom maps of all mods ------------------------------------------------------------
 struct CustomMap { std::string mod, map, label; };
 std::vector<CustomMap> customMaps;
+bool customSplit = false;   // T5Jool: the Custom Maps list was opened from the LAN menu's split-screen row
+bool CurrentMod(const std::string &mod);
 Menu customMenu;
 bool customRegistered = false;
 std::string customNotice;
@@ -425,6 +427,8 @@ void ScanCustomMaps()
         }
         closedir(files);
         if (!hasMod) continue;
+        // split-screen can only start on the mod already running (a mod change restarts the game)
+        if (customSplit && !CurrentMod(mod)) continue;
         for (auto &map : maps)
             customMaps.push_back({mod, map, mod + "  -  " + map});
     }
@@ -485,6 +489,19 @@ void LaunchCustomMap(const CustomMap &entry)
 {
     Com_Printf(0, "T5Jool custom maps: '%s' of mod '%s' (running mod '%s')\n", entry.map.c_str(), entry.mod.c_str(),
                Dvar_GetString("fs_game"));
+#ifdef KISAK_EXPERIMENTAL_SPLITSCREEN
+    if (customSplit && CurrentMod(entry.mod))
+    {
+        // T5Jool: two players on this screen, on the running mod's map
+        customSplit = false;
+        Menus_CloseAll(0, &UI_GetInfo(0)->uiDC);
+        CancelHostSelection();
+        CL_SplitScreenResetSession();
+        if (!CL_SplitScreenStartMap(entry.map.c_str()))
+            Com_Printf(0, "T5Jool custom maps: split-screen cannot start '%s'\n", entry.map.c_str());
+        return;
+    }
+#endif
     if (CurrentMod(entry.mod))
     {
         // as Solo does: a local, non-online Zombies game owned by this controller
@@ -524,10 +541,12 @@ void T5_CustomMapsOpen(UiContext *dc)
     if (!customRegistered && dc->menuCount + 1 > int(sizeof(dc->Menus) / sizeof(dc->Menus[0]))) return;
     ScanCustomMaps();
     customMenu.owned.clear(); customMenu.items.clear(); customNames.clear();
-    Panel(customMenu, source, customMenuName, "CUSTOM MAPS");
+    Panel(customMenu, source, customMenuName, customSplit ? "SPLIT-SCREEN: CUSTOM MAP" : "CUSTOM MAPS");
     if (customMaps.empty())
     {
-        customNotice = "No custom maps found. Put a map's mod in mods/<name>/ (mod.ff and the map's .ff).";
+        customNotice = customSplit
+            ? "Start the mod first (Mods menu), then come back here: split-screen uses the maps of the mod that is running."
+            : "No custom maps found. Put a map's mod in mods/<name>/ (mod.ff and the map's .ff).";
         Control(customMenu, text, "t5jool_custom_notice", customNotice.c_str(), 48, 96, 544, 56, 1)
             .item.window.staticFlags |= 0x800000;
     }
@@ -569,12 +588,16 @@ void T5_LanMenuOpen(UiContext *dc)
     Control(lanMenu, text, "t5jool_lan_host", "HOST A LAN GAME", 48, 96, 544, 28);
     Control(lanMenu, text, "t5jool_lan_find", "FIND LAN GAMES", 48, 130, 544, 28);
     const bool split = !std::strcmp(Dvar_GetString("bo1_splitscreen"), "1");
+    const char *game = Dvar_GetString("fs_game");
+    const bool splitCustom = split && game && *game;
     if (split)
         Control(lanMenu, text, "t5jool_lan_split", "SPLIT-SCREEN (2 CONTROLLERS)", 48, 164, 544, 28);
+    if (splitCustom)
+        Control(lanMenu, text, "t5jool_lan_split_custom", "SPLIT-SCREEN ON A CUSTOM MAP", 48, 198, 544, 28);
     Control(lanMenu, text, "t5jool_lan_notice",
             split ? "LAN: friends on the same Wi-Fi or hotspot, same T5Jool version. Split-screen: two players on this screen."
                   : "Play with friends on the same Wi-Fi or hotspot, no internet needed. Everyone needs the same T5Jool version.",
-            48, split ? 214 : 180, 544, 56, 1).item.window.staticFlags |= 0x800000;
+            48, splitCustom ? 248 : split ? 214 : 180, 544, 56, 1).item.window.staticFlags |= 0x800000;
     Control(lanMenu, text, "directory_back", "@MENU_BACK", 500, 434, 108, 28);
     lanMenu.open.action = "setFocus t5jool_lan_host ;";
     Finish(lanMenu);
@@ -773,6 +796,7 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
     }
     if (Named(menu, customMenuName) && (Named(event, "onESC") || (action && Named(name, "directory_back"))))
     {
+        customSplit = false;
         Menus_CloseByName(0, dc, customMenuName); return true;
     }
     if (Named(menu, lanMenuName) && (Named(event, "onESC") || (action && Named(name, "directory_back"))))
@@ -780,7 +804,7 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
         Menus_CloseByName(0, dc, lanMenuName); return true;
     }
     if (!action) return false;
-    if (Named(menu, "main_online") && Named(name, customButtonName)) { T5_CustomMapsOpen(dc); return true; }
+    if (Named(menu, "main_online") && Named(name, customButtonName)) { customSplit = false; T5_CustomMapsOpen(dc); return true; }
     if (Named(menu, "main_online") && Named(name, lanButtonName)) { T5_LanMenuOpen(dc); return true; }
     if (Named(menu, lanMenuName) && Named(name, "t5jool_lan_host"))
     {
@@ -789,6 +813,14 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
         OpenHost(dc); return true;
     }
 #ifdef KISAK_EXPERIMENTAL_SPLITSCREEN
+    if (Named(menu, lanMenuName) && Named(name, "t5jool_lan_split_custom"))
+    {
+        CancelHostSelection();
+        Menus_CloseByName(0, dc, lanMenuName);
+        customSplit = true;
+        T5_CustomMapsOpen(dc);
+        return true;
+    }
     if (Named(menu, lanMenuName) && Named(name, "t5jool_lan_split"))
     {
         CancelHostSelection();

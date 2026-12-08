@@ -48,7 +48,9 @@ bool CL_SplitScreenCanStartMap(const char *map)
         if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_'))
             return false;
 #ifdef KISAK_SP
-    if (!Com_IsZombieMap(map)) return false;
+    // T5Jool: a custom map of the running mod (Kowloon, Five...) may have any name
+    const char *game = Dvar_GetString("fs_game");
+    if (!Com_IsZombieMap(map) && !(game && *game)) return false;
 #else
     if (std::strncmp(map, "mp_", 3)) return false;
 #endif
