@@ -7077,9 +7077,17 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
         s_boundFbo = ~0u;
     }
 
-    if (!s_glFlushDvar)
-        s_glFlushDvar = _Dvar_RegisterInt("nx_glflush", 64, 0, 100000, 0,
+    if (!s_glFlushDvar) {
+        // Mali and PowerVR are tilers whose drivers end the render pass at a glFlush: every flush
+        // writes the tiles out and reads them back, ~30-40 times a frame, which cost Mali phones
+        // frame rate and gave them 100-200 ms stalls with no shader builds behind them.
+        const char *gpu = (const char *)glGetString(GL_RENDERER);
+        const bool tiler = gpu && (strstr(gpu, "Mali") || strstr(gpu, "PowerVR") || strstr(gpu, "IMG"));
+        s_glFlushDvar = _Dvar_RegisterInt("nx_glflush", tiler ? 0 : 64, 0, 100000, 0,
                                           "glFlush every N draws so the GPU starts before the swap (0: off)");
+        printf("[nx-gl] mid-frame glFlush every %d draws (%s)\n", s_glFlushDvar->current.integer,
+               gpu ? gpu : "unknown GPU");
+    }
     s_drawsSinceFlush = 0;
     const int swapInterval = (flags & D3DPRESENT_FORCEIMMEDIATE) ? 0 : 1;
     if (swapInterval != s_vsyncApplied && eglSwapInterval(s_display, swapInterval)) {
