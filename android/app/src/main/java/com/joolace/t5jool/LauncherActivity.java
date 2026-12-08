@@ -520,7 +520,7 @@ public class LauncherActivity extends Activity {
         String latest = updatePrefs().getString("latestTag", "0");
         boolean updateReady = compareVersions(latest, versionName()) > 0;
         right.addView(infoCard(0, updateReady ? "UPDATE AVAILABLE" : "VERSION",
-            updateReady ? latest.replaceFirst("^v", "") + " is out: tap to update"
+            updateReady ? latest.replaceAll("^.*?(\\d+(?:\\.\\d+)*).*$", "$1") + " is out: tap to update"
                         : versionName() + " · " + BuildConfig.CPU_VARIANT.toUpperCase(Locale.US),
             updateReady ? WARN_AMBER : ACCENT, v -> { if (updateReady) checkUpdates(true); else openSettings(CATEGORIES.length - 1); }),
             infoLp());
@@ -3075,17 +3075,37 @@ public class LauncherActivity extends Activity {
     }
 
     /** confronto di versioni "0.1-alpha", "0.2-beta2", "1.0": numeri, poi alpha < beta < rc < finale */
+    /** 0.20: compares "0.19-alpha" with GitHub tags in any form ("alpha-v0.20", "v0.20-alpha", "0.20"):
+     *  the first dotted number is the version, alpha/beta/rc anywhere is the stage. The tags are "alpha-v0.20",
+     *  which the old split on "-" read as version 0, so no update was ever found. */
     static int compareVersions(String a, String b) {
-        a = a.replaceFirst("^[vV]", "").toLowerCase(Locale.US);
-        b = b.replaceFirst("^[vV]", "").toLowerCase(Locale.US);
-        String[] pa = a.split("-", 2), pb = b.split("-", 2);
-        String[] na = pa[0].split("\\."), nb = pb[0].split("\\.");
+        int[] na = versionNumbers(a), nb = versionNumbers(b);
         for (int i = 0; i < Math.max(na.length, nb.length); ++i) {
-            int x = i < na.length ? parseIntSafe(na[i]) : 0, y = i < nb.length ? parseIntSafe(nb[i]) : 0;
+            int x = i < na.length ? na[i] : 0, y = i < nb.length ? nb[i] : 0;
             if (x != y)
                 return Integer.compare(x, y);
         }
-        return Integer.compare(suffixRank(pa.length > 1 ? pa[1] : ""), suffixRank(pb.length > 1 ? pb[1] : ""));
+        return Integer.compare(stageRank(a), stageRank(b));
+    }
+
+    private static int[] versionNumbers(String v) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+(?:\\.\\d+)*").matcher(v == null ? "" : v);
+        if (!m.find())
+            return new int[0];
+        String[] parts = m.group().split("\\.");
+        int[] n = new int[parts.length];
+        for (int i = 0; i < parts.length; ++i)
+            n[i] = parseIntSafe(parts[i]);
+        return n;
+    }
+
+    private static int stageRank(String v) {
+        String s = v == null ? "" : v.toLowerCase(Locale.US);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(alpha|beta|rc)[.\\-_]?(\\d*)").matcher(s);
+        if (!m.find())
+            return 3000;   // a plain release
+        int n = m.group(2).isEmpty() ? 0 : parseIntSafe(m.group(2));
+        return m.group(1).equals("rc") ? 2000 + n : m.group(1).equals("beta") ? 1000 + n : n;
     }
 
     private static int parseIntSafe(String s) {
@@ -3094,17 +3114,6 @@ public class LauncherActivity extends Activity {
         } catch (Exception e) {
             return 0;
         }
-    }
-
-    private static int suffixRank(String s) {
-        int n = parseIntSafe(s); // alpha2 -> 2
-        if (s.isEmpty())
-            return 3000;
-        if (s.startsWith("rc"))
-            return 2000 + n;
-        if (s.startsWith("beta"))
-            return 1000 + n;
-        return n; // alpha
     }
 
     /** la CPU ha le istruzioni della variante "v8.2" (-march=armv8.2-a+fp16+dotprod+rcpc): atomics, asimdhp, asimddp, lrcpc */
