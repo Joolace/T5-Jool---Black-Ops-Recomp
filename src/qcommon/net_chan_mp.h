@@ -89,9 +89,13 @@ struct loopmsg_t // sizeof=0x4F8
     int port;
 };
 
-struct loopback_t // sizeof=0x4F88
+// T5Jool: 128 packets instead of 16. A full snapshot of a busy scene (Payback's helicopter section after a
+// checkpoint restore) is split into more than 16 fragments; the queue overwrote the oldest before the client
+// read them, so the snapshot only came together after many resends and the game froze for 5 to 15 seconds.
+#define T5_LOOPBACK_PACKETS 128
+struct loopback_t // sizeof=0x4F88 (16 packets in the original)
 {                                       // XREF: .data:loopbacks/r
-    loopmsg_t msgs[16];
+    loopmsg_t msgs[T5_LOOPBACK_PACKETS];
     volatile unsigned int get;
     volatile unsigned int send;
 };
