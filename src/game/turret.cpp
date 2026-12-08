@@ -1482,6 +1482,28 @@ void __cdecl turret_think_auto_nonai(gentity_s *self)
     {
         __debugbreak();
     }
+#ifdef KISAK_SP
+    // Retail SP has no "sentry"/"tow" turret types: an auto_nonai turret always
+    // hunts sentients. Our shared turret code only did that for MP sentry
+    // turrets (flag 0x10000), so zombie auto turrets bought in custom maps
+    // turned but never picked a target or fired.
+    if ( (turretInfo->flags & 0x30000) == 0 )
+    {
+        // A zombie auto turret spawned without SetTurretTeam is on no side and
+        // would have no enemies: on zombie maps make it fight the zombies.
+        if ( turretInfo->eTeam == TEAM_FREE && Com_IsZombieMap(Dvar_GetString("mapname")) )
+            turretInfo->eTeam = TEAM_ALLIES;
+        static int s_logged;
+        if ( s_logged < 4 )
+        {
+            ++s_logged;
+            Com_Printf(15, "T5Jool turret: auto turret %d hunting (team %d, range %.0f)\n",
+                       self->s.number, (int)turretInfo->eTeam, sqrtf(turretInfo->maxRangeSquared));
+        }
+        turret_target_sentient(self, turretInfo);
+        return;
+    }
+#endif
     if ( (turretInfo->flags & 0x10000) != 0 )
         turret_target_sentient(self, turretInfo);
     if ( (turretInfo->flags & 0x20000) != 0 )
