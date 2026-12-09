@@ -2129,8 +2129,14 @@ static float s_cacheDepth[2] = { -1.0f, -1.0f };
 static int s_cacheScissorOn = -1;
 static GLint s_cacheScissor[4] = { -1, -1, -1, -1 };
 
+// T5Jool: the draw framebuffer GL has bound (~0u: not known), and the last target nxGlFbo answered, so
+// a draw to the same target as the one before neither searches the framebuffer list nor binds again:
+// that was ~0.5 us a draw on Mali (target 1.46 ms at 2800 draws).
+static GLuint s_glDrawFbo = ~0u;
+static struct { const void *color, *depth; GLuint name; bool complete, valid; } s_lastFbo;
 static void nxGlStateUnknown(void)
 {
+    s_glDrawFbo = ~0u;
     s_cacheProgram = ~0u;
     s_cacheViewport[0] = s_cacheViewport[2] = -1;
     s_cacheDepth[0] = -1.0f;
@@ -3418,6 +3424,9 @@ static void nxDescribeSurface(const NxSurface *s, char *buf, size_t size)
 
 static void nxGlFboDelete(unsigned i)
 {
+    s_lastFbo.valid = false;
+    if (s_fbos[i].name == s_glDrawFbo)
+        s_glDrawFbo = ~0u;
     if (s_fbos[i].name && s_glReady && nxGlAcquire())
         glDeleteFramebuffers(1, &s_fbos[i].name);
     memmove(&s_fbos[i], &s_fbos[i + 1], (s_nFbos - i - 1) * sizeof(s_fbos[0]));
@@ -3462,6 +3471,13 @@ static bool nxGlSurfaceTarget(NxSurface *s, GLenum *texTarget, GLuint *name,
 // Leaves GL_FRAMEBUFFER bound to it.
 static NxFboRef nxGlFbo(const NxSurface *color, const NxSurface *depth)
 {
+    if (s_lastFbo.valid && s_lastFbo.color == color && s_lastFbo.depth == depth) {
+        if (s_glDrawFbo != s_lastFbo.name) {
+            glBindFramebuffer(GL_FRAMEBUFFER, s_lastFbo.name);
+            s_glDrawFbo = s_lastFbo.name;
+        }
+        return NxFboRef{ s_lastFbo.name, s_lastFbo.complete };
+    }
     for (unsigned i = 0; i < s_nFbos; ++i) {
         if (s_fbos[i].color != color || s_fbos[i].depth != depth)
             continue;
@@ -3469,6 +3485,8 @@ static NxFboRef nxGlFbo(const NxSurface *color, const NxSurface *depth)
         memmove(&s_fbos[i], &s_fbos[i + 1], (s_nFbos - i - 1) * sizeof(s_fbos[0]));
         s_fbos[s_nFbos - 1] = hit;
         glBindFramebuffer(GL_FRAMEBUFFER, hit.name);
+        s_glDrawFbo = hit.name;
+        s_lastFbo = { color, depth, hit.name, hit.complete, true };
         return NxFboRef{ hit.name, hit.complete };
     }
     if (s_nFbos == NX_MAX_FBOS) {
@@ -3479,6 +3497,8 @@ static NxFboRef nxGlFbo(const NxSurface *color, const NxSurface *depth)
     NxFbo f = { color, depth, 0, false };
     glGenFramebuffers(1, &f.name);
     glBindFramebuffer(GL_FRAMEBUFFER, f.name);
+    s_glDrawFbo = f.name;
+    s_lastFbo.valid = false;   // set once it is in the list, below
     bool attached = true;
     GLenum texTarget, attachment;
     GLuint tex;
@@ -3515,6 +3535,7 @@ static NxFboRef nxGlFbo(const NxSurface *color, const NxSurface *depth)
         fflush(stdout);
     }
     s_fbos[s_nFbos++] = f;
+    s_lastFbo = { color, depth, f.name, f.complete, true };
     return NxFboRef{ f.name, f.complete };
 }
 
@@ -6568,6 +6589,7 @@ HRESULT IDirect3DDevice9::StretchRect(IDirect3DSurface9 *srcSurface, const RECT 
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, rf.name);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, df.name);
+    s_glDrawFbo = df.name;
     // A blit is clipped by the scissor, and the last draw may have left one.
     glDisable(GL_SCISSOR_TEST);
     nxGlStateUnknown();
@@ -7283,6 +7305,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
         if (f.complete) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, f.name);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            s_glDrawFbo = 0;
             glDisable(GL_SCISSOR_TEST);
             nxGlStateUnknown();
             bool sameSize = (EGLint)bb->width == sw && (EGLint)bb->height == sh;

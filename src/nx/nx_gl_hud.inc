@@ -298,6 +298,7 @@ static void nxHudDraw(EGLint sw, EGLint sh)
     glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &eqA);
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    s_glDrawFbo = 0;
     glViewport(0, 0, sw, sh);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);

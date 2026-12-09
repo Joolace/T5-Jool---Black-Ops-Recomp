@@ -120,6 +120,7 @@ static bool nxUpscaleDraw(NxSurface *bb, EGLint sw, EGLint sh)
     glGetIntegerv(GL_VIEWPORT, vp);
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    s_glDrawFbo = 0;
     glViewport(0, 0, sw, sh);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
