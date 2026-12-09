@@ -44,6 +44,9 @@ static std::atomic<uint64_t> s_nxqLastPresent{0};
 // For the report: how often the engine had to wait, and for what.
 static std::atomic<unsigned> s_nxqSyncCalls{0}, s_nxqFences{0}, s_nxqPresentWaits{0};
 static std::atomic<uint64_t> s_nxqWaitTicks{0};
+static bool s_nxqProfOn;              // T5_GL_PROFILE=1: time every command (two clock reads each)
+static unsigned s_nxqConstSkipped;    // repeated constant writes dropped (engine's thread)
+static unsigned s_nxqBindSkipped;     // repeated texture / stream / index bindings dropped
 
 static thread_local bool t_nxqIsWorker;
 
@@ -76,6 +79,8 @@ static void nxqInit(void)
         }).detach();
         while (!started.load(std::memory_order_acquire))
             std::this_thread::yield();
+        const char *prof = getenv("T5_GL_PROFILE");
+        s_nxqProfOn = prof && prof[0] == '1';
         s_nxqEnabled = true;
         printf("[t5-gl] GL worker thread: on (thread id %u), %u MB command ring\n", s_nxqThread,
                (unsigned)(NXQ_RING_BYTES >> 20));
@@ -201,11 +206,15 @@ static void nxqWorkerMain(void)
             const NxqHeader *h = (const NxqHeader *)(s_nxqRing + r % NXQ_RING_BYTES);
             const uint64_t size = h->size;
             if (h->fn) {
-                const uint64_t t0 = armGetSystemTick();
-                h->fn((const uint8_t *)h + sizeof(NxqHeader));
-                const uint64_t dt = armGetSystemTick() - t0;
-                s_nxqBusyTicks += dt;
-                nxqProfNote(h->tag, dt);
+                if (s_nxqProfOn) {
+                    const uint64_t t0 = armGetSystemTick();
+                    h->fn((const uint8_t *)h + sizeof(NxqHeader));
+                    const uint64_t dt = armGetSystemTick() - t0;
+                    s_nxqBusyTicks += dt;
+                    nxqProfNote(h->tag, dt);
+                } else {
+                    h->fn((const uint8_t *)h + sizeof(NxqHeader));
+                }
                 s_nxqDone.fetch_add(1, std::memory_order_release);
             }
             r += size;
@@ -218,6 +227,7 @@ static void nxqWorkerMain(void)
     }
 }
 
+static void nxqForgetState(void);   // the producer's mirrors, below
 // Run f on the worker and wait for it (and for everything queued before it).
 template <class F> static auto nxqSync(F f) -> decltype(f())
 {
@@ -229,6 +239,7 @@ template <class F> static auto nxqSync(F f) -> decltype(f())
         typename std::conditional<std::is_void<R>::value, char, R>::type r;
     } ctx{&f, {}};
     Ctx *pc = &ctx;
+    nxqForgetState();
     const uint64_t t = nxqPush(+[](const uint8_t *p) {
         Ctx *c = *(Ctx *const *)p;
         if constexpr (std::is_void<R>::value)
@@ -278,8 +289,17 @@ static void nxqReport(unsigned frames)
            "%.1f fences, %.1f frame-ahead waits per frame)\n",
            (double)armTicksToNs(ticks) / 1e6 / frames, (double)syncs / frames, (double)fences / frames,
            (double)presents / frames);
+    printf("[t5-gl] GL thread: dropped per frame as repeats: %.0f shader constant writes, %.0f texture, "
+           "stream and index buffer bindings\n", (double)s_nxqConstSkipped / frames, (double)s_nxqBindSkipped / frames);
+    s_nxqConstSkipped = s_nxqBindSkipped = 0;
     // The worker: where its frame goes. A Present's time holds the swap and the frame's report.
     const double perFrame = 1e6 * frames;
+    if (!s_nxqProfOn) {
+        printf("[t5-gl] GL worker: %.2f ms per frame idle (T5_GL_PROFILE=1 for the time by command)\n",
+               (double)armTicksToNs(s_nxqIdleTicks) / perFrame);
+        s_nxqIdleTicks = 0;
+        return;
+    }
     printf("[t5-gl] GL worker: %.2f ms per frame running commands, %.2f ms idle\n",
            (double)armTicksToNs(s_nxqBusyTicks) / perFrame, (double)armTicksToNs(s_nxqIdleTicks) / perFrame);
     NxqProf top[48];
@@ -305,8 +325,45 @@ extern "C" HRESULT t5gl_IDirect3DDevice9_SetDepthStencilSurface(IDirect3DDevice9
 { NXQ_SIMPLE(SetDepthStencilSurface, ds); }
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetRenderState(IDirect3DDevice9 *self, D3DRENDERSTATETYPE state, DWORD value)
 { NXQ_SIMPLE(SetRenderState, state, value); }
+// The engine sets the same texture, stream or index buffer again thousands of times a frame; each
+// one was a command, and issued the draw held for merging. The ones that change nothing stop here.
+// Anything run on the worker synchronously (Reset among them) forgets these (nxqForgetBindings).
+static IDirect3DBaseTexture9 *s_nxqTex[24];
+static bool s_nxqTexKnown[24];
+static struct { IDirect3DVertexBuffer9 *vb; UINT offset, stride; bool known; } s_nxqStream[16];
+static IDirect3DIndexBuffer9 *s_nxqIb;
+static bool s_nxqIbKnown;
+static void nxqForgetBindings(void)
+{
+    memset(s_nxqTexKnown, 0, sizeof s_nxqTexKnown);
+    for (auto &st : s_nxqStream)
+        st.known = false;
+    s_nxqIbKnown = false;
+}
+enum : DWORD { NXQ_VERTEX_SAMPLER0 = 257 };   // D3DVERTEXTEXTURESAMPLER0
+static int nxqTexSlot(DWORD stage)
+{
+    if (stage < 16)
+        return (int)stage;
+    if (stage >= NXQ_VERTEX_SAMPLER0 && stage < NXQ_VERTEX_SAMPLER0 + 4)
+        return 16 + (int)(stage - NXQ_VERTEX_SAMPLER0);
+    return -1;
+}
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetTexture(IDirect3DDevice9 *self, DWORD stage, IDirect3DBaseTexture9 *texture)
-{ NXQ_SIMPLE(SetTexture, stage, texture); }
+{
+    if (nxqUse()) {
+        const int slot = nxqTexSlot(stage);
+        if (slot >= 0) {
+            if (s_nxqTexKnown[slot] && s_nxqTex[slot] == texture) {
+                ++s_nxqBindSkipped;
+                return D3D_OK;
+            }
+            s_nxqTex[slot] = texture;
+            s_nxqTexKnown[slot] = true;
+        }
+    }
+    NXQ_SIMPLE(SetTexture, stage, texture);
+}
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetTextureStageState(IDirect3DDevice9 *self, DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD value)
 { NXQ_SIMPLE(SetTextureStageState, stage, type, value); }
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetSamplerState(IDirect3DDevice9 *self, DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
@@ -325,14 +382,32 @@ extern "C" HRESULT t5gl_IDirect3DDevice9_SetPixelShader(IDirect3DDevice9 *self, 
 { NXQ_SIMPLE(SetPixelShader, shader); }
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetStreamSource(IDirect3DDevice9 *self, UINT stream, IDirect3DVertexBuffer9 *vb, UINT offset, UINT stride)
 {
-    if (vb && nxqUse())
-        ((NxBuffer *)vb)->nxqUsed = true;
+    if (nxqUse()) {
+        if (vb)
+            ((NxBuffer *)vb)->nxqUsed = true;
+        if (stream < 16) {
+            auto &st = s_nxqStream[stream];
+            if (st.known && st.vb == vb && st.offset == offset && st.stride == stride) {
+                ++s_nxqBindSkipped;
+                return D3D_OK;
+            }
+            st = {vb, offset, stride, true};
+        }
+    }
     NXQ_SIMPLE(SetStreamSource, stream, vb, offset, stride);
 }
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetIndices(IDirect3DDevice9 *self, IDirect3DIndexBuffer9 *ib)
 {
-    if (ib && nxqUse())
-        ((NxBuffer *)ib)->nxqUsed = true;
+    if (nxqUse()) {
+        if (ib)
+            ((NxBuffer *)ib)->nxqUsed = true;
+        if (s_nxqIbKnown && s_nxqIb == ib) {
+            ++s_nxqBindSkipped;
+            return D3D_OK;
+        }
+        s_nxqIb = ib;
+        s_nxqIbKnown = true;
+    }
     NXQ_SIMPLE(SetIndices, ib);
 }
 extern "C" HRESULT t5gl_IDirect3DDevice9_BeginScene(IDirect3DDevice9 *self)
@@ -361,10 +436,45 @@ static void nxqConstants(IDirect3DDevice9 *self, bool pixel, UINT start, const f
             q.self->SetVertexShaderConstantF(q.start, d, q.count);
     }, &p, sizeof p, data, (size_t)count * 16);
 }
+// What the engine last sent, row by row, so a write of the same values is dropped before it is queued:
+// ~9800 constant writes a frame with shadows on, and each one also issued the draw held for merging.
+// A vertex write of four rows or more stays when it moves the matrix base (the built-in program and
+// the 2D detection read where the last matrix went).
+static float s_nxqVsMirror[NX_VS_CONST_ROWS][4], s_nxqPsMirror[NX_PS_CONST_ROWS][4];
+static bool s_nxqVsKnown[NX_VS_CONST_ROWS], s_nxqPsKnown[NX_PS_CONST_ROWS];
+static UINT s_nxqVsMatrixBase = ~0u;
+static bool nxqConstantsSame(float (*mirror)[4], bool *known, UINT rows, UINT start, const float *data, UINT count)
+{
+    if (start + count > rows)
+        return false;
+    bool same = true;
+    for (UINT i = 0; i < count; ++i) {
+        if (!known[start + i] || memcmp(mirror[start + i], data + i * 4, 16)) {
+            same = false;
+            memcpy(mirror[start + i], data + i * 4, 16);
+            known[start + i] = true;
+        }
+    }
+    return same;
+}
+static void nxqForgetState(void)
+{
+    nxqForgetBindings();
+    memset(s_nxqVsKnown, 0, sizeof s_nxqVsKnown);
+    memset(s_nxqPsKnown, 0, sizeof s_nxqPsKnown);
+    s_nxqVsMatrixBase = ~0u;
+}
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetVertexShaderConstantF(IDirect3DDevice9 *self, UINT start, const float *data, UINT count)
 {
     if (!nxqUse() || !data)
         return nxqSync([&] { return self->SetVertexShaderConstantF(start, data, count); });
+    const bool same = nxqConstantsSame(s_nxqVsMirror, s_nxqVsKnown, NX_VS_CONST_ROWS, start, data, count);
+    if (same && (count < 4 || start == s_nxqVsMatrixBase)) {
+        ++s_nxqConstSkipped;
+        return D3D_OK;
+    }
+    if (count >= 4)
+        s_nxqVsMatrixBase = start;
     nxqConstants(self, false, start, data, count);
     return D3D_OK;
 }
@@ -372,6 +482,10 @@ extern "C" HRESULT t5gl_IDirect3DDevice9_SetPixelShaderConstantF(IDirect3DDevice
 {
     if (!nxqUse() || !data)
         return nxqSync([&] { return self->SetPixelShaderConstantF(start, data, count); });
+    if (nxqConstantsSame(s_nxqPsMirror, s_nxqPsKnown, NX_PS_CONST_ROWS, start, data, count)) {
+        ++s_nxqConstSkipped;
+        return D3D_OK;
+    }
     nxqConstants(self, true, start, data, count);
     return D3D_OK;
 }
@@ -533,6 +647,9 @@ static unsigned nxqRelease(void *self)
     LONG r = __atomic_sub_fetch(&o->refCount, 1, __ATOMIC_SEQ_CST);
     if (r > 0)
         return (unsigned)r;
+    // Destroying it clears the worker's bindings to it: the engine's next SetTexture / stream / index
+    // buffer, even to a new object at the same address, must reach the worker.
+    nxqForgetBindings();
     nxqPush(+[](const uint8_t *b) {
         nxDrawFlushPending();   // a held draw may read this buffer
         nxDestroy(*(NxD3DObject *const *)b);
