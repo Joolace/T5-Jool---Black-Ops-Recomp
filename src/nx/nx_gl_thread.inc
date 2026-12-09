@@ -18,15 +18,18 @@
 #include <atomic>
 #include <condition_variable>
 #include <thread>
+#include <algorithm>
 #include <tuple>
 #include <type_traits>
 
 typedef void (*NxqFn)(const uint8_t *payload);
 struct NxqHeader {
-    NxqFn fn;      // nullptr: wrap to the start of the ring
-    uint64_t size; // the whole command, header included, a multiple of 16
+    NxqFn fn;        // nullptr: wrap to the start of the ring
+    uint64_t size;   // the whole command, header included, a multiple of 16
+    const char *tag; // what queued it, for the worker's profile
+    uint64_t pad;
 };
-static_assert(sizeof(NxqHeader) == 16, "the command header is 16 bytes");
+static_assert(sizeof(NxqHeader) == 32, "the command header is 32 bytes");
 
 enum : size_t { NXQ_RING_BYTES = 32u << 20 };
 static uint8_t *s_nxqRing;
@@ -47,6 +50,7 @@ static thread_local bool t_nxqIsWorker;
 static inline uint64_t nxqAlign16(uint64_t v) { return (v + 15) & ~(uint64_t)15; }
 
 static void nxqWorkerMain(void);
+#define nxqPush(...) nxqPushT(__func__, __VA_ARGS__)
 
 static void nxqInit(void)
 {
@@ -110,7 +114,7 @@ done:
 
 // Queue one command: fn runs on the worker with a pointer to a copy of `a` followed, 16 bytes
 // aligned, by a copy of `b`. Returns its ticket.
-static uint64_t nxqPush(NxqFn fn, const void *a, size_t alen, const void *b, size_t blen)
+static uint64_t nxqPushT(const char *tag, NxqFn fn, const void *a, size_t alen, const void *b, size_t blen)
 {
     const uint64_t need = nxqAlign16(sizeof(NxqHeader) + nxqAlign16(alen) + blen);
     uint64_t ticket;
@@ -138,6 +142,7 @@ static uint64_t nxqPush(NxqFn fn, const void *a, size_t alen, const void *b, siz
         NxqHeader *h = (NxqHeader *)(s_nxqRing + off);
         h->fn = fn;
         h->size = need;
+        h->tag = tag;
         uint8_t *p = s_nxqRing + off + sizeof(NxqHeader);
         if (alen)
             memcpy(p, a, alen);
@@ -153,12 +158,30 @@ static uint64_t nxqPush(NxqFn fn, const void *a, size_t alen, const void *b, siz
     return ticket;
 }
 
+// The worker's own profile, by what queued each command (the worker alone touches it).
+struct NxqProf { const char *tag; uint64_t ticks; unsigned calls; };
+static NxqProf s_nxqProf[48];
+static uint64_t s_nxqIdleTicks, s_nxqBusyTicks;
+static inline void nxqProfNote(const char *tag, uint64_t ticks)
+{
+    unsigned i = (unsigned)(((uintptr_t)tag >> 3) % 48);
+    for (unsigned n = 0; n < 48; ++n, i = (i + 1) % 48) {
+        if (s_nxqProf[i].tag == tag || !s_nxqProf[i].tag) {
+            s_nxqProf[i].tag = tag;
+            s_nxqProf[i].ticks += ticks;
+            ++s_nxqProf[i].calls;
+            return;
+        }
+    }
+}
+
 static void nxqWorkerMain(void)
 {
     uint64_t r = 0;
     for (;;) {
         uint64_t w = s_nxqWrite.load(std::memory_order_acquire);
         if (r == w) {
+            const uint64_t idleStart = armGetSystemTick();
             // Nothing queued: spin a moment (the next command is usually microseconds away), then sleep.
             for (int spin = 0; spin < 64 && r == w; ++spin) {
                 std::this_thread::yield();
@@ -171,13 +194,18 @@ static void nxqWorkerMain(void)
                     s_nxqWakeCv.wait_for(lock, std::chrono::milliseconds(5));
                 s_nxqSleeping.store(false, std::memory_order_release);
             }
+            s_nxqIdleTicks += armGetSystemTick() - idleStart;
             continue;
         }
         while (r != w) {
             const NxqHeader *h = (const NxqHeader *)(s_nxqRing + r % NXQ_RING_BYTES);
             const uint64_t size = h->size;
             if (h->fn) {
+                const uint64_t t0 = armGetSystemTick();
                 h->fn((const uint8_t *)h + sizeof(NxqHeader));
+                const uint64_t dt = armGetSystemTick() - t0;
+                s_nxqBusyTicks += dt;
+                nxqProfNote(h->tag, dt);
                 s_nxqDone.fetch_add(1, std::memory_order_release);
             }
             r += size;
@@ -225,13 +253,13 @@ static void nxqFence(void)
 }
 
 // A device call with plain arguments: queued, D3D_OK at once.
-template <auto M, class... A> static HRESULT nxqAsync(IDirect3DDevice9 *self, A... args)
+template <auto M, class... A> static HRESULT nxqAsync(const char *tag, IDirect3DDevice9 *self, A... args)
 {
     struct P {
         IDirect3DDevice9 *self;
         std::tuple<A...> args;
     } p{self, std::tuple<A...>(args...)};
-    nxqPush(+[](const uint8_t *b) {
+    nxqPushT(tag, +[](const uint8_t *b) {
         const P &q = *(const P *)b;
         std::apply([&](auto... x) { (q.self->*M)(x...); }, q.args);
     }, &p, sizeof p, nullptr, 0);
@@ -250,13 +278,26 @@ static void nxqReport(unsigned frames)
            "%.1f fences, %.1f frame-ahead waits per frame)\n",
            (double)armTicksToNs(ticks) / 1e6 / frames, (double)syncs / frames, (double)fences / frames,
            (double)presents / frames);
+    // The worker: where its frame goes. A Present's time holds the swap and the frame's report.
+    const double perFrame = 1e6 * frames;
+    printf("[t5-gl] GL worker: %.2f ms per frame running commands, %.2f ms idle\n",
+           (double)armTicksToNs(s_nxqBusyTicks) / perFrame, (double)armTicksToNs(s_nxqIdleTicks) / perFrame);
+    NxqProf top[48];
+    memcpy(top, s_nxqProf, sizeof top);
+    std::sort(top, top + 48, [](const NxqProf &x, const NxqProf &y) { return x.ticks > y.ticks; });
+    for (int i = 0; i < 12 && top[i].tag && top[i].calls; ++i)
+        printf("[t5-gl]   %-44s %6.2f ms  %7.1f calls  %5.2f us each\n", top[i].tag,
+               (double)armTicksToNs(top[i].ticks) / perFrame, (double)top[i].calls / frames,
+               (double)armTicksToNs(top[i].ticks) / 1e3 / top[i].calls);
+    memset(s_nxqProf, 0, sizeof s_nxqProf);
+    s_nxqBusyTicks = s_nxqIdleTicks = 0;
 }
 
 // ---- the calls that are queued -------------------------------------------------------------------
 #define NXQ_SIMPLE(method, ...)                                                                       \
     if (!nxqUse())                                                                                    \
         return self->method(__VA_ARGS__);                                                             \
-    return nxqAsync<&IDirect3DDevice9::method>(self, __VA_ARGS__)
+    return nxqAsync<&IDirect3DDevice9::method>(#method, self, __VA_ARGS__)
 
 extern "C" HRESULT t5gl_IDirect3DDevice9_SetRenderTarget(IDirect3DDevice9 *self, DWORD index, IDirect3DSurface9 *rt)
 { NXQ_SIMPLE(SetRenderTarget, index, rt); }
@@ -298,13 +339,13 @@ extern "C" HRESULT t5gl_IDirect3DDevice9_BeginScene(IDirect3DDevice9 *self)
 {
     if (!nxqUse())
         return self->BeginScene();
-    return nxqAsync<&IDirect3DDevice9::BeginScene>(self);
+    return nxqAsync<&IDirect3DDevice9::BeginScene>("BeginScene", self);
 }
 extern "C" HRESULT t5gl_IDirect3DDevice9_EndScene(IDirect3DDevice9 *self)
 {
     if (!nxqUse())
         return self->EndScene();
-    return nxqAsync<&IDirect3DDevice9::EndScene>(self);
+    return nxqAsync<&IDirect3DDevice9::EndScene>("EndScene", self);
 }
 
 // The calls with data behind a pointer: the data goes into the command.
