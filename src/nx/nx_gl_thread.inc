@@ -6,7 +6,7 @@
 // translation alone was 4-7 ms of it while the GPU sat at ~25% (Odin 3, Adreno 830); DXVK does the
 // same work on a thread of its own, which is why it did not drop there.
 //
-// How: with T5_GL_THREAD=1 the device lives on one worker thread, which owns the EGL context. The
+// How: (T5_GL_THREAD=0 turns it off) the device lives on one worker thread, which owns the EGL context. The
 // calls the engine makes most -- state setters and draws -- are copied, arguments and any data behind
 // their pointers, into a ring of commands and return at once; the worker runs them in order with the
 // same code as before. Every other device call waits for the worker to run it (nxqSync), so anything
@@ -59,9 +59,10 @@ static void nxqInit(void)
 {
     static std::once_flag once;
     std::call_once(once, [] {
+        // On by default since 0.20.1-test: with it the Odin 3 held 120 fps with shadows on.
         const char *e = getenv("T5_GL_THREAD");
-        if (!(e && e[0] == '1')) {
-            printf("[t5-gl] GL worker thread: off (T5_GL_THREAD=1 turns it on)\n");
+        if (e && e[0] == '0') {
+            printf("[t5-gl] GL worker thread: off (T5_GL_THREAD=0)\n");
             return;
         }
         s_nxqRing = (uint8_t *)aligned_alloc(64, NXQ_RING_BYTES);
