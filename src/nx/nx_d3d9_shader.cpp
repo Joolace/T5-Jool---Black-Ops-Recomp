@@ -259,6 +259,11 @@ void emitInstr(Ctx &c, int op, const Operand *src, int nsrc, const Operand &dst,
             int dim = c.samplerDim.count(sreg) ? c.samplerDim.at(sreg) : 2;
             if (ctrl == 1 && dim == 2) {
                 expr = "textureProj(" + samp + ", " + s(0) + ")";
+                // T5Jool: a depth texture here is a D3D9 hardware shadow map, which returns the depth
+                // comparison, not the depth (see nxShadow).
+                if (c.isPixel)
+                    expr = "((nxShadowMask & " + std::to_string(1 << (sreg & 15)) + ") != 0 ? nxShadow(" + samp +
+                           ", (" + s(0) + ").xyz / (" + s(0) + ").w) : " + expr + ")";
             } else {
                 // Coordinate arity follows the sampler's declared dimension: cube and
                 // volume lookups take .xyz.
@@ -267,6 +272,9 @@ void emitInstr(Ctx &c, int op, const Operand *src, int nsrc, const Operand &dst,
                     expr = "texture(" + samp + ", (" + s(0) + ")" + coords + ", (" + s(0) + ").w)";
                 else
                     expr = "texture(" + samp + ", (" + s(0) + ")" + coords + ")";
+                if (c.isPixel && dim == 2)
+                    expr = "((nxShadowMask & " + std::to_string(1 << (sreg & 15)) + ") != 0 ? nxShadow(" + samp +
+                           ", (" + s(0) + ").xyz) : " + expr + ")";
             }
             break;
         }
@@ -453,6 +461,24 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
         for (auto &in : c.inputs)  o << "in vec4 " << varyingName(in.second.first, in.second.second) << ";\n";
         for (int sN : c.samplers)  o << "uniform " << samplerType(sN) << " s" << sN << ";\n";
         o << "out vec4 fragColor;\n";
+        // T5Jool: D3D9 hardware shadow maps. Sampling a depth texture there returns the comparison of
+        // the coordinate's z with the stored depth (1 lit, 0 shadowed), filtered over four texels.
+        // GLSL's sampler2D returns the depth itself, so the device marks the samplers that hold a depth
+        // texture in nxShadowMask and this does the comparison and the filtering.
+        o << "uniform int nxShadowMask;\n";
+        o << "vec4 nxShadow(sampler2D s, vec3 p) {\n"
+             "    vec2 ts = vec2(textureSize(s, 0));\n"
+             "    vec2 f = p.xy * ts - 0.5;\n"
+             "    vec2 i = floor(f);\n"
+             "    vec2 w = f - i;\n"
+             "    vec2 uv = (i + 0.5) / ts;\n"
+             "    vec2 d = 1.0 / ts;\n"
+             "    float a = step(p.z, texture(s, uv).r);\n"
+             "    float b = step(p.z, texture(s, uv + vec2(d.x, 0.0)).r);\n"
+             "    float c = step(p.z, texture(s, uv + vec2(0.0, d.y)).r);\n"
+             "    float e = step(p.z, texture(s, uv + d).r);\n"
+             "    return vec4(mix(mix(a, b, w.x), mix(c, e, w.x), w.y));\n"
+             "}\n";
         // Alpha test through discard (the core profile has no GL_ALPHA_TEST).
         o << "uniform int uAlphaTestFunc;\n";
         o << "uniform float uAlphaRef;\n";

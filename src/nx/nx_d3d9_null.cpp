@@ -3608,6 +3608,24 @@ static GLenum nxAddressToGl(DWORD a)
 }
 
 // Brings slot `stage`'s sampler object up to date and binds it to `unit`.
+// The formats a D3D9 game samples as a hardware shadow map.
+static bool nxIsShadowFormat(D3DFORMAT f)
+{
+    switch ((DWORD)f) {
+    case D3DFMT_D16:
+    case D3DFMT_D24S8:
+    case D3DFMT_D24X8:
+    case D3DFMT_D24FS8:
+    case D3DFMT_D32:
+    case 0x5A544E49u:   // INTZ
+    case 0x34324644u:   // DF24
+    case 0x36314644u:   // DF16
+        return true;
+    default:
+        return false;
+    }
+}
+
 static void nxGlApplySampler(unsigned stage, GLuint unit)
 {
     GLuint smp = s_glSampler[stage];
@@ -3904,6 +3922,8 @@ struct NxProgram {
     GLint bgraMask;
     mutable GLint lastBgraMask;
 #endif
+    GLint shadowMask;            // nxShadowMask: the samplers holding a depth texture (shadow maps)
+    mutable GLint lastShadowMask;
 };
 // Keyed by the GLSL hashes of the pair, not the shader objects: zones carry
 // the same shader many times over, and every copy shares one program.
@@ -4254,6 +4274,8 @@ static const NxProgram *nxGlProgram(void)
     p.alphaFunc = glGetUniformLocation(prog, "uAlphaTestFunc");
     p.alphaRef = glGetUniformLocation(prog, "uAlphaRef");
     p.halfPixel = glGetUniformLocation(prog, "nxHalfPixel");
+    p.shadowMask = glGetUniformLocation(prog, "nxShadowMask");
+    p.lastShadowMask = -1;
 #ifdef T5_GL_ANDROID
     p.bgraMask = glGetUniformLocation(prog, "nxBgraMask");
     p.lastBgraMask = -1;
@@ -4487,6 +4509,23 @@ static void nxGlBindShaderSampler(GLuint unit, NxTexture *t, unsigned char dim, 
     nxActiveTexture(unit);
     GLenum want = dim == 3 ? GL_TEXTURE_CUBE_MAP : dim == 4 ? GL_TEXTURE_3D : GL_TEXTURE_2D;
     if (t && nxTexTarget(t) == want && nxGlSyncTexture(t)) {
+        if (nxIsShadowFormat(t->format)) {
+            // T5Jool: a shadow map. OpenGL ES cannot filter a depth texture linearly (it would read as
+            // incomplete: 0, everything in shadow -- the dark maps), so point sampling, and the shader
+            // compares and filters (nxShadow in the translated pixel shader).
+            static GLuint s_depthSampler;
+            if (!s_depthSampler) {
+                glGenSamplers(1, &s_depthSampler);
+                glSamplerParameteri(s_depthSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glSamplerParameteri(s_depthSampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glSamplerParameteri(s_depthSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glSamplerParameteri(s_depthSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glSamplerParameteri(s_depthSampler, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+            }
+            nxBindSampler(unit, s_depthSampler);
+            nxFrameNoteTexture(t);
+            return;
+        }
         if (stage >= 0)
             nxGlApplySampler((unsigned)stage, unit);
         else
@@ -4682,6 +4721,17 @@ static void nxGlSetupTranslated(const NxProgram *p)
             }
         }
 #endif
+        if (p->shadowMask >= 0) {
+            GLint mask = 0;
+            unsigned sm = s_ps->info.samplerMask;
+            for (unsigned i = 0; sm && i < 16; ++i, sm >>= 1)
+                if ((sm & 1) && s_samplerTex[i] && nxIsShadowFormat(s_samplerTex[i]->format))
+                    mask |= 1 << i;
+            if (mask != p->lastShadowMask) {
+                glUniform1i(p->shadowMask, mask);
+                p->lastShadowMask = mask;
+            }
+        }
         if (p->halfPixel >= 0) {
             float w = s_vp.Width ? (float)s_vp.Width : 1.0f;
             float h = s_vp.Height ? (float)s_vp.Height : 1.0f;
