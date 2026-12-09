@@ -524,6 +524,17 @@ void LoadCustomDriver()
 }
 } // namespace
 
+// T5Jool: the stack of an assert the game continues past (assertive.cpp), into game.txt. The script
+// string asserts after custom maps (refCount 0 on a free) name only the victim; the stack names who
+// released the string once too often.
+extern "C" void T5_LogAssertBacktrace(void)
+{
+    fflush(stdout);
+    Out(STDOUT_FILENO, "assert backtrace:\n");
+    UnwindState st{ STDOUT_FILENO, 0 };
+    _Unwind_Backtrace(UnwindFrame, &st);
+}
+
 // T5Jool: lo stack di ogni thread del processo in game.txt, uno alla volta (guardiano dell'avvio, sdl_main.cpp).
 // Salta i thread di Java/ART: interessano quelli del gioco, del render, di DXVK e del driver.
 void bo1_android_dump_threads()

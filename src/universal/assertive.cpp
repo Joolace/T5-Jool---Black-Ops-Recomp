@@ -7,6 +7,10 @@
 #include <qcommon/common.h>
 #include <win32/win_mini_dumper.h>
 
+#ifdef T5_POSIX
+extern "C" void T5_LogAssertBacktrace(void) __attribute__((weak));   // t5_android.cpp (Android only)
+#endif
+
 HWND__ *g_hwndGame[4];
 int g_hiddenCount;
 bool g_inStackTrace;
@@ -690,6 +694,14 @@ bool Assert_MyHandler(const char *filename, int line, int type, const char *fmt,
 #ifdef T5_POSIX
     if ( keepGoing )
     {
+        // The first few asserts carry their stack (Android): where a script string was released
+        // once too often, not just where the damage showed.
+        static int s_stacks;
+        if ( T5_LogAssertBacktrace && s_stacks < 12 )
+        {
+            ++s_stacks;
+            T5_LogAssertBacktrace();
+        }
         printf("(T5Jool: continuing, as the retail game would)\n");
         fflush(stdout);
         return 1;
