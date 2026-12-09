@@ -47,9 +47,10 @@ final class T5Settings {
     int modelDetail;
     static final String[] MODEL_DETAIL_LABELS = { "Auto", "Ultra", "High", "Medium", "Low", "Lowest" };
     static final String[] MODEL_DETAIL_SCALE = { "", "0.5", "1", "1.5", "2", "3" };
-    /** 0.21: sun shadows on their own (sm_enable): Auto keeps what the quality chose (High: on) */
+    /** 0.21: shadows on their own (sm_enable): Auto keeps what the quality chose (High: on); Low keeps the
+     *  sun's and one light's, instead of up to four (sm_maxLights) */
     int shadows;
-    static final String[] SHADOWS_LABELS = { "Auto", "On", "Off" };
+    static final String[] SHADOWS_LABELS = { "Auto", "Off", "Low", "Full" };
     /** after conversion each zone .ff is emptied (0 bytes): the engine reads only the .kbz, but checks the .ff exists */
     boolean shrinkZones = false;
     static final String[] LSFG_MULT_LABELS = { "2x", "3x", "4x" };
@@ -511,10 +512,15 @@ final class T5Settings {
         set(a, "t5_viewDistance", VIEW_DISTANCE_UNITS[Math.max(0, Math.min(VIEW_DISTANCE_UNITS.length - 1, viewDistance))]);
         // 0.21: shadows draw the scene a second time from the sun (nearly twice the draw calls), the
         // heaviest single setting on phones: their own choice, over the quality's
-        if (shadows == 1)
-            set(a, "sm_enable", "1");
-        else if (shadows == 2)
+        if (shadows == 1) {
             set(a, "sm_enable", "0");
+        } else if (shadows == 2) {
+            set(a, "sm_enable", "1");
+            set(a, "sm_maxLights", "1");
+        } else if (shadows == 3) {
+            set(a, "sm_enable", "1");
+            set(a, "sm_maxLights", "4");
+        }
         // 0.19: model detail by distance; Auto keeps what the quality chose (Potato 3, others the game's 1)
         if (modelDetail > 0 && modelDetail < MODEL_DETAIL_SCALE.length) {
             set(a, "r_lodScaleRigid", MODEL_DETAIL_SCALE[modelDetail]);
