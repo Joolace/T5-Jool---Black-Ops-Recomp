@@ -1434,8 +1434,11 @@ public class LauncherActivity extends Activity {
         }
         choice("Antialiasing", "FXAA smooths jagged edges (about 1 ms per frame); it takes the place of the upscaler",
             new String[] { "Off", "FXAA" }, mSettings.postAa, which -> mSettings.postAa = which);
-        choice("Graphics quality", "Texture detail, shadows and effects", T5Settings.QUALITY_LABELS, mSettings.quality,
-            which -> mSettings.quality = which);
+        choice("Graphics quality", "Texture detail and effects. Shadows: only on High, unless set below",
+            T5Settings.QUALITY_LABELS, mSettings.quality, which -> mSettings.quality = which);
+        choice("Shadows", "Sun shadows draw the scene a second time from the sun, nearly doubling the work: "
+            + "the biggest frame rate cost on phones. Auto follows the quality (on with High)",
+            T5Settings.SHADOWS_LABELS, mSettings.shadows, which -> mSettings.shadows = which);
         choice("Effects", "Fewer particles in fire, smoke and light beams: helps weak GPUs when an effect fills the screen",
             T5Settings.EFFECTS_LABELS, mSettings.effects, which -> mSettings.effects = which);
         choice("View distance", "Far-away buildings and objects are not drawn. On big Campaign and Multiplayer maps this "

@@ -47,6 +47,9 @@ final class T5Settings {
     int modelDetail;
     static final String[] MODEL_DETAIL_LABELS = { "Auto", "Ultra", "High", "Medium", "Low", "Lowest" };
     static final String[] MODEL_DETAIL_SCALE = { "", "0.5", "1", "1.5", "2", "3" };
+    /** 0.21: sun shadows on their own (sm_enable): Auto keeps what the quality chose (High: on) */
+    int shadows;
+    static final String[] SHADOWS_LABELS = { "Auto", "On", "Off" };
     /** after conversion each zone .ff is emptied (0 bytes): the engine reads only the .kbz, but checks the .ff exists */
     boolean shrinkZones = false;
     static final String[] LSFG_MULT_LABELS = { "2x", "3x", "4x" };
@@ -210,6 +213,7 @@ final class T5Settings {
         s.effects = p.getInt("effects", 0);
         s.viewDistance = Math.max(0, Math.min(VIEW_DISTANCE_UNITS.length - 1, p.getInt("viewDistance", 0)));
         s.modelDetail = Math.max(0, Math.min(MODEL_DETAIL_SCALE.length - 1, p.getInt("modelDetail", 0)));
+        s.shadows = Math.max(0, Math.min(SHADOWS_LABELS.length - 1, p.getInt("shadows", 0)));
         s.shrinkZones = p.getBoolean("shrinkZones", false);
         s.sharpness = p.getInt("sharpness", 200);
         s.fps = p.getInt("fps", 60);
@@ -271,6 +275,7 @@ final class T5Settings {
             .putInt("effects", effects)
             .putInt("viewDistance", viewDistance)
             .putInt("modelDetail", modelDetail)
+            .putInt("shadows", shadows)
             .putBoolean("shrinkZones", shrinkZones)
             .putInt("sharpness", sharpness)
             .putInt("fps", fps)
@@ -504,6 +509,12 @@ final class T5Settings {
         }
         set(a, "fx_density", EFFECTS_DENSITY[Math.max(0, Math.min(2, effects))]);
         set(a, "t5_viewDistance", VIEW_DISTANCE_UNITS[Math.max(0, Math.min(VIEW_DISTANCE_UNITS.length - 1, viewDistance))]);
+        // 0.21: shadows draw the scene a second time from the sun (nearly twice the draw calls), the
+        // heaviest single setting on phones: their own choice, over the quality's
+        if (shadows == 1)
+            set(a, "sm_enable", "1");
+        else if (shadows == 2)
+            set(a, "sm_enable", "0");
         // 0.19: model detail by distance; Auto keeps what the quality chose (Potato 3, others the game's 1)
         if (modelDetail > 0 && modelDetail < MODEL_DETAIL_SCALE.length) {
             set(a, "r_lodScaleRigid", MODEL_DETAIL_SCALE[modelDetail]);
