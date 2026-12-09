@@ -125,9 +125,11 @@ void __cdecl SV_PacketAnalyze_TrackETypeBytes(
 
     if ( bits && sv_debugPacketContentsQuick->current.integer > 0 && !archived )
     {
+        // T5Jool: the decompiled format read "%'%s'", which shifted the arguments: %s got the entity
+        // type and crashed in strlen (Snapdragon 7+ Gen 3, with network logging toggled on by a pad combo).
         fieldArrayName = fieldList->fieldArrayName;
         EntityTypeName = BG_GetEntityTypeName(eType);
-        CG_QuickPrint("Entity %d %'%s':%d %s\n", number, EntityTypeName, eType, fieldArrayName);
+        CG_QuickPrint("Entity %d '%s':%d %s\n", number, EntityTypeName, eType, fieldArrayName);
     }
 }
 

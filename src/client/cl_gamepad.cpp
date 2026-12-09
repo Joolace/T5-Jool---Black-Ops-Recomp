@@ -417,6 +417,9 @@ void __cdecl CL_GamepadEvent(int portIndex, unsigned int physicalAxis, int value
     maskd = maskc | (Key_IsDown(0, 19) != 0 ? 8 : 0);
     maske = maskd | (Key_IsDown(0, 20) != 0 ? 0x10 : 0);
     mask = maske | (Key_IsDown(0, 21) != 0 ? 0x20 : 0);
+#ifndef T5_POSIX
+    // T5Jool: developer combos (network logging, cg_wadefps) on held pad buttons. Players hit them by
+    // accident, and network logging then crashed the server thread: off on Linux and Android.
     if ( keyMask[0] != 18 || mask == 18 )
     {
         if ( keyMask[0] == 19 && mask != 19 && sv_debugPacketContentsQuick )
@@ -432,6 +435,7 @@ void __cdecl CL_GamepadEvent(int portIndex, unsigned int physicalAxis, int value
     {
         Dvar_SetBool((dvar_s *)cg_wadefps, !cg_wadefps->current.enabled);
     }
+#endif
     keyMask[0] = mask;
 }
 
