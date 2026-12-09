@@ -2360,11 +2360,34 @@ static const char *const s_profNames[NXP_COUNT] = {
 };
 static u64 s_profTicks[NXP_COUNT];
 static unsigned s_profCalls[NXP_COUNT];
+// T5Jool: the profile's clock. A draw opens ~14 of these scopes; clock_gettime is ~20-40 ns each on
+// Android phones, so the profile alone cost ~0.5 us a draw, most of a draw's measured time. ARM64
+// reads its virtual counter straight from a register instead.
+#if defined(__aarch64__) && defined(T5_GL_ANDROID)
+static inline u64 nxProfNow(void)
+{
+    u64 v;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(v));
+    return v;
+}
+static inline double nxProfToNs(u64 ticks)
+{
+    static const double nsPerTick = [] {
+        u64 f;
+        __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+        return f ? 1e9 / (double)f : 1.0;
+    }();
+    return (double)ticks * nsPerTick;
+}
+#else
+static inline u64 nxProfNow(void) { return armGetSystemTick(); }
+static inline double nxProfToNs(u64 ticks) { return (double)armTicksToNs(ticks); }
+#endif
 struct NxProfScope {
     NxProf which;
     u64 start;
-    explicit NxProfScope(NxProf w) : which(w), start(armGetSystemTick()) {}
-    ~NxProfScope() { s_profTicks[which] += armGetSystemTick() - start; ++s_profCalls[which]; }
+    explicit NxProfScope(NxProf w) : which(w), start(nxProfNow()) {}
+    ~NxProfScope() { s_profTicks[which] += nxProfNow() - start; ++s_profCalls[which]; }
 };
 
 // The driver holds a frame's commands until something flushes them, which was
@@ -2469,7 +2492,7 @@ static void nxProfReport(unsigned frames)
     printf("        profile, ms per present:");
     for (int i = 0; i < NXP_COUNT; ++i)
         printf("%s %s %.2f (%u)", i ? "," : "", s_profNames[i],
-               armTicksToNs(s_profTicks[i]) / 1e6 / frames, s_profCalls[i] / frames);
+               nxProfToNs(s_profTicks[i]) / 1e6 / frames, s_profCalls[i] / frames);
     printf("\n");
     // Largest whole uploads first.
     for (int n = 0; n < 5; ++n) {
@@ -7141,7 +7164,7 @@ HRESULT IDirect3DSwapChain9::Present(const RECT *, const RECT *, HWND, const voi
                 // started again from zero.
                 u64 since = s_profTicks[i] >= s_profAtLastPresent[i] ? s_profTicks[i] - s_profAtLastPresent[i]
                                                                       : s_profTicks[i];
-                double ms = armTicksToNs(since) / 1e6;
+                double ms = nxProfToNs(since) / 1e6;
                 if (ms >= 1.0)
                     printf(" | %s %.1f", s_profNames[i] + strspn(s_profNames[i], " "), ms);
             }

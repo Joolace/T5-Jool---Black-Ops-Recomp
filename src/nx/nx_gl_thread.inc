@@ -186,7 +186,7 @@ static void nxqWorkerMain(void)
     for (;;) {
         uint64_t w = s_nxqWrite.load(std::memory_order_acquire);
         if (r == w) {
-            const uint64_t idleStart = armGetSystemTick();
+            const uint64_t idleStart = nxProfNow();
             // Nothing queued: spin a moment (the next command is usually microseconds away), then sleep.
             for (int spin = 0; spin < 64 && r == w; ++spin) {
                 std::this_thread::yield();
@@ -199,7 +199,7 @@ static void nxqWorkerMain(void)
                     s_nxqWakeCv.wait_for(lock, std::chrono::milliseconds(5));
                 s_nxqSleeping.store(false, std::memory_order_release);
             }
-            s_nxqIdleTicks += armGetSystemTick() - idleStart;
+            s_nxqIdleTicks += nxProfNow() - idleStart;
             continue;
         }
         while (r != w) {
@@ -207,9 +207,9 @@ static void nxqWorkerMain(void)
             const uint64_t size = h->size;
             if (h->fn) {
                 if (s_nxqProfOn) {
-                    const uint64_t t0 = armGetSystemTick();
+                    const uint64_t t0 = nxProfNow();
                     h->fn((const uint8_t *)h + sizeof(NxqHeader));
-                    const uint64_t dt = armGetSystemTick() - t0;
+                    const uint64_t dt = nxProfNow() - t0;
                     s_nxqBusyTicks += dt;
                     nxqProfNote(h->tag, dt);
                 } else {
@@ -296,19 +296,19 @@ static void nxqReport(unsigned frames)
     const double perFrame = 1e6 * frames;
     if (!s_nxqProfOn) {
         printf("[t5-gl] GL worker: %.2f ms per frame idle (T5_GL_PROFILE=1 for the time by command)\n",
-               (double)armTicksToNs(s_nxqIdleTicks) / perFrame);
+               nxProfToNs(s_nxqIdleTicks) / perFrame);
         s_nxqIdleTicks = 0;
         return;
     }
     printf("[t5-gl] GL worker: %.2f ms per frame running commands, %.2f ms idle\n",
-           (double)armTicksToNs(s_nxqBusyTicks) / perFrame, (double)armTicksToNs(s_nxqIdleTicks) / perFrame);
+           nxProfToNs(s_nxqBusyTicks) / perFrame, nxProfToNs(s_nxqIdleTicks) / perFrame);
     NxqProf top[48];
     memcpy(top, s_nxqProf, sizeof top);
     std::sort(top, top + 48, [](const NxqProf &x, const NxqProf &y) { return x.ticks > y.ticks; });
     for (int i = 0; i < 12 && top[i].tag && top[i].calls; ++i)
         printf("[t5-gl]   %-44s %6.2f ms  %7.1f calls  %5.2f us each\n", top[i].tag,
-               (double)armTicksToNs(top[i].ticks) / perFrame, (double)top[i].calls / frames,
-               (double)armTicksToNs(top[i].ticks) / 1e3 / top[i].calls);
+               nxProfToNs(top[i].ticks) / perFrame, (double)top[i].calls / frames,
+               nxProfToNs(top[i].ticks) / 1e3 / top[i].calls);
     memset(s_nxqProf, 0, sizeof s_nxqProf);
     s_nxqBusyTicks = s_nxqIdleTicks = 0;
 }
