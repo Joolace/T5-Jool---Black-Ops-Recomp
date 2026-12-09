@@ -47,6 +47,11 @@ GL_QUEUED = {f'IDirect3DDevice9::{m}' for m in (
     'SetVertexShader', 'SetPixelShader', 'SetStreamSource', 'SetIndices', 'BeginScene', 'EndScene',
     'SetVertexShaderConstantF', 'SetPixelShaderConstantF', 'SetViewport', 'SetScissorRect', 'Clear',
     'DrawPrimitiveUP', 'StretchRect', 'ColorFill', 'Present')} | {'IDirect3DSwapChain9::Present'}
+# Device calls that touch no GL and no state the worker changes: they run on the caller even with the
+# worker on. TestCooperativeLevel comes every frame (RB_UpdateBackEndDvarOptions), and waiting on the
+# worker for it made the engine wait for the whole frame queued before it (3.6 ms with shadows on).
+GL_DIRECT = {f'IDirect3DDevice9::{m}' for m in (
+    'TestCooperativeLevel', 'GetAvailableTextureMem', 'GetDeviceCaps')}
 # T5Jool: the OpenGL ES renderer (src/nx/nx_d3d9_null.cpp, built without NX_DXVK) implements the same facade in
 # the global namespace. Every forwarder hands its call to that backend's thunk when it is the active renderer;
 # the thunks are C symbols, so the two spellings of the facade types meet only at the ABI, which is the same.
@@ -108,6 +113,8 @@ for cls, body in classes:
         call_args = ", ".join(arg_names)
         if f'{cls}::{method}' in GL_QUEUED:
             pass
+        elif f'{cls}::{method}' in GL_DIRECT:
+            gl_lines += [f'extern "C" {ret} {thunk}({thunk_params}) {{ return self->{method}({call_args}); }}']
         elif cls in ('IDirect3D9', 'IDirect3DDevice9', 'IDirect3DSwapChain9'):
             body = f'self->{method}({call_args})'
             if ret == 'void':
