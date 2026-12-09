@@ -1118,6 +1118,10 @@ static NxAttribPointer s_attribPointer[NX_ATTRIBS];
 static float s_attribValue[NX_ATTRIBS][4];
 static bool s_attribValueKnown[NX_ATTRIBS];
 
+// T5Jool: the translated draws' vertex attribute setup, kept while nothing it depends on changes (see
+// nxGlSetupTranslated). Any change to the attribute state made anywhere else clears it.
+static bool s_attrCacheValid;
+static bool s_noAttrCache = [] { const char *e = getenv("T5_GL_ATTR_CACHE"); return e && e[0] == '0'; }();
 static void nxVertexAttribPointer(GLuint attr, GLuint buffer, GLint size, GLenum type,
                                   GLboolean normalized, GLsizei stride, uintptr_t offset)
 {
@@ -1126,6 +1130,7 @@ static void nxVertexAttribPointer(GLuint attr, GLuint buffer, GLint size, GLenum
         if (p.buffer == buffer && p.size == size && p.type == type && p.normalized == normalized
          && p.stride == stride && p.offset == offset)
             return;
+        s_attrCacheValid = false;
         p.buffer = buffer;
         p.size = size;
         p.type = type;
@@ -1142,6 +1147,7 @@ static void nxVertexAttribValue(GLuint attr, float x, float y, float z, float w)
     if (attr < NX_ATTRIBS && s_attribValueKnown[attr] && s_attribValue[attr][0] == x
      && s_attribValue[attr][1] == y && s_attribValue[attr][2] == z && s_attribValue[attr][3] == w)
         return;
+    s_attrCacheValid = false;
     glVertexAttrib4f(attr, x, y, z, w);
     if (attr < NX_ATTRIBS) {
         s_attribValue[attr][0] = x;
@@ -3815,6 +3821,8 @@ static unsigned s_attribEnabled;
 static void nxGlKeepAttribs(unsigned keep)
 {
     unsigned off = s_attribEnabled & ~keep;
+    if (off)
+        s_attrCacheValid = false;
     for (unsigned i = 0; off; ++i, off >>= 1)
         if (off & 1)
             glDisableVertexAttribArray(i);
@@ -3842,6 +3850,7 @@ static bool nxGlBindAttrib(GLuint attr, const D3DVERTEXELEMENT9 *elem)
     // GL_ARRAY_BUFFER, which nxGlSyncBuffer has just left as this stream's.
     UINT offset = s_streamOffset[elem->Stream] + elem->Offset;
     if (!(s_attribEnabled & (1u << attr))) {
+        s_attrCacheValid = false;
         glEnableVertexAttribArray(attr);
         s_attribEnabled |= 1u << attr;
     }
@@ -4702,6 +4711,36 @@ static void nxGlSetupTranslated(const NxProgram *p)
 
     NxProfScope attribProf(NXP_ATTRIBS);
 
+    // T5Jool: the same declaration over the same streams, buffers and offsets as the draw before sets up
+    // exactly the same attributes: only the bytes appended since need sending. Shadow passes and world
+    // geometry run long series of draws like that (thousands a frame).
+    static struct {
+        const NxVDecl *decl;
+        NxBuffer *vb[NX_MAX_STREAMS];
+        UINT offset[NX_MAX_STREAMS], stride[NX_MAX_STREAMS];
+        GLuint name[NX_MAX_STREAMS];
+        unsigned streams;   // the streams the declaration reads
+    } s_attrCache;
+    if (s_attrCacheValid && s_attrCache.decl == s_vdecl) {
+        bool same = true;
+        for (unsigned st = 0; st < NX_MAX_STREAMS && same; ++st) {
+            if (!(s_attrCache.streams & (1u << st)))
+                continue;
+            NxBuffer *vb = s_streamVB[st];
+            if (vb != s_attrCache.vb[st] || s_streamOffset[st] != s_attrCache.offset[st]
+             || s_streamStride[st] != s_attrCache.stride[st] || !vb) {
+                same = false;
+                break;
+            }
+            if (vb->glDirty && !nxGlSyncBuffer(vb, GL_ARRAY_BUFFER))
+                same = false;
+            else if (vb->glName != s_attrCache.name[st])
+                same = false;   // a discard moved it to another ring slot
+        }
+        if (same)
+            return;
+    }
+
     // Every element of the declaration, at the location its usage maps to.
     // Anything the shader reads that the declaration does not supply reads a
     // constant: D3D9 leaves it undefined, and (0,0,0,1) -- white for colours --
@@ -4724,6 +4763,19 @@ static void nxGlSetupTranslated(const NxProgram *p)
         else
             nxVertexAttribValue(loc, 0.0f, 0.0f, 0.0f, 1.0f);
     }
+    // What this setup depended on, for the next draw.
+    s_attrCache.decl = s_vdecl;
+    s_attrCache.streams = 0;
+    for (UINT i = 0; i < s_vdecl->count; ++i)
+        if (s_vdecl->elements[i].Stream < NX_MAX_STREAMS)
+            s_attrCache.streams |= 1u << s_vdecl->elements[i].Stream;
+    for (unsigned st = 0; st < NX_MAX_STREAMS; ++st) {
+        s_attrCache.vb[st] = s_streamVB[st];
+        s_attrCache.offset[st] = s_streamOffset[st];
+        s_attrCache.stride[st] = s_streamStride[st];
+        s_attrCache.name[st] = s_streamVB[st] ? s_streamVB[st]->glName : 0;
+    }
+    s_attrCacheValid = !s_noAttrCache;
 }
 
 // ---------------------------------------------------------------------------
@@ -6668,6 +6720,7 @@ HRESULT IDirect3DDevice9::SetVertexDeclaration(IDirect3DVertexDeclaration9 *decl
 { nxDrawFlushPendingAt(__PRETTY_FUNCTION__);
     ++s_mergeStateGen;   // T5Jool: draw-merge census
     s_vdecl = (NxVDecl *)decl;
+    s_attrCacheValid = false;
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::SetFVF(DWORD) { nxDrawFlushPendingAt(__PRETTY_FUNCTION__); return D3D_OK; }
