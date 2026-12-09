@@ -1121,6 +1121,10 @@ static bool s_attribValueKnown[NX_ATTRIBS];
 // T5Jool: the translated draws' vertex attribute setup, kept while nothing it depends on changes (see
 // nxGlSetupTranslated). Any change to the attribute state made anywhere else clears it.
 static bool s_attrCacheValid;
+// T5Jool: vertices of the stream offset carried by the draw's base vertex instead of the attribute
+// pointers, so draws that differ only in where their vertices start in a buffer keep the same
+// attributes (see nxGlSetupTranslated). 0 for the built-in program.
+static INT s_attrFold;
 static bool s_noAttrCache = [] { const char *e = getenv("T5_GL_ATTR_CACHE"); return e && e[0] == '0'; }();
 static void nxVertexAttribPointer(GLuint attr, GLuint buffer, GLint size, GLenum type,
                                   GLboolean normalized, GLsizei stride, uintptr_t offset)
@@ -3866,7 +3870,7 @@ static bool nxGlBindAttrib(GLuint attr, const D3DVERTEXELEMENT9 *elem)
 
     // glVertexAttribPointer takes its buffer from whatever is bound to
     // GL_ARRAY_BUFFER, which nxGlSyncBuffer has just left as this stream's.
-    UINT offset = s_streamOffset[elem->Stream] + elem->Offset;
+    UINT offset = s_streamOffset[elem->Stream] - (UINT)s_attrFold * s_streamStride[elem->Stream] + elem->Offset;
     if (!(s_attribEnabled & (1u << attr))) {
         s_attrCacheValid = false;
         glEnableVertexAttribArray(attr);
@@ -4771,13 +4775,30 @@ static void nxGlSetupTranslated(const NxProgram *p)
         GLuint name[NX_MAX_STREAMS];
         unsigned streams;   // the streams the declaration reads
     } s_attrCache;
-    if (s_attrCacheValid && s_attrCache.decl == s_vdecl) {
+    // The fold: every stream the declaration reads at a whole number of its vertices, the same number.
+    INT fold = -1;
+    {
+        unsigned used = 0;
+        for (UINT i = 0; i < s_vdecl->count; ++i)
+            if (s_vdecl->elements[i].Stream < NX_MAX_STREAMS)
+                used |= 1u << s_vdecl->elements[i].Stream;
+        for (unsigned st = 0; st < NX_MAX_STREAMS && fold != 0; ++st) {
+            if (!(used & (1u << st)))
+                continue;
+            const UINT stride = s_streamStride[st];
+            const INT q = stride && s_streamOffset[st] % stride == 0 ? (INT)(s_streamOffset[st] / stride) : 0;
+            fold = fold < 0 ? q : (fold == q ? q : 0);
+        }
+        if (fold < 0 || s_noAttrCache)
+            fold = 0;
+    }
+    if (s_attrCacheValid && s_attrCache.decl == s_vdecl && fold == s_attrFold) {
         bool same = true;
         for (unsigned st = 0; st < NX_MAX_STREAMS && same; ++st) {
             if (!(s_attrCache.streams & (1u << st)))
                 continue;
             NxBuffer *vb = s_streamVB[st];
-            if (vb != s_attrCache.vb[st] || s_streamOffset[st] != s_attrCache.offset[st]
+            if (vb != s_attrCache.vb[st] || s_streamOffset[st] - (UINT)fold * s_streamStride[st] != s_attrCache.offset[st]
              || s_streamStride[st] != s_attrCache.stride[st] || !vb) {
                 same = false;
                 break;
@@ -4790,6 +4811,7 @@ static void nxGlSetupTranslated(const NxProgram *p)
         if (same)
             return;
     }
+    s_attrFold = fold;
 
     // Every element of the declaration, at the location its usage maps to.
     // Anything the shader reads that the declaration does not supply reads a
@@ -4821,7 +4843,7 @@ static void nxGlSetupTranslated(const NxProgram *p)
             s_attrCache.streams |= 1u << s_vdecl->elements[i].Stream;
     for (unsigned st = 0; st < NX_MAX_STREAMS; ++st) {
         s_attrCache.vb[st] = s_streamVB[st];
-        s_attrCache.offset[st] = s_streamOffset[st];
+        s_attrCache.offset[st] = s_streamOffset[st] - (UINT)s_attrFold * s_streamStride[st];
         s_attrCache.stride[st] = s_streamStride[st];
         s_attrCache.name[st] = s_streamVB[st] ? s_streamVB[st]->glName : 0;
     }
@@ -5042,7 +5064,7 @@ static void nxMergeCensus(GLenum mode, INT base, unsigned start, unsigned count)
 // have changed in between (every other device and resource call issues the held draw first), so the
 // two become one glDrawElements. About a third of a Kino der Toten frame (5000-7000 draws) joins the
 // draw before it. T5_GL_MERGE=0 turns it off.
-static struct { GLenum mode, idxType; UINT idxSize, start; GLsizei count; INT base; bool valid; GLuint ib; } s_drawPending;
+static struct { GLenum mode, idxType; UINT idxSize, start; GLsizei count; INT base; bool valid; GLuint ib; INT fold; } s_drawPending;
 static unsigned long long s_mergeJoined;
 static bool nxMergeEnabled(void)
 {
@@ -5067,7 +5089,7 @@ static void nxDrawFlushPending(void)
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s_drawPending.ib);
     glDrawElementsBaseVertex(s_drawPending.mode, s_drawPending.count, s_drawPending.idxType,
                              (const void *)(uintptr_t)(s_drawPending.start * s_drawPending.idxSize),
-                             s_drawPending.base);
+                             s_drawPending.base + s_drawPending.fold);
 }
 // Which calls issue held draws, for the census: a few names, counted.
 static const char *s_flushName[8];
@@ -5239,6 +5261,10 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
     } else {
     // The built-in program reads locations 0..2 through unit 0; whatever a
     // translated draw left enabled or active beyond that goes first.
+    if (s_attrFold) {
+        s_attrFold = 0;
+        s_attrCacheValid = false;
+    }
     nxGlKeepAttribs(0x7u);
     nxActiveTexture(0);
 
@@ -5365,12 +5391,12 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
     bool checkErrors = nxGlFullReport() && (s_nSwapPresent % 60) == 0;
     if (checkErrors) { NxProfScope p(NXP_GETERROR); glGetError(); }   // clear anything stale
     if (nxMergeEnabled() && !checkErrors && !s_traceThisFrame && (mode == GL_TRIANGLES || mode == GL_LINES)) {
-        s_drawPending = {mode, idxType, idxSize, startIndex, count, baseVertexIndex, true, ib->glName};
+        s_drawPending = {mode, idxType, idxSize, startIndex, count, baseVertexIndex, true, ib->glName, s_attrFold};
     } else {
     NxProfScope prof(NXP_DRAW_CALL);
     glDrawElementsBaseVertex(mode, count, idxType,
                              (const void *)(uintptr_t)(startIndex * idxSize),
-                             baseVertexIndex);
+                             baseVertexIndex + s_attrFold);
     }
     nxMergeCensus(mode, baseVertexIndex, startIndex, count);
     nxGlMaybeFlush();
