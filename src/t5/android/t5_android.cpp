@@ -527,6 +527,14 @@ void LoadCustomDriver()
 // T5Jool: the stack of an assert the game continues past (assertive.cpp), into game.txt. The script
 // string asserts after custom maps (refCount 0 on a free) name only the victim; the stack names who
 // released the string once too often.
+extern "C" const char *T5_LogsDir(void)
+{
+    static std::string dir;
+    if (dir.empty())
+        dir = g_home + "/logs";
+    return dir.c_str();
+}
+
 extern "C" void T5_LogAssertBacktrace(void)
 {
     fflush(stdout);

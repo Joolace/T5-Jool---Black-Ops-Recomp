@@ -4928,6 +4928,51 @@ static void nxTraceBox(const NxBuffer *ib, UINT idxSize, UINT startIndex, GLsize
     }
 }
 
+#ifdef T5_GL_ANDROID
+extern "C" const char *T5_LogsDir(void) __attribute__((weak));   // t5_android.cpp
+// T5Jool: in the traced frame, the post-processing targets (bloom, depth of field) and the back buffer
+// after them, as images in the logs folder (they go into the log zip): trace-<draw>-<target>.ppm.
+// The glow and the depth of field look wrong on OpenGL with every size and step right in the trace.
+static void nxTraceDumpTarget(GLuint fbo)
+{
+    static unsigned s_dumped;
+    char target[64];
+    nxTraceTarget(target, sizeof(target));
+    const bool post = !strncmp(target, "$bloom", 6) || !strncmp(target, "$post_effect", 12)
+                   || !strncmp(target, "$pingpong", 9);
+    static bool s_postSeen;
+    if (post)
+        s_postSeen = true;
+    const bool composite = s_postSeen && !strcmp(target, "backbuffer");
+    if ((!post && !composite) || s_dumped >= 24 || !T5_LogsDir || !s_vp.Width || !s_vp.Height)
+        return;
+    const unsigned w = s_vp.Width, h = s_vp.Height;
+    std::vector<GLubyte> px((size_t)w * h * 4);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    glReadPixels((GLint)s_vp.X, (GLint)s_vp.Y, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    char path[512];
+    snprintf(path, sizeof(path), "%s/trace-%04u-%s.ppm", T5_LogsDir(), s_traceIndex - 1,
+             target[0] == '$' ? target + 1 : target);
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return;
+    fprintf(f, "P6\n%u %u\n255\n", w, h);
+    std::vector<GLubyte> row((size_t)w * 3);
+    for (unsigned y = 0; y < h; ++y) {
+        const GLubyte *src = &px[(size_t)y * w * 4];
+        for (unsigned x = 0; x < w; ++x) {
+            row[x * 3 + 0] = src[x * 4 + 0];
+            row[x * 3 + 1] = src[x * 4 + 1];
+            row[x * 3 + 2] = src[x * 4 + 2];
+        }
+        fwrite(row.data(), 1, row.size(), f);
+    }
+    fclose(f);
+    ++s_dumped;
+    printf("                image: %s\n", path);
+}
+#endif
+
 static void nxTraceDraw(bool translated, GLsizei count, const float box[4])
 {
     char target[64], tex[160];
@@ -5485,6 +5530,7 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
                          GL_UNSIGNED_BYTE, c);
             printf("                pixel after: %02x%02x%02x%02x (viewport %ux%u)\n", c[0], c[1], c[2], c[3],
                    (unsigned)s_vp.Width, (unsigned)s_vp.Height);
+            nxTraceDumpTarget((GLuint)drawFbo);
             // Every element of the declaration: where it is read from, whether its array is on, and the first
             // vertex's bytes (a white quad with its colour attribute off reads the (1,1,1,1) default).
             if (s_vdecl)
