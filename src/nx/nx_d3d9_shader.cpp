@@ -667,9 +667,12 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
         // D3D9 clip-space z is [0,w]; GL's is [-w,w]. Vulkan's is D3D9's.
         if (!vk)
             o << "  gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n";
-        // D3D9 puts pixel centres on whole coordinates, GL on halves: shift by half a
-        // pixel, the way D3D9 would have rasterised it. nxHalfPixel is (-1/W, 1/H) of
-        // the viewport, set by the device per draw.
+        // D3D9 puts pixel centres on whole coordinates, GL and Vulkan on halves: move the
+        // geometry half a pixel right and down (in D3D9 clip space, y up) so each pixel
+        // centre lands where D3D9 sampled it. nxHalfPixel is (1/W, -1/H) of the viewport,
+        // set by the device per draw. The game's own 2D projection already subtracts half
+        // a pixel (R_Set2D), so with the wrong sign every fullscreen pass moved the image a
+        // whole texel up-left and the bloom and blur chains drifted off their sources.
         o << "  gl_Position.xy += nxHalfPixel * gl_Position.w;\n";
         // Every target is stored top row first (nx_d3d9_null.cpp, "Render targets").
         o << "  gl_Position.y = -gl_Position.y;\n";

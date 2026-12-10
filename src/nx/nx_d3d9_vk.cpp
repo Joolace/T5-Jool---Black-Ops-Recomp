@@ -3080,7 +3080,7 @@ static void nxVkSetDynamic(void)
     }
     // The push constants: half pixel, alpha test, shadow samplers, the clamp of unorm targets held as floats.
     unsigned char push[NXVK_PUSH_BYTES];
-    float hp[2] = { -1.0f / (float)vp.Width, 1.0f / (float)vp.Height };
+    float hp[2] = { 1.0f / (float)vp.Width, -1.0f / (float)vp.Height };
     int32_t func = s_rs[D3DRS_ALPHATESTENABLE] ? (int32_t)s_rs[D3DRS_ALPHAFUNC] : 0;
     float ref = (float)(s_rs[D3DRS_ALPHAREF] & 0xFF) / 255.0f;
     int32_t shadow = 0;

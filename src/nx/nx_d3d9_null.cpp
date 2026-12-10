@@ -4799,7 +4799,7 @@ static void nxGlSetupTranslated(const NxProgram *p)
         if (p->halfPixel >= 0) {
             float w = s_vp.Width ? (float)s_vp.Width : 1.0f;
             float h = s_vp.Height ? (float)s_vp.Height : 1.0f;
-            float x = -1.0f / w, y = 1.0f / h;
+            float x = 1.0f / w, y = -1.0f / h;
             if (x != p->lastHalfX || y != p->lastHalfY) {
                 glUniform2f(p->halfPixel, x, y);
                 p->lastHalfX = x;
