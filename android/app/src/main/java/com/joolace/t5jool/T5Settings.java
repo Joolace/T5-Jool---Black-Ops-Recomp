@@ -393,11 +393,12 @@ final class T5Settings {
             if (driver != null && !driver.isEmpty())
                 a.add("--t5-driver=" + new File(driversDir(ctx), driver).getAbsolutePath());
         }
-        if (dxvkHud && renderer != 2) {
+        if (dxvkHud) {
             String items = dxvkHudItems == null || dxvkHudItems.isEmpty() ? "fps" : dxvkHudItems;
             int sc = Math.max(0, Math.min(dxvkHudScale, HUD_SCALES.length - 1));
-            if (renderer == 1) {
-                // the OpenGL ES backend draws its own HUD with the same items (fps, frametimes, gpuload, version)
+            if (renderer == 1 || renderer == 2) {
+                // the OpenGL ES and native Vulkan renderers draw their own HUD with the same items (fps, frametimes,
+                // gpuload, version)
                 a.add("--t5-env=T5_GL_HUD=" + items);
                 if (sc != 1)
                     a.add("--t5-env=T5_GL_HUD_SCALE=" + HUD_SCALES[sc]);

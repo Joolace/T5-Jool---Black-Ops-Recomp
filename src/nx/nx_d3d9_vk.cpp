@@ -107,7 +107,8 @@ struct NxVkLock {
     X(vkCmdSetBlendConstants) X(vkCmdSetStencilCompareMask) X(vkCmdSetStencilWriteMask) \
     X(vkCmdSetStencilReference) X(vkCmdPushConstants) X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) \
     X(vkCmdCopyImageToBuffer) X(vkCmdBlitImage) X(vkCmdCopyImage) X(vkCmdClearAttachments) \
-    X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage)
+    X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCreateQueryPool) X(vkCmdResetQueryPool) \
+    X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults)
 #define NXVK_SWAPCHAIN(X) \
     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) \
     X(vkQueuePresentKHR)
@@ -303,6 +304,7 @@ struct NxVkFrame {
     unsigned chunkCur = 0;
     std::vector<VkDescriptorPool> texPools;
     unsigned texPoolCur = 0;
+    bool timed = false;        // its two timestamps were written
 };
 static NxVkFrame s_frames[NXVK_FRAMES];
 static unsigned s_frameIdx;
@@ -312,6 +314,11 @@ static std::vector<std::pair<uint64_t, std::function<void()>>> s_garbage;
 static NxVkArena s_ringArena;          // one block per ring chunk
 
 static NxVkFrame &nxVkCur() { return s_frames[s_frameIdx]; }
+
+// GPU time of a frame: a timestamp where its command buffer starts and one where it ends (the overlay's GPU line).
+static VkQueryPool s_timePool;
+static double s_gpuLastMs;
+static unsigned s_frameDraws, s_framePasses, s_lastDraws, s_lastPasses;
 static VkCommandBuffer nxVkCmd() { return nxVkCur().cmd; }
 
 // Destroyed once every frame that may still use it is done.
@@ -1155,6 +1162,7 @@ static void nxVkBeginPass(void)
     s_pass.clearC = s_pass.clearD = s_pass.clearS = false;
     s_dynDirty = true;
     ++s_stat.passes;
+    ++s_framePasses;
 }
 
 // ===========================================================================
@@ -2174,6 +2182,19 @@ static void nxVkBeginFrame(void);
 
 static bool nxVkInitFrames(void)
 {
+    {
+        uint32_t qn = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(s_phys, &qn, nullptr);
+        std::vector<VkQueueFamilyProperties> qf(qn);
+        vkGetPhysicalDeviceQueueFamilyProperties(s_phys, &qn, qf.data());
+        if (s_queueFamily < qn && qf[s_queueFamily].timestampValidBits && s_props.limits.timestampPeriod > 0.0f) {
+            VkQueryPoolCreateInfo qi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+            qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            qi.queryCount = NXVK_FRAMES * 2;
+            if (vkCreateQueryPool(s_dev, &qi, nullptr, &s_timePool) != VK_SUCCESS)
+                s_timePool = VK_NULL_HANDLE;
+        }
+    }
     s_bufArena.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
                      | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     s_bufArena.blockSize = 32u << 20;
@@ -2354,6 +2375,13 @@ static void nxVkBeginFrame(void)
     s_stat.waitMs += nxVkNowMs() - t0;
     if (f.serial > s_completed)
         s_completed = f.serial;
+    if (f.timed && s_timePool) {
+        uint64_t ts[2];
+        if (vkGetQueryPoolResults(s_dev, s_timePool, s_frameIdx * 2, 2, sizeof(ts), ts, sizeof(uint64_t),
+                                  VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && ts[1] > ts[0])
+            s_gpuLastMs = (double)(ts[1] - ts[0]) * s_props.limits.timestampPeriod / 1e6;
+        f.timed = false;
+    }
     nxVkCollect();
     vkResetCommandPool(s_dev, f.pool, 0);
     for (NxVkRingChunk *c : f.chunks)
@@ -2367,6 +2395,10 @@ static void nxVkBeginFrame(void)
     VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(f.cmd, &bi);
+    if (s_timePool) {
+        vkCmdResetQueryPool(f.cmd, s_timePool, s_frameIdx * 2, 2);
+        vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, s_timePool, s_frameIdx * 2);
+    }
     nxVkForgetBindings();
 }
 
@@ -2376,6 +2408,10 @@ static void nxVkSubmit(VkSemaphore wait, VkSemaphore signal)
 {
     NxVkFrame &f = nxVkCur();
     nxVkEndPass();
+    if (s_timePool) {
+        vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, s_timePool, s_frameIdx * 2 + 1);
+        f.timed = true;
+    }
     vkEndCommandBuffer(f.cmd);
     VkCommandBuffer cbs[2];
     uint32_t n = 0;
@@ -2752,6 +2788,7 @@ static bool nxVkDrawSetup(D3DPRIMITIVETYPE type, const NxVkRingSlice *upVb)
         s_boundVb[NXVK_NULL_BINDING] = s_nullVb;
     }
     ++s_stat.draws;
+    ++s_frameDraws;
     return true;
 }
 
@@ -3587,6 +3624,447 @@ static void nxVkReport(void)
     memset(&s_stat, 0, sizeof(s_stat));
 }
 
+// ---------------------------------------------------------------------------
+// The overlay (T5_GL_HUD, the same items as the OpenGL ES renderer's and DXVK_HUD's): drawn into the back buffer
+// just before it goes to the window. fps, frametimes, gpuload (from the frame's timestamps), version/devinfo
+// (the GPU and driver), full; T5_GL_HUD_SCALE scales it. It also shows draws and render passes per frame.
+// ---------------------------------------------------------------------------
+static const char s_hudChars[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:/-%()_+,#";
+static const unsigned char s_hudFont[][7] = {
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00},
+    {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E},
+    {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F}, {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E},
+    {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E},
+    {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, {0x1F,0x01,0x02,0x04,0x08,0x08,0x08},
+    {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C},
+    {0x0E,0x11,0x11,0x11,0x1F,0x11,0x11}, {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E},
+    {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C},
+    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10},
+    {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, {0x11,0x11,0x11,0x1F,0x11,0x11,0x11},
+    {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, {0x07,0x02,0x02,0x02,0x02,0x12,0x0C},
+    {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, {0x10,0x10,0x10,0x10,0x10,0x10,0x1F},
+    {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, {0x11,0x11,0x19,0x15,0x13,0x11,0x11},
+    {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10},
+    {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11},
+    {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, {0x1F,0x04,0x04,0x04,0x04,0x04,0x04},
+    {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, {0x11,0x11,0x11,0x11,0x11,0x0A,0x04},
+    {0x11,0x11,0x11,0x15,0x15,0x15,0x0A}, {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11},
+    {0x11,0x11,0x11,0x0A,0x04,0x04,0x04}, {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F},
+    {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C}, {0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00},
+    {0x00,0x01,0x02,0x04,0x08,0x10,0x00}, {0x00,0x00,0x00,0x1F,0x00,0x00,0x00},
+    {0x18,0x19,0x02,0x04,0x08,0x13,0x03}, {0x02,0x04,0x08,0x08,0x08,0x04,0x02},
+    {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, {0x00,0x00,0x00,0x00,0x00,0x00,0x1F},
+    {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, {0x00,0x00,0x00,0x00,0x0C,0x04,0x08},
+    {0x1F,0x1F,0x1F,0x1F,0x1F,0x1F,0x1F},
+};
+enum { HUD_CELL_W = 6, HUD_CELL_H = 8, HUD_GLYPHS = sizeof(s_hudFont) / sizeof(s_hudFont[0]) };
+
+static struct {
+    bool parsed, on, fps, frametimes, gpu, showVersion, failed;
+    float scale;
+    NxVkTexture *font;
+    VkSampler sampler;
+    VkDescriptorSetLayout setLayout;
+    VkPipelineLayout layout;
+    VkPipeline pipe;
+    VkFormat pipeFormat;
+    std::vector<float> verts;
+    float frameMs[160];
+    unsigned frameNext;
+    double lastMs, fpsWindowStart;
+    unsigned fpsFrames;
+    float fpsShown, frameShown, gpuShown;
+    char renderer[96], version[64];
+} s_hud;
+
+static void nxVkHudParse(void)
+{
+    s_hud.parsed = true;
+    const char *items = getenv("T5_GL_HUD");
+    if (!items || !items[0] || !strcmp(items, "0"))
+        return;
+    s_hud.on = true;
+    const bool full = strstr(items, "full") != nullptr;
+    s_hud.fps = full || strstr(items, "fps") || !strcmp(items, "1");
+    s_hud.frametimes = full || strstr(items, "frametimes");
+    s_hud.gpu = full || strstr(items, "gpuload");
+    s_hud.showVersion = full || strstr(items, "version") || strstr(items, "devinfo") || strstr(items, "api");
+    s_hud.scale = 1.0f;
+    if (const char *sc = getenv("T5_GL_HUD_SCALE"))
+        s_hud.scale = (float)atof(sc);
+    if (s_hud.scale < 0.25f || s_hud.scale > 4.0f)
+        s_hud.scale = 1.0f;
+    snprintf(s_hud.renderer, sizeof(s_hud.renderer), "VULKAN NATIVE  %s", s_props.deviceName);
+    for (char *c = s_hud.renderer; *c; ++c) *c = (char)toupper((unsigned char)*c);
+    snprintf(s_hud.version, sizeof(s_hud.version), "VULKAN %u.%u.%u  DRIVER %X", VK_VERSION_MAJOR(s_props.apiVersion),
+             VK_VERSION_MINOR(s_props.apiVersion), VK_VERSION_PATCH(s_props.apiVersion), s_props.driverVersion);
+}
+
+static bool nxVkHudSpirv(const char *src, EShLanguage stage, std::vector<uint32_t> &spv)
+{
+    if (!s_glslangReady) {
+        glslang::InitializeProcess();
+        s_glslangReady = true;
+    }
+    glslang::TShader sh(stage);
+    sh.setStrings(&src, 1);
+    sh.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 100);
+    sh.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_0);
+    sh.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
+    const EShMessages msg = (EShMessages)(EShMsgSpvRules | EShMsgVulkanRules);
+    if (!sh.parse(GetDefaultResources(), 450, false, msg)) {
+        VKLOG("overlay shader: %s\n", sh.getInfoLog());
+        return false;
+    }
+    glslang::TProgram prog;
+    prog.addShader(&sh);
+    if (!prog.link(msg))
+        return false;
+    glslang::GlslangToSpv(*prog.getIntermediate(stage), spv);
+    return !spv.empty();
+}
+
+static bool nxVkHudInit(VkFormat fmt)
+{
+    if (s_hud.failed)
+        return false;
+    if (s_hud.pipe && s_hud.pipeFormat == fmt)
+        return true;
+    if (!s_hud.font) {
+        s_hud.font = nxVkTextureCreate(D3DRTYPE_TEXTURE, D3DFMT_A8R8G8B8, HUD_GLYPHS * HUD_CELL_W, HUD_CELL_H, 1, 1, 1,
+                                       0, true);
+        if (!s_hud.font->bits) {
+            s_hud.failed = true;
+            return false;
+        }
+        DWORD *px = (DWORD *)s_hud.font->bits[0];
+        for (unsigned g = 0; g < HUD_GLYPHS; ++g)
+            for (unsigned y = 0; y < 7; ++y)
+                for (unsigned x = 0; x < 5; ++x)
+                    if (s_hudFont[g][y] & (0x10 >> x))
+                        px[y * HUD_GLYPHS * HUD_CELL_W + g * HUD_CELL_W + x] = 0xFFFFFFFFu;
+        VkSamplerCreateInfo si = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+        si.magFilter = si.minFilter = VK_FILTER_NEAREST;
+        si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        vkCreateSampler(s_dev, &si, nullptr, &s_hud.sampler);
+        VkDescriptorSetLayoutBinding b = {};
+        b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        b.descriptorCount = 1;
+        b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutCreateInfo li = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+        li.bindingCount = 1;
+        li.pBindings = &b;
+        vkCreateDescriptorSetLayout(s_dev, &li, nullptr, &s_hud.setLayout);
+        VkPushConstantRange pr = { VK_SHADER_STAGE_VERTEX_BIT, 0, 8 };
+        VkPipelineLayoutCreateInfo pi = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        pi.setLayoutCount = 1;
+        pi.pSetLayouts = &s_hud.setLayout;
+        pi.pushConstantRangeCount = 1;
+        pi.pPushConstantRanges = &pr;
+        vkCreatePipelineLayout(s_dev, &pi, nullptr, &s_hud.layout);
+    }
+    static const char *vs =
+        "#version 450\n"
+        "layout(push_constant) uniform P { vec2 screen; } p;\n"
+        "layout(location = 0) in vec2 pos;\n"
+        "layout(location = 1) in vec2 uv;\n"
+        "layout(location = 2) in vec4 col;\n"
+        "layout(location = 0) out vec2 vUv;\n"
+        "layout(location = 1) out vec4 vCol;\n"
+        "void main() { vUv = uv; vCol = col; gl_Position = vec4(pos / p.screen * 2.0 - 1.0, 0.0, 1.0); }\n";
+    static const char *fs =
+        "#version 450\n"
+        "layout(set = 0, binding = 0) uniform sampler2D font;\n"
+        "layout(location = 0) in vec2 vUv;\n"
+        "layout(location = 1) in vec4 vCol;\n"
+        "layout(location = 0) out vec4 o;\n"
+        "void main() { o = vCol * texture(font, vUv); }\n";
+    std::vector<uint32_t> vspv, fspv;
+    if (!nxVkHudSpirv(vs, EShLangVertex, vspv) || !nxVkHudSpirv(fs, EShLangFragment, fspv)) {
+        s_hud.failed = true;
+        return false;
+    }
+    VkShaderModule mods[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        VkShaderModuleCreateInfo ci = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
+        const std::vector<uint32_t> &code = i ? fspv : vspv;
+        ci.codeSize = code.size() * 4;
+        ci.pCode = code.data();
+        vkCreateShaderModule(s_dev, &ci, nullptr, &mods[i]);
+    }
+    VkPipelineShaderStageCreateInfo st[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        st[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        st[i].stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
+        st[i].module = mods[i];
+        st[i].pName = "main";
+    }
+    VkVertexInputBindingDescription bind = { 0, 32, VK_VERTEX_INPUT_RATE_VERTEX };
+    VkVertexInputAttributeDescription at[3] = { { 0, 0, VK_FORMAT_R32G32_SFLOAT, 0 },
+                                                { 1, 0, VK_FORMAT_R32G32_SFLOAT, 8 },
+                                                { 2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16 } };
+    VkPipelineVertexInputStateCreateInfo vi = { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &bind;
+    vi.vertexAttributeDescriptionCount = 3;
+    vi.pVertexAttributeDescriptions = at;
+    VkPipelineInputAssemblyStateCreateInfo ia = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vp = { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
+    vp.viewportCount = vp.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs = { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo ms = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo ds = { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+    VkPipelineColorBlendAttachmentState cba = {};
+    cba.blendEnable = VK_TRUE;
+    cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cba.colorBlendOp = VK_BLEND_OP_ADD;
+    cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cba.alphaBlendOp = VK_BLEND_OP_ADD;
+    cba.colorWriteMask = 0xF;
+    VkPipelineColorBlendStateCreateInfo cb = { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cba;
+    const VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+    VkPipelineDynamicStateCreateInfo dy = { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
+    dy.dynamicStateCount = 2;
+    dy.pDynamicStates = dyn;
+    VkGraphicsPipelineCreateInfo ci = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
+    ci.stageCount = 2;
+    ci.pStages = st;
+    ci.pVertexInputState = &vi;
+    ci.pInputAssemblyState = &ia;
+    ci.pViewportState = &vp;
+    ci.pRasterizationState = &rs;
+    ci.pMultisampleState = &ms;
+    ci.pDepthStencilState = &ds;
+    ci.pColorBlendState = &cb;
+    ci.pDynamicState = &dy;
+    ci.layout = s_hud.layout;
+    ci.renderPass = nxVkRenderPass(fmt, VK_FORMAT_UNDEFINED, false, VK_ATTACHMENT_LOAD_OP_LOAD,
+                                   VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_LOAD);
+    if (s_hud.pipe)
+        vkDestroyPipeline(s_dev, s_hud.pipe, nullptr);
+    s_hud.pipe = VK_NULL_HANDLE;
+    VkResult r = vkCreateGraphicsPipelines(s_dev, s_pipeCache, 1, &ci, nullptr, &s_hud.pipe);
+    vkDestroyShaderModule(s_dev, mods[0], nullptr);
+    vkDestroyShaderModule(s_dev, mods[1], nullptr);
+    if (r != VK_SUCCESS) {
+        s_hud.failed = true;
+        return false;
+    }
+    s_hud.pipeFormat = fmt;
+    return true;
+}
+
+static int nxVkHudGlyph(char c)
+{
+    c = (char)toupper((unsigned char)c);
+    const char *at = strchr(s_hudChars, c);
+    return at && c ? (int)(at - s_hudChars) : 0;
+}
+
+static void nxVkHudQuad(float x0, float y0, float x1, float y1, int glyph, const float col[4])
+{
+    // a font pixel row/column in the middle of its cell: no bleeding into the neighbour under nearest sampling
+    const float u0 = (float)(glyph * HUD_CELL_W) / (HUD_GLYPHS * HUD_CELL_W);
+    const float u1 = (float)(glyph * HUD_CELL_W + HUD_CELL_W) / (HUD_GLYPHS * HUD_CELL_W);
+    const float q[6][4] = { { x0, y0, u0, 0.0f }, { x1, y0, u1, 0.0f }, { x1, y1, u1, 1.0f },
+                            { x0, y0, u0, 0.0f }, { x1, y1, u1, 1.0f }, { x0, y1, u0, 1.0f } };
+    for (auto &p : q)
+        s_hud.verts.insert(s_hud.verts.end(), { p[0], p[1], p[2], p[3], col[0], col[1], col[2], col[3] });
+}
+
+static float nxVkHudText(float x, float y, float px, const char *s, const float col[4])
+{
+    float cx = x;
+    for (; *s; ++s, cx += HUD_CELL_W * px)
+        if (*s != ' ')
+            nxVkHudQuad(cx, y, cx + HUD_CELL_W * px, y + HUD_CELL_H * px, nxVkHudGlyph(*s), col);
+    return cx - x;
+}
+
+// Into the back buffer, outside any pass of the engine's: its own pass, pipeline and set; the engine's bindings
+// are forgotten afterwards so the next draw binds everything again.
+static void nxVkHudDraw(NxVkSurface *bb)
+{
+    if (!s_hud.parsed)
+        nxVkHudParse();
+    if (!s_hud.on || !bb || !bb->owner || !bb->owner->image)
+        return;
+    NxVkTexture *t = bb->owner;
+    if (!nxVkHudInit(t->vf.fmt))
+        return;
+    const double now = nxVkNowMs();
+    if (s_hud.lastMs > 0.0) {
+        const float ms = (float)(now - s_hud.lastMs);
+        s_hud.frameMs[s_hud.frameNext++ % 160] = ms;
+        s_hud.frameShown = s_hud.frameShown ? s_hud.frameShown * 0.9f + ms * 0.1f : ms;
+    }
+    s_hud.lastMs = now;
+    if (s_hud.fpsWindowStart <= 0.0)
+        s_hud.fpsWindowStart = now;
+    ++s_hud.fpsFrames;
+    if (now - s_hud.fpsWindowStart >= 500.0) {
+        s_hud.fpsShown = (float)(s_hud.fpsFrames * 1000.0 / (now - s_hud.fpsWindowStart));
+        s_hud.fpsFrames = 0;
+        s_hud.fpsWindowStart = now;
+    }
+    if (s_gpuLastMs > 0.0)
+        s_hud.gpuShown = s_hud.gpuShown ? s_hud.gpuShown * 0.9f + (float)s_gpuLastMs * 0.1f : (float)s_gpuLastMs;
+
+    const float sw = (float)bb->width, sh = (float)bb->height;
+    const float px = std::max(1.0f, std::floor(sh / 360.0f * s_hud.scale + 0.5f));
+    const float line = (HUD_CELL_H + 2) * px;
+    const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, dim[4] = { 0.75f, 0.75f, 0.75f, 1.0f };
+    const float green[4] = { 0.45f, 1.0f, 0.45f, 1.0f }, red[4] = { 1.0f, 0.35f, 0.3f, 1.0f };
+    const float panel[4] = { 0.0f, 0.0f, 0.0f, 0.55f };
+    char buf[128];
+    s_hud.verts.clear();
+    float x = 6 * px, y = 6 * px, w = 0.0f;
+    auto add = [&](const char *s, const float *col) {
+        w = std::max(w, nxVkHudText(x, y, px, s, col));
+        y += line;
+    };
+    if (s_hud.showVersion) {
+        add(s_hud.renderer, white);
+        add(s_hud.version, dim);
+    }
+    if (s_hud.fps) {
+        snprintf(buf, sizeof(buf), "FPS %.0f", s_hud.fpsShown);
+        add(buf, green);
+    }
+    if (s_hud.fps || s_hud.frametimes) {
+        snprintf(buf, sizeof(buf), "FRAME %.1f MS", s_hud.frameShown);
+        add(buf, white);
+    }
+    if (s_hud.gpu) {
+        if (s_hud.gpuShown > 0.0f && s_hud.frameShown > 0.0f)
+            snprintf(buf, sizeof(buf), "GPU %.1f MS (%.0f%%)", s_hud.gpuShown,
+                     std::min(100.0f, s_hud.gpuShown / s_hud.frameShown * 100.0f));
+        else
+            snprintf(buf, sizeof(buf), "GPU -");
+        add(buf, white);
+        snprintf(buf, sizeof(buf), "DRAWS %u  PASSES %u", s_lastDraws, s_lastPasses);
+        add(buf, dim);
+    }
+    if (s_hud.frametimes) {
+        const float graphH = 24 * px, barW = std::max(1.0f, px * 0.75f);
+        const unsigned count = std::min<unsigned>(s_hud.frameNext, 160);
+        float maxMs = 33.4f;
+        for (unsigned i = 0; i < count; ++i)
+            maxMs = std::max(maxMs, s_hud.frameMs[i]);
+        for (unsigned i = 0; i < count; ++i) {
+            const float ms = s_hud.frameMs[(s_hud.frameNext - count + i) % 160];
+            const float hgt = std::max(px, graphH * ms / maxMs);
+            nxVkHudQuad(x + i * barW, y + graphH - hgt, x + (i + 1) * barW, y + graphH, nxVkHudGlyph('#'),
+                        ms > 34.0f ? red : green);
+        }
+        w = std::max(w, count * barW);
+        y += graphH + 2 * px;
+    }
+    if (s_hud.verts.empty())
+        return;
+    std::vector<float> text;
+    text.swap(s_hud.verts);
+    nxVkHudQuad(2 * px, 2 * px, x + w + 4 * px, y + 2 * px, nxVkHudGlyph('#'), panel);
+    s_hud.verts.insert(s_hud.verts.end(), text.begin(), text.end());
+
+    if (s_hud.font->anyDirty)
+        nxVkUploadTexture(s_hud.font);
+    NxVkRingSlice sl;
+    const VkDeviceSize bytes = s_hud.verts.size() * sizeof(float);
+    if (!nxVkRingAlloc(bytes, 16, 0, &sl))
+        return;
+    memcpy(sl.ptr, s_hud.verts.data(), (size_t)bytes);
+    NxVkFrame &f = nxVkCur();
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    for (int tries = 0; tries < 3 && !set; ++tries) {
+        if (f.texPoolCur == f.texPools.size()) {
+            VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                        2048 * (NXVK_SAMPLERS + NXVK_VS_SAMPLERS) };
+            VkDescriptorPoolCreateInfo ci = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+            ci.maxSets = 2048;
+            ci.poolSizeCount = 1;
+            ci.pPoolSizes = &ps;
+            VkDescriptorPool pool;
+            if (vkCreateDescriptorPool(s_dev, &ci, nullptr, &pool) != VK_SUCCESS)
+                break;
+            f.texPools.push_back(pool);
+        }
+        VkDescriptorSetAllocateInfo ai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+        ai.descriptorPool = f.texPools[f.texPoolCur];
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &s_hud.setLayout;
+        if (vkAllocateDescriptorSets(s_dev, &ai, &set) != VK_SUCCESS) {
+            set = VK_NULL_HANDLE;
+            ++f.texPoolCur;
+        }
+    }
+    if (!set)
+        return;
+    VkDescriptorImageInfo ii = { s_hud.sampler, s_hud.font->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkWriteDescriptorSet wr = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+    wr.dstSet = set;
+    wr.descriptorCount = 1;
+    wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    wr.pImageInfo = &ii;
+    vkUpdateDescriptorSets(s_dev, 1, &wr, 0, nullptr);
+
+    nxVkEndPass();
+    VkCommandBuffer cmd = nxVkCmd();
+    nxVkTransition(t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    VkRenderPass rp = nxVkRenderPass(t->vf.fmt, VK_FORMAT_UNDEFINED, false, VK_ATTACHMENT_LOAD_OP_LOAD,
+                                     VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_LOAD);
+    VkImageView view = nxVkAttachView(t, bb->face, bb->level);
+    NxVkFbKey fk;
+    memset(&fk, 0, sizeof(fk));
+    fk.c = view;
+    fk.w = bb->width;
+    fk.h = bb->height;
+    fk.rp = rp;
+    VkFramebuffer fb;
+    auto it = s_framebuffers.find(fk);
+    if (it != s_framebuffers.end()) {
+        fb = it->second;
+    } else {
+        VkFramebufferCreateInfo fi = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO };
+        fi.renderPass = rp;
+        fi.attachmentCount = 1;
+        fi.pAttachments = &view;
+        fi.width = bb->width;
+        fi.height = bb->height;
+        fi.layers = 1;
+        if (vkCreateFramebuffer(s_dev, &fi, nullptr, &fb) != VK_SUCCESS)
+            return;
+        s_framebuffers[fk] = fb;
+    }
+    VkRenderPassBeginInfo bi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
+    bi.renderPass = rp;
+    bi.framebuffer = fb;
+    bi.renderArea = { { 0, 0 }, { bb->width, bb->height } };
+    vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_hud.pipe);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_hud.layout, 0, 1, &set, 0, nullptr);
+    const float screen[2] = { sw, sh };
+    vkCmdPushConstants(cmd, s_hud.layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 8, screen);
+    VkViewport v = { 0.0f, 0.0f, sw, sh, 0.0f, 1.0f };
+    vkCmdSetViewport(cmd, 0, 1, &v);
+    VkRect2D sc = { { 0, 0 }, { bb->width, bb->height } };
+    vkCmdSetScissor(cmd, 0, 1, &sc);
+    vkCmdBindVertexBuffers(cmd, 0, 1, &sl.buf, &sl.off);
+    vkCmdDraw(cmd, (uint32_t)(s_hud.verts.size() / 8), 1, 0, 0);
+    vkCmdEndRenderPass(cmd);
+    t->lastUse = s_hud.font->lastUse = s_serial;
+    nxVkForgetBindings();
+}
+
 static HRESULT nxVkPresent(DWORD flags)
 {
     if (s_vkFailed)
@@ -3595,6 +4073,10 @@ static HRESULT nxVkPresent(DWORD flags)
     const bool immediate = (flags & D3DPRESENT_FORCEIMMEDIATE) != 0 || s_swapImmediate;
     nxVkEndPass();
     NxVkSurface *bb = s_device.backBuffer;
+    s_lastDraws = s_frameDraws;
+    s_lastPasses = s_framePasses;
+    s_frameDraws = s_framePasses = 0;
+    nxVkHudDraw(bb);
     NxVkFrame &f = nxVkCur();
     bool presented = false;
     uint32_t image = 0;
