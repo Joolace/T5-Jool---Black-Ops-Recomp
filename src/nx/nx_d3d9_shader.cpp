@@ -394,19 +394,19 @@ int NX_ShaderAttribAll(int (*pairs)[2], int max) {
 }
 
 // T5Jool: where a varying lives for the native Vulkan renderer, which matches the stages by location and not by
-// name: the texture coordinates first, then the colours, then the rest. Two usages may share a location only past
-// the sixteenth, which nothing in this engine reaches.
+// name: the sixteen texture coordinates first (the world shaders use TEXCOORD8 and 9), then the colours, then the
+// rest; 24 locations, inside the 32 that Adreno and Mali take.
 static int nxVaryingLocation(int usage, int index)
 {
     switch (usage) {
-    case D3DDECLUSAGE_TEXCOORD: return index < 8 ? index : 15;
-    case D3DDECLUSAGE_COLOR:    return index < 2 ? 8 + index : 15;
-    case D3DDECLUSAGE_NORMAL:   return 10;
-    case D3DDECLUSAGE_TANGENT:  return 11;
-    case D3DDECLUSAGE_BINORMAL: return 12;
-    case D3DDECLUSAGE_FOG:      return 13;
-    case D3DDECLUSAGE_POSITION: return 14;
-    default:                    return 15;
+    case D3DDECLUSAGE_TEXCOORD: return index < 16 ? index : 23;
+    case D3DDECLUSAGE_COLOR:    return index < 2 ? 16 + index : 23;
+    case D3DDECLUSAGE_NORMAL:   return 18;
+    case D3DDECLUSAGE_TANGENT:  return 19;
+    case D3DDECLUSAGE_BINORMAL: return 20;
+    case D3DDECLUSAGE_FOG:      return 21;
+    case D3DDECLUSAGE_POSITION: return 22;
+    default:                    return 23;
     }
 }
 

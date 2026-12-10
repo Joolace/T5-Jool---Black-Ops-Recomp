@@ -31,9 +31,14 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <time.h>
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <thread>
+#include <chrono>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -88,7 +93,8 @@ struct NxVkLock {
     X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFormatProperties) X(vkCreateDevice) \
     X(vkGetDeviceProcAddr) X(vkEnumerateDeviceExtensionProperties) X(vkDestroySurfaceKHR) \
     X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
-    X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
+    X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR) \
+    X(vkGetPhysicalDeviceFeatures2)
 #define NXVK_DEVICE(X) \
     X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkDestroyDevice) X(vkAllocateMemory) X(vkFreeMemory) \
     X(vkMapMemory) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) \
@@ -427,6 +433,7 @@ struct NxVkFmt {
     unsigned char conv;        // CPU conversion to R8G8B8A8 before the upload
     bool depth, stencil;
     bool clampOut;             // a 16-bit unorm target held as half floats (no renderable UNORM16)
+    bool intz;                 // D3D9's INTZ: a depth buffer read as its depth in every channel, not compared
 };
 #define SW_ID { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY }
 #define SW(r, g, b, a) { VK_COMPONENT_SWIZZLE_##r, VK_COMPONENT_SWIZZLE_##g, VK_COMPONENT_SWIZZLE_##b, VK_COMPONENT_SWIZZLE_##a }
@@ -449,7 +456,7 @@ static bool nxVkIsDXT(D3DFORMAT f)
 
 static bool nxVkFormat(D3DFORMAT f, NxVkFmt *o)
 {
-    *o = NxVkFmt{ VK_FORMAT_UNDEFINED, SW_ID, CONV_NONE, false, false, false };
+    *o = NxVkFmt{ VK_FORMAT_UNDEFINED, SW_ID, CONV_NONE, false, false, false, false };
     auto set = [o](VkFormat vf, VkComponentMapping s = SW_ID) { o->fmt = vf; o->swz = s; return true; };
     switch ((DWORD)f) {
     case D3DFMT_DXT1: if (s_hasBC) return set(VK_FORMAT_BC1_RGBA_UNORM_BLOCK);
@@ -499,6 +506,9 @@ static bool nxVkFormat(D3DFORMAT f, NxVkFmt *o)
     case D3DFMT_D24X8: o->depth = true; return set(s_fmtD24X8, SW(R, R, R, ONE));
     case D3DFMT_D32:
     case D3DFMT_D32F_LOCKABLE: o->depth = true; return set(VK_FORMAT_D32_SFLOAT, SW(R, R, R, ONE));
+    // T5Jool: INTZ, as DXVK offers it: the engine's floatz is then the scene's depth, copied in with RESZ
+    // (SetRenderState(D3DRS_POINTSIZE, RESZ_CODE)), the same path DXVK runs.
+    case 0x5A544E49u: o->depth = o->stencil = o->intz = true; return set(s_fmtD24S8, SW(R, R, R, R));
     default: return false;
     }
 }
@@ -1467,85 +1477,76 @@ static uint64_t nxVkFnv(const void *data, size_t n, uint64_t h = 146959810393466
     return h;
 }
 
-static bool nxVkCompileSpirv(const NxVkShader *s, std::vector<uint32_t> &spv)
+static std::mutex &s_spvMutex = *new std::mutex;
+static std::unordered_map<uint64_t, std::vector<uint32_t>> &s_spvMemo = *new std::unordered_map<uint64_t, std::vector<uint32_t>>;   // by GLSL hash: one compile per run
+
+// GLSL to SPIR-V, from the disk cache when it is there. Called from the pipeline workers.
+static bool nxVkCompileSpirv(const char *glsl, uint64_t hash, bool pixel, std::vector<uint32_t> &spv)
 {
+    {
+        std::lock_guard<std::mutex> g(s_spvMutex);
+        auto it = s_spvMemo.find(hash);
+        if (it != s_spvMemo.end()) {
+            spv = it->second;
+            return !spv.empty();
+        }
+        if (!s_glslangReady) {
+            glslang::InitializeProcess();
+            s_glslangReady = true;
+        }
+    }
     char path[640];
-    snprintf(path, sizeof(path), "%s/%016llx.spv", s_cacheDir.c_str(), (unsigned long long)s->hash);
+    snprintf(path, sizeof(path), "%s/%016llx.spv", s_cacheDir.c_str(), (unsigned long long)hash);
+    bool ok = false;
     if (FILE *f = fopen(path, "rb")) {
         fseek(f, 0, SEEK_END);
         long n = ftell(f);
         fseek(f, 0, SEEK_SET);
         if (n > 20 && (n % 4) == 0) {
             spv.resize((size_t)n / 4);
-            if (fread(spv.data(), 1, (size_t)n, f) == (size_t)n && spv[0] == 0x07230203u) {
-                fclose(f);
-                return true;
-            }
+            ok = fread(spv.data(), 1, (size_t)n, f) == (size_t)n && spv[0] == 0x07230203u;
         }
         fclose(f);
     }
-    if (!s_glslangReady) {
-        glslang::InitializeProcess();
-        s_glslangReady = true;
+    if (!ok) {
+        spv.clear();
+        const EShLanguage stage = pixel ? EShLangFragment : EShLangVertex;
+        glslang::TShader sh(stage);
+        sh.setStrings(&glsl, 1);
+        sh.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 100);
+        sh.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_0);
+        sh.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
+        const EShMessages msg = (EShMessages)(EShMsgSpvRules | EShMsgVulkanRules);
+        if (!sh.parse(GetDefaultResources(), 450, false, msg)) {
+            std::lock_guard<std::mutex> g(s_spvMutex);
+            if (++s_shaderFailures <= 8)
+                VKLOG("%s shader %016llx does not compile:\n%s\n%s\n", pixel ? "pixel" : "vertex",
+                      (unsigned long long)hash, sh.getInfoLog(), glsl);
+        } else {
+            glslang::TProgram prog;
+            prog.addShader(&sh);
+            if (prog.link(msg)) {
+                glslang::SpvOptions opt;
+                opt.disableOptimizer = true;
+                glslang::GlslangToSpv(*prog.getIntermediate(stage), spv, &opt);
+            }
+        }
+        if (!spv.empty()) {
+            char tmp[700];
+            snprintf(tmp, sizeof(tmp), "%s.%p.tmp", path, (void *)&spv);
+            if (FILE *f = fopen(tmp, "wb")) {
+                bool w = fwrite(spv.data(), 4, spv.size(), f) == spv.size();
+                w = fclose(f) == 0 && w;
+                if (w)
+                    rename(tmp, path);
+                else
+                    remove(tmp);
+            }
+        }
     }
-    const EShLanguage stage = s->info.isPixel ? EShLangFragment : EShLangVertex;
-    glslang::TShader sh(stage);
-    const char *src = s->glsl;
-    sh.setStrings(&src, 1);
-    sh.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 100);
-    sh.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_0);
-    sh.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
-    const EShMessages msg = (EShMessages)(EShMsgSpvRules | EShMsgVulkanRules);
-    if (!sh.parse(GetDefaultResources(), 450, false, msg)) {
-        if (++s_shaderFailures <= 8)
-            VKLOG("%s shader %016llx does not compile:\n%s\n%s\n", s->info.isPixel ? "pixel" : "vertex",
-                  (unsigned long long)s->hash, sh.getInfoLog(), s->glsl);
-        return false;
-    }
-    glslang::TProgram prog;
-    prog.addShader(&sh);
-    if (!prog.link(msg)) {
-        if (++s_shaderFailures <= 8)
-            VKLOG("shader %016llx does not link: %s\n", (unsigned long long)s->hash, prog.getInfoLog());
-        return false;
-    }
-    glslang::SpvOptions opt;
-    opt.disableOptimizer = true;
-    glslang::GlslangToSpv(*prog.getIntermediate(stage), spv, &opt);
-    if (spv.empty())
-        return false;
-    char tmp[700];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    if (FILE *f = fopen(tmp, "wb")) {
-        bool ok = fwrite(spv.data(), 4, spv.size(), f) == spv.size();
-        ok = fclose(f) == 0 && ok;
-        if (ok)
-            rename(tmp, path);
-        else
-            remove(tmp);
-    }
-    return true;
-}
-
-static bool nxVkShaderModule(NxVkShader *s)
-{
-    if (s->module)
-        return true;
-    if (s->failed || !s->glsl)
-        return false;
-    std::vector<uint32_t> spv;
-    if (!nxVkCompileSpirv(s, spv)) {
-        s->failed = true;
-        return false;
-    }
-    VkShaderModuleCreateInfo ci = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
-    ci.codeSize = spv.size() * 4;
-    ci.pCode = spv.data();
-    if (vkCreateShaderModule(s_dev, &ci, nullptr, &s->module) != VK_SUCCESS) {
-        s->failed = true;
-        return false;
-    }
-    return true;
+    std::lock_guard<std::mutex> g(s_spvMutex);
+    s_spvMemo[hash] = spv;
+    return !spv.empty();
 }
 
 // ===========================================================================
@@ -1706,22 +1707,41 @@ static void nxVkPipeKey(NxVkPipeKey *k, D3DPRIMITIVETYPE type)
     k->bias = nxVkRsFloat(s_rs[D3DRS_DEPTHBIAS]) != 0.0f || nxVkRsFloat(s_rs[D3DRS_SLOPESCALEDEPTHBIAS]) != 0.0f;
 }
 
-static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
+struct NxVkPipeDesc {
+    NxVkPipeKey key;
+    std::string vsGlsl, psGlsl;
+    uint64_t vsHash, psHash;
+    unsigned inputMask;
+    D3DVERTEXELEMENT9 el[32];
+    UINT elCount;
+};
+
+// `cachedOnly`: only from the pipeline cache (VK_EXT_pipeline_creation_cache_control), *needCompile set when the
+// driver would have to compile it.
+static VkPipeline nxVkBuildPipeline(const NxVkPipeDesc &d, bool cachedOnly = false, bool *needCompile = nullptr)
 {
-    auto it = s_pipelines.find(k);
-    if (it != s_pipelines.end())
-        return it->second;
-    if (!nxVkShaderModule(s_vs) || !nxVkShaderModule(s_ps)) {
-        s_pipelines[k] = VK_NULL_HANDLE;
+    const NxVkPipeKey &k = d.key;
+    std::vector<uint32_t> vspv, pspv;
+    if (!nxVkCompileSpirv(d.vsGlsl.c_str(), d.vsHash, false, vspv) || !nxVkCompileSpirv(d.psGlsl.c_str(), d.psHash, true, pspv))
         return VK_NULL_HANDLE;
+    VkShaderModule mods[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        const std::vector<uint32_t> &code = i ? pspv : vspv;
+        VkShaderModuleCreateInfo mi = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
+        mi.codeSize = code.size() * 4;
+        mi.pCode = code.data();
+        if (vkCreateShaderModule(s_dev, &mi, nullptr, &mods[i]) != VK_SUCCESS) {
+            if (mods[0]) vkDestroyShaderModule(s_dev, mods[0], nullptr);
+            return VK_NULL_HANDLE;
+        }
     }
     VkPipelineShaderStageCreateInfo st[2] = {};
     st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     st[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    st[0].module = s_vs->module;
+    st[0].module = mods[0];
     st[0].pName = "main";
     st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    st[1].module = s_ps->module;
+    st[1].module = mods[1];
     st[1].pName = "main";
 
     // Vertex input: what the vertex shader reads, from the declaration; what the declaration lacks, from a
@@ -1730,13 +1750,13 @@ static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
     VkVertexInputAttributeDescription attrs[32];
     uint32_t nb = 0, na = 0;
     bool streamUsed[NXVK_STREAMS] = {}, nullUsed = false;
-    const unsigned want = s_vs->info.inputMask;
+    const unsigned want = d.inputMask;
     for (unsigned loc = 0; loc < 32; ++loc) {
         if (!(want & (1u << loc)))
             continue;
         const D3DVERTEXELEMENT9 *found = nullptr;
-        for (UINT i = 0; i < s_decl->count; ++i) {
-            const D3DVERTEXELEMENT9 &e = s_decl->el[i];
+        for (UINT i = 0; i < d.elCount; ++i) {
+            const D3DVERTEXELEMENT9 &e = d.el[i];
             if (e.Stream < NXVK_STREAMS && NX_ShaderAttribLocation(e.Usage, e.UsageIndex) == (int)loc
                 && nxVkDeclFormat(e.Type) != VK_FORMAT_UNDEFINED) {
                 found = &e;
@@ -1865,24 +1885,177 @@ static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
     ci.layout = s_pipeLayout;
     ci.renderPass = k.rp;
     VkPipeline p = VK_NULL_HANDLE;
-    const double t0 = nxVkNowMs();
+    if (cachedOnly)
+        ci.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_EXT;
     VkResult r = vkCreateGraphicsPipelines(s_dev, s_pipeCache, 1, &ci, nullptr, &p);
-    const double ms_ = nxVkNowMs() - t0;
-    if (r != VK_SUCCESS) {
-        static unsigned s_pipeFail;
-        if (++s_pipeFail <= 8)
-            VKLOG("pipeline not made (%d): vs %016llx ps %016llx\n", (int)r, (unsigned long long)s_vs->hash,
-                  (unsigned long long)s_ps->hash);
-        p = VK_NULL_HANDLE;
-    } else if (ms_ > 30.0) {
-        static unsigned s_slow;
-        if (++s_slow <= 16)
-            VKLOG("pipeline %u took %.1f ms to make\n", s_totalPipelines + 1, ms_);
+    vkDestroyShaderModule(s_dev, mods[0], nullptr);
+    vkDestroyShaderModule(s_dev, mods[1], nullptr);
+    if (cachedOnly && r != VK_SUCCESS) {
+        if (needCompile)
+            *needCompile = true;
+        return VK_NULL_HANDLE;
     }
-    s_pipelines[k] = p;
+    if (r != VK_SUCCESS) {
+        static std::atomic<unsigned> s_pipeFail{0};
+        if (++s_pipeFail <= 8)
+            VKLOG("pipeline not made (%d): vs %016llx ps %016llx\n", (int)r, (unsigned long long)d.vsHash,
+                  (unsigned long long)d.psHash);
+        p = VK_NULL_HANDLE;
+    }
+    return p;
+}
+
+static void nxVkSavePipelineCache(void);
+
+// --- Pipelines are made on worker threads (T5_VK_ASYNC=0: at the draw, as before). A draw whose pipeline is
+// not ready yet is skipped, as DXVK's async option does: a few frames without an object the first time it is
+// seen, instead of a 30 ms hitch for every new pipeline. The pipeline cache on disk makes them quick next time.
+enum { NXVK_PIPE_PENDING = 1 };
+// Never destroyed: the workers are detached and still wait on them while the process exits.
+static std::mutex &s_jobMutex = *new std::mutex;
+static std::condition_variable &s_jobCv = *new std::condition_variable;
+static std::vector<NxVkPipeDesc *> &s_jobs = *new std::vector<NxVkPipeDesc *>;
+static std::vector<std::pair<NxVkPipeKey, VkPipeline>> &s_jobDone = *new std::vector<std::pair<NxVkPipeKey, VkPipeline>>;
+static std::atomic<unsigned> s_jobsInFlight{0};
+static std::atomic<bool> s_jobsDoneHint{false};
+static bool s_asyncPipes;
+static bool s_pipeCacheDirty;
+static bool s_cacheControl;        // VK_EXT_pipeline_creation_cache_control is on
+static unsigned s_slowPipes, s_cachedPipes;
+
+// The SPIR-V of a shader is at hand: compiled this run, or in the disk cache.
+static bool nxVkSpirvKnown(uint64_t hash)
+{
+    {
+        std::lock_guard<std::mutex> g(s_spvMutex);
+        if (s_spvMemo.count(hash))
+            return true;
+    }
+    char path[640];
+    snprintf(path, sizeof(path), "%s/%016llx.spv", s_cacheDir.c_str(), (unsigned long long)hash);
+    struct stat st;
+    return stat(path, &st) == 0 && st.st_size > 20;
+}
+
+static void nxVkPipeWorker(void)
+{
+    for (;;) {
+        NxVkPipeDesc *d;
+        {
+            std::unique_lock<std::mutex> l(s_jobMutex);
+            s_jobCv.wait(l, [] { return !s_jobs.empty(); });
+            d = s_jobs.back();   // the newest first: what is on screen now
+            s_jobs.pop_back();
+        }
+        const double t0 = nxVkNowMs();
+        VkPipeline p = nxVkBuildPipeline(*d);
+        const double ms = nxVkNowMs() - t0;
+        {
+            std::lock_guard<std::mutex> l(s_jobMutex);
+            s_jobDone.emplace_back(d->key, p);
+            s_jobsDoneHint = true;
+            if (ms > 30.0)
+                ++s_slowPipes;
+        }
+        --s_jobsInFlight;
+        delete d;
+    }
+}
+
+// At exit, before glslang's tables are torn down under them: no new jobs, and the running ones finish.
+static void nxVkStopWorkers(void)
+{
+    {
+        std::lock_guard<std::mutex> l(s_jobMutex);
+        s_jobsInFlight -= (unsigned)s_jobs.size();
+        s_jobs.clear();
+    }
+    for (int i = 0; i < 400 && s_jobsInFlight; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (s_pipeCacheDirty)
+        nxVkSavePipelineCache();
+}
+
+static void nxVkStartWorkers(void)
+{
+    {
+        std::lock_guard<std::mutex> g(s_spvMutex);
+        if (!s_glslangReady) {
+            glslang::InitializeProcess();
+            s_glslangReady = true;
+        }
+    }
+    const char *e = getenv("T5_VK_ASYNC");
+    s_asyncPipes = !(e && e[0] == '0');
+    if (!s_asyncPipes)
+        return;
+    unsigned n = std::thread::hardware_concurrency();
+    n = n >= 8 ? 3 : n >= 4 ? 2 : 1;
+    for (unsigned i = 0; i < n; ++i)
+        std::thread(nxVkPipeWorker).detach();
+    atexit(nxVkStopWorkers);
+    VKLOG("pipelines made on %u worker threads%s\n", n,
+          s_cacheControl ? ", the ones already in the cache at once" : "");
+}
+
+// What the workers finished goes into the table (the render thread, under the device lock).
+static void nxVkCollectPipelines(void)
+{
+    std::vector<std::pair<NxVkPipeKey, VkPipeline>> done;
+    {
+        std::lock_guard<std::mutex> l(s_jobMutex);
+        done.swap(s_jobDone);
+    }
+    for (auto &d : done)
+        s_pipelines[d.first] = d.second;
+}
+
+static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
+{
+    auto it = s_pipelines.find(k);
+    if (it != s_pipelines.end())
+        return it->second;
+    NxVkPipeDesc *d = new NxVkPipeDesc;
+    d->key = k;
+    d->vsGlsl = s_vs->glsl;
+    d->psGlsl = s_ps->glsl;
+    d->vsHash = s_vs->hash;
+    d->psHash = s_ps->hash;
+    d->inputMask = s_vs->info.inputMask;
+    d->elCount = s_decl->count;
+    memcpy(d->el, s_decl->el, sizeof(d->el));
     ++s_stat.pipelines;
     ++s_totalPipelines;
-    return p;
+    s_pipeCacheDirty = true;
+    if (!s_asyncPipes) {
+        const double t0 = nxVkNowMs();
+        VkPipeline p = nxVkBuildPipeline(*d);
+        if (nxVkNowMs() - t0 > 30.0)
+            ++s_slowPipes;
+        delete d;
+        s_pipelines[k] = p;
+        return p;
+    }
+    // Already in the pipeline cache from an earlier run (and its SPIR-V on disk): made here and now, in well
+    // under a millisecond, so nothing pops in on a second run.
+    if (s_cacheControl && nxVkSpirvKnown(d->vsHash) && nxVkSpirvKnown(d->psHash)) {
+        bool needCompile = false;
+        VkPipeline p = nxVkBuildPipeline(*d, true, &needCompile);
+        if (!needCompile) {
+            delete d;
+            s_pipelines[k] = p;
+            ++s_cachedPipes;
+            return p;
+        }
+    }
+    s_pipelines[k] = (VkPipeline)(uintptr_t)NXVK_PIPE_PENDING;
+    ++s_jobsInFlight;
+    {
+        std::lock_guard<std::mutex> l(s_jobMutex);
+        s_jobs.push_back(d);
+    }
+    s_jobCv.notify_one();
+    return (VkPipeline)(uintptr_t)NXVK_PIPE_PENDING;
 }
 
 static void nxVkSavePipelineCache(void)
@@ -2066,6 +2239,21 @@ static bool nxVkInitDevice(void)
         }
         on.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     }
+    bool hasCacheControl = false;
+    for (auto &e : exts)
+        if (!strcmp(e.extensionName, VK_EXT_PIPELINE_CREATION_CACHE_CONTROL_EXTENSION_NAME))
+            hasCacheControl = true;
+    VkPhysicalDevicePipelineCreationCacheControlFeaturesEXT cc = {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES_EXT };
+    if (hasCacheControl && vkGetPhysicalDeviceFeatures2) {
+        VkPhysicalDeviceFeatures2 f2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+        f2.pNext = &cc;
+        vkGetPhysicalDeviceFeatures2(s_phys, &f2);
+        if (cc.pipelineCreationCacheControl) {
+            on.push_back(VK_EXT_PIPELINE_CREATION_CACHE_CONTROL_EXTENSION_NAME);
+            s_cacheControl = true;
+        }
+    }
     memset(&s_featuresOn, 0, sizeof(s_featuresOn));
     s_featuresOn.samplerAnisotropy = have.samplerAnisotropy;
     s_featuresOn.textureCompressionBC = have.textureCompressionBC;
@@ -2084,6 +2272,11 @@ static bool nxVkInitDevice(void)
     ci.enabledExtensionCount = (uint32_t)on.size();
     ci.ppEnabledExtensionNames = on.data();
     ci.pEnabledFeatures = &s_featuresOn;
+    if (s_cacheControl) {
+        cc.pNext = nullptr;
+        cc.pipelineCreationCacheControl = VK_TRUE;
+        ci.pNext = &cc;
+    }
     VkResult r = vkCreateDevice(s_phys, &ci, nullptr, &s_dev);
     if (r != VK_SUCCESS) {
         VKLOG("vkCreateDevice failed: %d\n", (int)r);
@@ -2230,6 +2423,7 @@ static bool nxVkInitFrames(void)
 // ===========================================================================
 static VkSwapchainKHR s_swapchain;
 static std::vector<VkImage> s_swapImages;
+static std::vector<VkImageView> s_swapViews;   // for the overlay, drawn into the swap chain image
 static VkFormat s_swapFormat;
 static VkExtent2D s_swapExtent;
 static bool s_swapImmediate;       // D3DPRESENT_FORCEIMMEDIATE asked for: no vsync
@@ -2320,6 +2514,19 @@ static bool nxVkCreateSwapchain(void)
     vkGetSwapchainImagesKHR(s_dev, sc, &in, nullptr);
     s_swapImages.resize(in);
     vkGetSwapchainImagesKHR(s_dev, sc, &in, s_swapImages.data());
+    for (VkImageView v : s_swapViews) {
+        nxVkForgetView(v, 0);
+        vkDestroyImageView(s_dev, v, nullptr);
+    }
+    s_swapViews.assign(in, VK_NULL_HANDLE);
+    for (uint32_t i = 0; i < in; ++i) {
+        VkImageViewCreateInfo vi = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+        vi.image = s_swapImages[i];
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = fmt.format;
+        vi.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        vkCreateImageView(s_dev, &vi, nullptr, &s_swapViews[i]);
+    }
     s_swapFormat = fmt.format;
     s_swapExtent = ext;
     VKLOG("swap chain %ux%u, %u images, format %d, %s, transform %s%s\n", ext.width, ext.height, in, (int)fmt.format,
@@ -2686,7 +2893,7 @@ static void nxVkSetDynamic(void)
     int32_t shadow = 0;
     unsigned sm = s_ps->info.samplerMask;
     for (unsigned i = 0; sm && i < 16; ++i, sm >>= 1)
-        if ((sm & 1) && s_tex[i] && s_tex[i]->magic == NXVK_TEX_MAGIC && s_tex[i]->vf.depth)
+        if ((sm & 1) && s_tex[i] && s_tex[i]->magic == NXVK_TEX_MAGIC && s_tex[i]->vf.depth && !s_tex[i]->vf.intz)
             shadow |= 1 << i;
     int32_t clamp = s_pass.rt && s_pass.rt->owner && s_pass.rt->owner->vf.clampOut ? 1 : 0;
     memcpy(push, hp, 8);
@@ -2718,6 +2925,8 @@ static UINT nxVkIndexCount(D3DPRIMITIVETYPE type, UINT prims)
 // Everything before the draw call itself. `upVb`: DrawPrimitiveUP's vertices, as stream 0.
 static bool nxVkDrawSetup(D3DPRIMITIVETYPE type, const NxVkRingSlice *upVb)
 {
+    if (s_jobsDoneHint.exchange(false))
+        nxVkCollectPipelines();
     if (s_vkFailed || !s_vs || !s_ps || !s_decl || !s_rt || !s_rt->owner || !s_rt->owner->image) {
         ++s_stat.skipped;
         return false;
@@ -2743,7 +2952,7 @@ static bool nxVkDrawSetup(D3DPRIMITIVETYPE type, const NxVkRingSlice *upVb)
     NxVkPipeKey k;
     nxVkPipeKey(&k, type);
     VkPipeline p = nxVkPipeline(k);
-    if (!p) {
+    if (!p || p == (VkPipeline)(uintptr_t)NXVK_PIPE_PENDING) {
         ++s_stat.skipped;
         return false;
     }
@@ -2826,6 +3035,7 @@ static bool nxVkInit(void)
             ((BYTE *)t->bits[i])[3] = 0xFF;
     if (s_surface)
         nxVkCreateSwapchain();
+    nxVkStartWorkers();
     ok = true;
     return true;
 }
@@ -2877,10 +3087,6 @@ ULONG IUnknown9Like::Release()
         if (s_vs == s) s_vs = nullptr;
         if (s_ps == s) s_ps = nullptr;
         // Pipelines made with it stay in the cache under its id, which is never handed out again.
-        if (s->module) {
-            VkShaderModule m = s->module;
-            nxVkDefer(s_serial, [m] { vkDestroyShaderModule(s_dev, m, nullptr); });
-        }
         free(s->glsl);
         free(s);
         break;
@@ -2925,8 +3131,10 @@ HRESULT IDirect3D9::GetAdapterDisplayMode(UINT, D3DDISPLAYMODE *m)
 HRESULT IDirect3D9::CheckDeviceFormat(UINT, D3DDEVTYPE, D3DFORMAT, DWORD, D3DRESOURCETYPE, D3DFORMAT f)
 {
     switch ((DWORD)f) {
-    case 0x5A544E49u: case 0x5A534552u: case 0x4C4C554Eu: case 0x41415353u: case 0x434F5441u:
-        return D3DERR_NOTAVAILABLE;   // INTZ, RESZ, NULL, SSAA, ATOC: the engine takes its vanilla paths
+    case 0x4C4C554Eu: case 0x41415353u: case 0x434F5441u:
+        return D3DERR_NOTAVAILABLE;   // NULL, SSAA, ATOC: the engine takes its vanilla paths
+    case 0x5A544E49u: case 0x5A534552u:
+        return getenv("T5_VK_INTZ") && getenv("T5_VK_INTZ")[0] == '0' ? D3DERR_NOTAVAILABLE : D3D_OK;   // INTZ, RESZ
     default:
         return D3D_OK;
     }
@@ -3468,8 +3676,36 @@ HRESULT IDirect3DDevice9::GetViewport(D3DVIEWPORT9 *vp)
     if (vp) *vp = s_vp;
     return D3D_OK;
 }
+// RESZ: the depth surface in use copied into the INTZ texture at stage 0 (R_ResolveIntZ_PC).
+static void nxVkResolveDepth(void)
+{
+    NxVkTexture *dst = s_tex[0];
+    NxVkSurface *src = s_ds;
+    if (!dst || dst->magic != NXVK_TEX_MAGIC || !dst->vf.intz || !dst->image || !src || !src->owner
+        || !src->owner->image || src->owner == dst || src->owner->vf.fmt != dst->vf.fmt)
+        return;
+    nxVkEndPass();
+    NxVkTexture *a = src->owner;
+    nxVkTransition(a, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    nxVkTransition(dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageCopy c = {};
+    c.srcSubresource = { nxVkAspect(a), src->level, src->face, 1 };
+    c.dstSubresource = { nxVkAspect(dst), 0, 0, 1 };
+    c.extent = { std::min(src->width, dst->width), std::min(src->height, dst->height), 1 };
+    vkCmdCopyImage(nxVkCmd(), a->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->image,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    a->lastUse = dst->lastUse = s_serial;
+    static bool s_said;
+    if (!s_said) {
+        s_said = true;
+        VKLOG("RESZ: the depth buffer copied into the INTZ floatz (%ux%u)\n", c.extent.width, c.extent.height);
+    }
+}
+
 HRESULT IDirect3DDevice9::SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
 {
+    if (state == D3DRS_POINTSIZE && value == 0x7FA05000u)
+        nxVkResolveDepth();
     if ((unsigned)state < NXVK_RS) s_rs[state] = value;
     return D3D_OK;
 }
@@ -3619,62 +3855,47 @@ static void nxVkReport(void)
           (double)s_stat.setAllocs / s_stat.frames, (double)s_stat.barriers / s_stat.frames,
           (double)s_stat.uploads / s_stat.frames, s_stat.pipelines, s_totalPipelines, s_stat.waitMs / s_stat.frames,
           s_stat.skipped, (unsigned long long)(s_bytesBuffers >> 20), (unsigned long long)(s_bytesImages >> 20));
-    if (s_stat.pipelines)
+    if (s_cachedPipes) {
+        VKLOG("%u pipelines straight from the cache\n", s_cachedPipes);
+        s_cachedPipes = 0;
+    }
+    if (s_slowPipes) {
+        VKLOG("%u pipelines took over 30 ms to make%s\n", s_slowPipes, s_asyncPipes ? " (on the workers)" : "");
+        s_slowPipes = 0;
+    }
+    if (s_pipeCacheDirty && !s_jobsInFlight) {
         nxVkSavePipelineCache();
+        s_pipeCacheDirty = false;
+    }
     memset(&s_stat, 0, sizeof(s_stat));
 }
 
 // ---------------------------------------------------------------------------
-// The overlay (T5_GL_HUD, the same items as the OpenGL ES renderer's and DXVK_HUD's): drawn into the back buffer
-// just before it goes to the window. fps, frametimes, gpuload (from the frame's timestamps), version/devinfo
-// (the GPU and driver), full; T5_GL_HUD_SCALE scales it. It also shows draws and render passes per frame.
+// The overlay (T5_GL_HUD, from the launcher's Graphics overlay): one line at the top left of the screen,
+//   Render Vulkan | CPU 13% | GPU 11% | RAM 449 MB | FPS 62
+// drawn into the swap chain image after the back buffer is copied there, so at the screen's own resolution and
+// in a smooth font (DejaVu Sans Mono Bold, nx_vk_hudfont.inc). frametimes (or full) adds a graph of the last
+// frames under it, version/devinfo the GPU and driver. T5_GL_HUD_SCALE scales it.
 // ---------------------------------------------------------------------------
-static const char s_hudChars[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:/-%()_+,#";
-static const unsigned char s_hudFont[][7] = {
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x00},
-    {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E},
-    {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F}, {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E},
-    {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E},
-    {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, {0x1F,0x01,0x02,0x04,0x08,0x08,0x08},
-    {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C},
-    {0x0E,0x11,0x11,0x11,0x1F,0x11,0x11}, {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E},
-    {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C},
-    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10},
-    {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, {0x11,0x11,0x11,0x1F,0x11,0x11,0x11},
-    {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, {0x07,0x02,0x02,0x02,0x02,0x12,0x0C},
-    {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, {0x10,0x10,0x10,0x10,0x10,0x10,0x1F},
-    {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, {0x11,0x11,0x19,0x15,0x13,0x11,0x11},
-    {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10},
-    {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11},
-    {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, {0x1F,0x04,0x04,0x04,0x04,0x04,0x04},
-    {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, {0x11,0x11,0x11,0x11,0x11,0x0A,0x04},
-    {0x11,0x11,0x11,0x15,0x15,0x15,0x0A}, {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11},
-    {0x11,0x11,0x11,0x0A,0x04,0x04,0x04}, {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F},
-    {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C}, {0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00},
-    {0x00,0x01,0x02,0x04,0x08,0x10,0x00}, {0x00,0x00,0x00,0x1F,0x00,0x00,0x00},
-    {0x18,0x19,0x02,0x04,0x08,0x13,0x03}, {0x02,0x04,0x08,0x08,0x08,0x04,0x02},
-    {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, {0x00,0x00,0x00,0x00,0x00,0x00,0x1F},
-    {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, {0x00,0x00,0x00,0x00,0x0C,0x04,0x08},
-    {0x1F,0x1F,0x1F,0x1F,0x1F,0x1F,0x1F},
-};
-enum { HUD_CELL_W = 6, HUD_CELL_H = 8, HUD_GLYPHS = sizeof(s_hudFont) / sizeof(s_hudFont[0]) };
+#include "nx_vk_hudfont.inc"
 
 static struct {
-    bool parsed, on, fps, frametimes, gpu, showVersion, failed;
+    bool parsed, on, graph, devinfo, failed;
     float scale;
     NxVkTexture *font;
     VkSampler sampler;
     VkDescriptorSetLayout setLayout;
     VkPipelineLayout layout;
-    VkPipeline pipe;
-    VkFormat pipeFormat;
+    std::map<VkFormat, VkPipeline> pipes;
     std::vector<float> verts;
     float frameMs[160];
     unsigned frameNext;
-    double lastMs, fpsWindowStart;
-    unsigned fpsFrames;
-    float fpsShown, frameShown, gpuShown;
-    char renderer[96], version[64];
+    double lastMs, windowStart, cpuStart;
+    unsigned windowFrames;
+    double gpuSum;
+    unsigned gpuCount;
+    float fps, cpu, gpu, ramMb;
+    char device[96];
 } s_hud;
 
 static void nxVkHudParse(void)
@@ -3685,26 +3906,25 @@ static void nxVkHudParse(void)
         return;
     s_hud.on = true;
     const bool full = strstr(items, "full") != nullptr;
-    s_hud.fps = full || strstr(items, "fps") || !strcmp(items, "1");
-    s_hud.frametimes = full || strstr(items, "frametimes");
-    s_hud.gpu = full || strstr(items, "gpuload");
-    s_hud.showVersion = full || strstr(items, "version") || strstr(items, "devinfo") || strstr(items, "api");
+    s_hud.graph = full || strstr(items, "frametimes");
+    s_hud.devinfo = full || strstr(items, "version") || strstr(items, "devinfo") || strstr(items, "api");
     s_hud.scale = 1.0f;
     if (const char *sc = getenv("T5_GL_HUD_SCALE"))
         s_hud.scale = (float)atof(sc);
     if (s_hud.scale < 0.25f || s_hud.scale > 4.0f)
         s_hud.scale = 1.0f;
-    snprintf(s_hud.renderer, sizeof(s_hud.renderer), "VULKAN NATIVE  %s", s_props.deviceName);
-    for (char *c = s_hud.renderer; *c; ++c) *c = (char)toupper((unsigned char)*c);
-    snprintf(s_hud.version, sizeof(s_hud.version), "VULKAN %u.%u.%u  DRIVER %X", VK_VERSION_MAJOR(s_props.apiVersion),
-             VK_VERSION_MINOR(s_props.apiVersion), VK_VERSION_PATCH(s_props.apiVersion), s_props.driverVersion);
+    snprintf(s_hud.device, sizeof(s_hud.device), "%s  Vulkan %u.%u  driver %X", s_props.deviceName,
+             VK_VERSION_MAJOR(s_props.apiVersion), VK_VERSION_MINOR(s_props.apiVersion), s_props.driverVersion);
 }
 
 static bool nxVkHudSpirv(const char *src, EShLanguage stage, std::vector<uint32_t> &spv)
 {
-    if (!s_glslangReady) {
-        glslang::InitializeProcess();
-        s_glslangReady = true;
+    {
+        std::lock_guard<std::mutex> g(s_spvMutex);
+        if (!s_glslangReady) {
+            glslang::InitializeProcess();
+            s_glslangReady = true;
+        }
     }
     glslang::TShader sh(stage);
     sh.setStrings(&src, 1);
@@ -3724,27 +3944,22 @@ static bool nxVkHudSpirv(const char *src, EShLanguage stage, std::vector<uint32_
     return !spv.empty();
 }
 
-static bool nxVkHudInit(VkFormat fmt)
+static VkPipeline nxVkHudPipeline(VkFormat fmt)
 {
     if (s_hud.failed)
-        return false;
-    if (s_hud.pipe && s_hud.pipeFormat == fmt)
-        return true;
+        return VK_NULL_HANDLE;
+    auto it = s_hud.pipes.find(fmt);
+    if (it != s_hud.pipes.end())
+        return it->second;
     if (!s_hud.font) {
-        s_hud.font = nxVkTextureCreate(D3DRTYPE_TEXTURE, D3DFMT_A8R8G8B8, HUD_GLYPHS * HUD_CELL_W, HUD_CELL_H, 1, 1, 1,
-                                       0, true);
-        if (!s_hud.font->bits) {
+        s_hud.font = nxVkTextureCreate(D3DRTYPE_TEXTURE, D3DFMT_A8, HUDF_W, HUDF_H, 1, 1, 1, 0, true);
+        if (!s_hud.font->bits || !s_hud.font->image) {
             s_hud.failed = true;
-            return false;
+            return VK_NULL_HANDLE;
         }
-        DWORD *px = (DWORD *)s_hud.font->bits[0];
-        for (unsigned g = 0; g < HUD_GLYPHS; ++g)
-            for (unsigned y = 0; y < 7; ++y)
-                for (unsigned x = 0; x < 5; ++x)
-                    if (s_hudFont[g][y] & (0x10 >> x))
-                        px[y * HUD_GLYPHS * HUD_CELL_W + g * HUD_CELL_W + x] = 0xFFFFFFFFu;
+        memcpy(s_hud.font->bits[0], s_hudFontPixels, sizeof(s_hudFontPixels));
         VkSamplerCreateInfo si = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
-        si.magFilter = si.minFilter = VK_FILTER_NEAREST;
+        si.magFilter = si.minFilter = VK_FILTER_LINEAR;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         vkCreateSampler(s_dev, &si, nullptr, &s_hud.sampler);
         VkDescriptorSetLayoutBinding b = {};
@@ -3778,11 +3993,11 @@ static bool nxVkHudInit(VkFormat fmt)
         "layout(location = 0) in vec2 vUv;\n"
         "layout(location = 1) in vec4 vCol;\n"
         "layout(location = 0) out vec4 o;\n"
-        "void main() { o = vCol * texture(font, vUv); }\n";
+        "void main() { o = vec4(vCol.rgb, vCol.a * texture(font, vUv).a); }\n";
     std::vector<uint32_t> vspv, fspv;
     if (!nxVkHudSpirv(vs, EShLangVertex, vspv) || !nxVkHudSpirv(fs, EShLangFragment, fspv)) {
         s_hud.failed = true;
-        return false;
+        return VK_NULL_HANDLE;
     }
     VkShaderModule mods[2] = {};
     for (int i = 0; i < 2; ++i) {
@@ -3824,8 +4039,8 @@ static bool nxVkHudInit(VkFormat fmt)
     cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
     cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     cba.colorBlendOp = VK_BLEND_OP_ADD;
-    cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-    cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
     cba.alphaBlendOp = VK_BLEND_OP_ADD;
     cba.colorWriteMask = 0xF;
     VkPipelineColorBlendStateCreateInfo cb = { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
@@ -3849,133 +4064,164 @@ static bool nxVkHudInit(VkFormat fmt)
     ci.layout = s_hud.layout;
     ci.renderPass = nxVkRenderPass(fmt, VK_FORMAT_UNDEFINED, false, VK_ATTACHMENT_LOAD_OP_LOAD,
                                    VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_LOAD);
-    if (s_hud.pipe)
-        vkDestroyPipeline(s_dev, s_hud.pipe, nullptr);
-    s_hud.pipe = VK_NULL_HANDLE;
-    VkResult r = vkCreateGraphicsPipelines(s_dev, s_pipeCache, 1, &ci, nullptr, &s_hud.pipe);
+    VkPipeline pipe = VK_NULL_HANDLE;
+    if (vkCreateGraphicsPipelines(s_dev, s_pipeCache, 1, &ci, nullptr, &pipe) != VK_SUCCESS)
+        pipe = VK_NULL_HANDLE;
     vkDestroyShaderModule(s_dev, mods[0], nullptr);
     vkDestroyShaderModule(s_dev, mods[1], nullptr);
-    if (r != VK_SUCCESS) {
+    if (!pipe)
         s_hud.failed = true;
-        return false;
-    }
-    s_hud.pipeFormat = fmt;
-    return true;
+    s_hud.pipes[fmt] = pipe;
+    return pipe;
 }
 
-static int nxVkHudGlyph(char c)
+static void nxVkHudRect(float x0, float y0, float x1, float y1, const float col[4])
 {
-    c = (char)toupper((unsigned char)c);
-    const char *at = strchr(s_hudChars, c);
-    return at && c ? (int)(at - s_hudChars) : 0;
-}
-
-static void nxVkHudQuad(float x0, float y0, float x1, float y1, int glyph, const float col[4])
-{
-    // a font pixel row/column in the middle of its cell: no bleeding into the neighbour under nearest sampling
-    const float u0 = (float)(glyph * HUD_CELL_W) / (HUD_GLYPHS * HUD_CELL_W);
-    const float u1 = (float)(glyph * HUD_CELL_W + HUD_CELL_W) / (HUD_GLYPHS * HUD_CELL_W);
-    const float q[6][4] = { { x0, y0, u0, 0.0f }, { x1, y0, u1, 0.0f }, { x1, y1, u1, 1.0f },
-                            { x0, y0, u0, 0.0f }, { x1, y1, u1, 1.0f }, { x0, y1, u0, 1.0f } };
+    // the solid cell, sampled in its middle
+    const float u = ((HUDF_COUNT - 1) * HUDF_CELL_W + HUDF_CELL_W * 0.5f) / HUDF_W, v = 0.5f;
+    const float q[6][2] = { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y0 }, { x1, y1 }, { x0, y1 } };
     for (auto &p : q)
-        s_hud.verts.insert(s_hud.verts.end(), { p[0], p[1], p[2], p[3], col[0], col[1], col[2], col[3] });
+        s_hud.verts.insert(s_hud.verts.end(), { p[0], p[1], u, v, col[0], col[1], col[2], col[3] });
 }
 
-static float nxVkHudText(float x, float y, float px, const char *s, const float col[4])
+// Text at (x, y) (its top), k = scale of the 28 px font; returns the x after it.
+static float nxVkHudText(float x, float y, float k, const char *s, const float col[4])
 {
-    float cx = x;
-    for (; *s; ++s, cx += HUD_CELL_W * px)
-        if (*s != ' ')
-            nxVkHudQuad(cx, y, cx + HUD_CELL_W * px, y + HUD_CELL_H * px, nxVkHudGlyph(*s), col);
-    return cx - x;
+    for (; *s; ++s, x += HUDF_ADVANCE * k) {
+        int c = (unsigned char)*s;
+        if (c <= 32 || c > 126)
+            continue;
+        const int cell = c - 32;
+        const float x0 = x - HUDF_PAD * k, y0 = y - HUDF_PAD * k;
+        const float x1 = x0 + HUDF_CELL_W * k, y1 = y0 + HUDF_CELL_H * k;
+        const float u0 = (float)(cell * HUDF_CELL_W) / HUDF_W, u1 = (float)((cell + 1) * HUDF_CELL_W) / HUDF_W;
+        const float q[6][4] = { { x0, y0, u0, 0.0f }, { x1, y0, u1, 0.0f }, { x1, y1, u1, 1.0f },
+                                { x0, y0, u0, 0.0f }, { x1, y1, u1, 1.0f }, { x0, y1, u0, 1.0f } };
+        for (auto &p : q)
+            s_hud.verts.insert(s_hud.verts.end(), { p[0], p[1], p[2], p[3], col[0], col[1], col[2], col[3] });
+    }
+    return x;
 }
 
-// Into the back buffer, outside any pass of the engine's: its own pass, pipeline and set; the engine's bindings
-// are forgotten afterwards so the next draw binds everything again.
-static void nxVkHudDraw(NxVkSurface *bb)
+static double nxVkProcessCpuMs(void)
 {
-    if (!s_hud.parsed)
-        nxVkHudParse();
-    if (!s_hud.on || !bb || !bb->owner || !bb->owner->image)
-        return;
-    NxVkTexture *t = bb->owner;
-    if (!nxVkHudInit(t->vf.fmt))
-        return;
+    struct timespec ts;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+}
+
+static float nxVkRssMb(void)
+{
+    long pages = 0, rss = 0;
+    if (FILE *f = fopen("/proc/self/statm", "r")) {
+        if (fscanf(f, "%ld %ld", &pages, &rss) != 2)
+            rss = 0;
+        fclose(f);
+    }
+    return (float)((double)rss * (double)sysconf(_SC_PAGESIZE) / (1024.0 * 1024.0));
+}
+
+// The numbers, then the quads for a screen of sw x sh.
+static bool nxVkHudBuild(float sw, float sh)
+{
     const double now = nxVkNowMs();
-    if (s_hud.lastMs > 0.0) {
-        const float ms = (float)(now - s_hud.lastMs);
-        s_hud.frameMs[s_hud.frameNext++ % 160] = ms;
-        s_hud.frameShown = s_hud.frameShown ? s_hud.frameShown * 0.9f + ms * 0.1f : ms;
-    }
+    if (s_hud.lastMs > 0.0)
+        s_hud.frameMs[s_hud.frameNext++ % 160] = (float)(now - s_hud.lastMs);
     s_hud.lastMs = now;
-    if (s_hud.fpsWindowStart <= 0.0)
-        s_hud.fpsWindowStart = now;
-    ++s_hud.fpsFrames;
-    if (now - s_hud.fpsWindowStart >= 500.0) {
-        s_hud.fpsShown = (float)(s_hud.fpsFrames * 1000.0 / (now - s_hud.fpsWindowStart));
-        s_hud.fpsFrames = 0;
-        s_hud.fpsWindowStart = now;
+    if (s_gpuLastMs > 0.0) {
+        s_hud.gpuSum += s_gpuLastMs;
+        ++s_hud.gpuCount;
     }
-    if (s_gpuLastMs > 0.0)
-        s_hud.gpuShown = s_hud.gpuShown ? s_hud.gpuShown * 0.9f + (float)s_gpuLastMs * 0.1f : (float)s_gpuLastMs;
+    if (s_hud.windowStart <= 0.0) {
+        s_hud.windowStart = now;
+        s_hud.cpuStart = nxVkProcessCpuMs();
+        s_hud.ramMb = nxVkRssMb();
+    }
+    ++s_hud.windowFrames;
+    const double win = now - s_hud.windowStart;
+    if (win >= 500.0) {
+        const double cpuNow = nxVkProcessCpuMs();
+        const long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
+        s_hud.fps = (float)(s_hud.windowFrames * 1000.0 / win);
+        s_hud.cpu = (float)std::min(100.0, (cpuNow - s_hud.cpuStart) / win / cores * 100.0);
+        const double frameAvg = win / s_hud.windowFrames;
+        s_hud.gpu = s_hud.gpuCount ? (float)std::min(100.0, s_hud.gpuSum / s_hud.gpuCount / frameAvg * 100.0) : 0.0f;
+        s_hud.ramMb = nxVkRssMb();
+        s_hud.windowStart = now;
+        s_hud.cpuStart = cpuNow;
+        s_hud.windowFrames = 0;
+        s_hud.gpuSum = 0.0;
+        s_hud.gpuCount = 0;
+    }
 
-    const float sw = (float)bb->width, sh = (float)bb->height;
-    const float px = std::max(1.0f, std::floor(sh / 360.0f * s_hud.scale + 0.5f));
-    const float line = (HUD_CELL_H + 2) * px;
-    const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, dim[4] = { 0.75f, 0.75f, 0.75f, 1.0f };
-    const float green[4] = { 0.45f, 1.0f, 0.45f, 1.0f }, red[4] = { 1.0f, 0.35f, 0.3f, 1.0f };
-    const float panel[4] = { 0.0f, 0.0f, 0.0f, 0.55f };
-    char buf[128];
+    const float k = std::max(0.5f, sh / 1080.0f * 0.9f * s_hud.scale);
+    const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, sep[4] = { 0.55f, 0.55f, 0.6f, 1.0f };
+    const float cRender[4] = { 0.72f, 0.58f, 1.0f, 1.0f }, cCpu[4] = { 0.45f, 0.72f, 1.0f, 1.0f };
+    const float cGpu[4] = { 1.0f, 0.42f, 0.42f, 1.0f }, cRam[4] = { 0.62f, 0.95f, 0.45f, 1.0f };
+    const float cFps[4] = { 1.0f, 0.86f, 0.35f, 1.0f }, panel[4] = { 0.0f, 0.0f, 0.0f, 0.5f };
+    const float green[4] = { 0.45f, 0.95f, 0.45f, 0.9f }, red[4] = { 1.0f, 0.35f, 0.3f, 0.9f };
+    const float lineH = (HUDF_CELL_H - 2 * HUDF_PAD) * k;
+    const float padX = 10.0f * k, padY = 4.0f * k;
+    const float x0 = 0.04f * sh, y0 = 0.0f;
+    std::vector<float> text;
     s_hud.verts.clear();
-    float x = 6 * px, y = 6 * px, w = 0.0f;
-    auto add = [&](const char *s, const float *col) {
-        w = std::max(w, nxVkHudText(x, y, px, s, col));
-        y += line;
+    float x = x0 + padX, y = y0 + padY;
+    char buf[64];
+    struct Seg { const char *label; const float *col; };
+    auto field = [&](const char *label, const float *lc, const char *value, bool last) {
+        x = nxVkHudText(x, y, k, label, lc);
+        x = nxVkHudText(x, y, k, " ", white);
+        x = nxVkHudText(x, y, k, value, white);
+        if (!last)
+            x = nxVkHudText(x, y, k, " | ", sep);
     };
-    if (s_hud.showVersion) {
-        add(s_hud.renderer, white);
-        add(s_hud.version, dim);
+    field("Render", cRender, "Vulkan", false);
+    snprintf(buf, sizeof(buf), "%.0f%%", s_hud.cpu);
+    field("CPU", cCpu, buf, false);
+    snprintf(buf, sizeof(buf), "%.0f%%", s_hud.gpu);
+    field("GPU", cGpu, buf, false);
+    snprintf(buf, sizeof(buf), "%.0f MB", s_hud.ramMb);
+    field("RAM", cRam, buf, false);
+    snprintf(buf, sizeof(buf), "%.0f", s_hud.fps);
+    field("FPS", cFps, buf, true);
+    float w = x - x0 + padX;
+    y += lineH;
+    if (s_hud.devinfo) {
+        y += padY;
+        const float xe = nxVkHudText(x0 + padX, y, k * 0.75f, s_hud.device, sep);
+        w = std::max(w, xe - x0 + padX);
+        y += lineH * 0.75f;
     }
-    if (s_hud.fps) {
-        snprintf(buf, sizeof(buf), "FPS %.0f", s_hud.fpsShown);
-        add(buf, green);
-    }
-    if (s_hud.fps || s_hud.frametimes) {
-        snprintf(buf, sizeof(buf), "FRAME %.1f MS", s_hud.frameShown);
-        add(buf, white);
-    }
-    if (s_hud.gpu) {
-        if (s_hud.gpuShown > 0.0f && s_hud.frameShown > 0.0f)
-            snprintf(buf, sizeof(buf), "GPU %.1f MS (%.0f%%)", s_hud.gpuShown,
-                     std::min(100.0f, s_hud.gpuShown / s_hud.frameShown * 100.0f));
-        else
-            snprintf(buf, sizeof(buf), "GPU -");
-        add(buf, white);
-        snprintf(buf, sizeof(buf), "DRAWS %u  PASSES %u", s_lastDraws, s_lastPasses);
-        add(buf, dim);
-    }
-    if (s_hud.frametimes) {
-        const float graphH = 24 * px, barW = std::max(1.0f, px * 0.75f);
+    if (s_hud.graph) {
+        y += padY;
+        const float gh = lineH * 1.6f, bw = std::max(1.0f, 2.0f * k);
         const unsigned count = std::min<unsigned>(s_hud.frameNext, 160);
         float maxMs = 33.4f;
         for (unsigned i = 0; i < count; ++i)
             maxMs = std::max(maxMs, s_hud.frameMs[i]);
         for (unsigned i = 0; i < count; ++i) {
             const float ms = s_hud.frameMs[(s_hud.frameNext - count + i) % 160];
-            const float hgt = std::max(px, graphH * ms / maxMs);
-            nxVkHudQuad(x + i * barW, y + graphH - hgt, x + (i + 1) * barW, y + graphH, nxVkHudGlyph('#'),
+            const float hgt = std::max(1.0f, gh * ms / maxMs);
+            nxVkHudRect(x0 + padX + i * bw, y + gh - hgt, x0 + padX + (i + 1) * bw - (bw > 2 ? 1 : 0), y + gh,
                         ms > 34.0f ? red : green);
         }
-        w = std::max(w, count * barW);
-        y += graphH + 2 * px;
+        w = std::max(w, padX * 2 + 160 * bw);
+        y += gh;
     }
-    if (s_hud.verts.empty())
-        return;
-    std::vector<float> text;
+    y += padY;
     text.swap(s_hud.verts);
-    nxVkHudQuad(2 * px, 2 * px, x + w + 4 * px, y + 2 * px, nxVkHudGlyph('#'), panel);
+    nxVkHudRect(x0, y0, x0 + w, y, panel);
     s_hud.verts.insert(s_hud.verts.end(), text.begin(), text.end());
+    (void)sw;
+    return !s_hud.verts.empty();
+}
 
+// Into `view` (an image in COLOR_ATTACHMENT_OPTIMAL), in its own pass. The engine's bindings are forgotten after.
+static void nxVkHudRecord(VkImageView view, VkFormat fmt, uint32_t w, uint32_t h)
+{
+    VkPipeline pipe = nxVkHudPipeline(fmt);
+    if (!pipe || !nxVkHudBuild((float)w, (float)h))
+        return;
     if (s_hud.font->anyDirty)
         nxVkUploadTexture(s_hud.font);
     NxVkRingSlice sl;
@@ -4017,17 +4263,14 @@ static void nxVkHudDraw(NxVkSurface *bb)
     wr.pImageInfo = &ii;
     vkUpdateDescriptorSets(s_dev, 1, &wr, 0, nullptr);
 
-    nxVkEndPass();
     VkCommandBuffer cmd = nxVkCmd();
-    nxVkTransition(t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    VkRenderPass rp = nxVkRenderPass(t->vf.fmt, VK_FORMAT_UNDEFINED, false, VK_ATTACHMENT_LOAD_OP_LOAD,
+    VkRenderPass rp = nxVkRenderPass(fmt, VK_FORMAT_UNDEFINED, false, VK_ATTACHMENT_LOAD_OP_LOAD,
                                      VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_LOAD);
-    VkImageView view = nxVkAttachView(t, bb->face, bb->level);
     NxVkFbKey fk;
     memset(&fk, 0, sizeof(fk));
     fk.c = view;
-    fk.w = bb->width;
-    fk.h = bb->height;
+    fk.w = w;
+    fk.h = h;
     fk.rp = rp;
     VkFramebuffer fb;
     auto it = s_framebuffers.find(fk);
@@ -4038,8 +4281,8 @@ static void nxVkHudDraw(NxVkSurface *bb)
         fi.renderPass = rp;
         fi.attachmentCount = 1;
         fi.pAttachments = &view;
-        fi.width = bb->width;
-        fi.height = bb->height;
+        fi.width = w;
+        fi.height = h;
         fi.layers = 1;
         if (vkCreateFramebuffer(s_dev, &fi, nullptr, &fb) != VK_SUCCESS)
             return;
@@ -4048,21 +4291,40 @@ static void nxVkHudDraw(NxVkSurface *bb)
     VkRenderPassBeginInfo bi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
     bi.renderPass = rp;
     bi.framebuffer = fb;
-    bi.renderArea = { { 0, 0 }, { bb->width, bb->height } };
+    bi.renderArea = { { 0, 0 }, { w, h } };
     vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_hud.pipe);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_hud.layout, 0, 1, &set, 0, nullptr);
-    const float screen[2] = { sw, sh };
+    const float screen[2] = { (float)w, (float)h };
     vkCmdPushConstants(cmd, s_hud.layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 8, screen);
-    VkViewport v = { 0.0f, 0.0f, sw, sh, 0.0f, 1.0f };
+    VkViewport v = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
     vkCmdSetViewport(cmd, 0, 1, &v);
-    VkRect2D sc = { { 0, 0 }, { bb->width, bb->height } };
+    VkRect2D sc = { { 0, 0 }, { w, h } };
     vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdBindVertexBuffers(cmd, 0, 1, &sl.buf, &sl.off);
     vkCmdDraw(cmd, (uint32_t)(s_hud.verts.size() / 8), 1, 0, 0);
     vkCmdEndRenderPass(cmd);
-    t->lastUse = s_hud.font->lastUse = s_serial;
+    s_hud.font->lastUse = s_serial;
     nxVkForgetBindings();
+}
+
+static bool nxVkHudOn(void)
+{
+    if (!s_hud.parsed)
+        nxVkHudParse();
+    return s_hud.on && !s_hud.failed;
+}
+
+// Headless (the test harness): into the back buffer.
+static void nxVkHudDraw(NxVkSurface *bb)
+{
+    if (s_surface || !nxVkHudOn() || !bb || !bb->owner || !bb->owner->image)
+        return;
+    NxVkTexture *t = bb->owner;
+    nxVkEndPass();
+    nxVkTransition(t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    nxVkHudRecord(nxVkAttachView(t, bb->face, bb->level), t->vf.fmt, bb->width, bb->height);
+    t->lastUse = s_serial;
 }
 
 static HRESULT nxVkPresent(DWORD flags)
@@ -4111,8 +4373,14 @@ static HRESULT nxVkPresent(DWORD flags)
                 vkCmdBlitImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s_swapImages[image],
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_LINEAR);
             }
-            nxVkBarrierImage(cb, s_swapImages[image], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+            VkImageLayout last = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            if (nxVkHudOn() && image < s_swapViews.size() && s_swapViews[image]) {
+                nxVkBarrierImage(cb, s_swapImages[image], VK_IMAGE_ASPECT_COLOR_BIT, last,
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                nxVkHudRecord(s_swapViews[image], s_swapFormat, s_swapExtent.width, s_swapExtent.height);
+                last = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            }
+            nxVkBarrierImage(cb, s_swapImages[image], VK_IMAGE_ASPECT_COLOR_BIT, last, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
             t->lastUse = s_serial;
             presented = true;
         }
