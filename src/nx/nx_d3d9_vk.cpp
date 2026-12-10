@@ -330,10 +330,14 @@ static void nxVkCollect(void)
 {
     size_t keep = 0;
     for (size_t i = 0; i < s_garbage.size(); ++i) {
-        if (s_garbage[i].first <= s_completed)
+        if (s_garbage[i].first <= s_completed) {
             s_garbage[i].second();
-        else
-            s_garbage[keep++] = std::move(s_garbage[i]);
+        } else {
+            // Not onto itself: a std::function moved into itself comes out empty, and calling it later aborts.
+            if (keep != i)
+                s_garbage[keep] = std::move(s_garbage[i]);
+            ++keep;
+        }
     }
     s_garbage.resize(keep);
 }
