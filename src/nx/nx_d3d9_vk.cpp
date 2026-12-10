@@ -1346,7 +1346,7 @@ static NxVkSurface *nxVkTextureSurface(NxVkTexture *t, UINT face, UINT level)
         s->obj.refs = 0;
         t->surfaces[i] = s;
     }
-    ++t->surfaces[i]->obj.refs;
+    ++t->obj.refs;   // a level surface's references are the texture's (as in D3D9, and nx_d3d9_null.cpp)
     return t->surfaces[i];
 }
 
@@ -3043,11 +3043,24 @@ static bool nxVkInit(void)
 // ===========================================================================
 // The facade
 // ===========================================================================
-ULONG IUnknown9Like::AddRef() { return (ULONG)++((NxVkObj *)this)->refs; }
+// A surface that is a level of a texture shares the texture's reference count: holding it keeps the texture,
+// and the last release of either frees both. Counted apart, a device reset (which releases a target's surface
+// and its texture in either order) wrote into freed memory -- the vid_restart crash of the OpenGL ES layer.
+static NxVkObj *nxVkRefTarget(NxVkObj *o)
+{
+    if (o->kind == K_SURFACE) {
+        NxVkSurface *s = (NxVkSurface *)o;
+        if (s->owner && !s->ownsTexture)
+            return &s->owner->obj;
+    }
+    return o;
+}
+
+ULONG IUnknown9Like::AddRef() { return (ULONG)++nxVkRefTarget((NxVkObj *)this)->refs; }
 
 ULONG IUnknown9Like::Release()
 {
-    NxVkObj *o = (NxVkObj *)this;
+    NxVkObj *o = nxVkRefTarget((NxVkObj *)this);
     LONG r = --o->refs;
     if (r > 0)
         return (ULONG)r;
@@ -3059,11 +3072,7 @@ ULONG IUnknown9Like::Release()
         break;
     }
     case K_SURFACE: {
-        NxVkSurface *s = (NxVkSurface *)o;
-        if (s->owner && !s->ownsTexture) {
-            o->refs = 0;   // a level of a texture: it lives as long as the texture
-            break;
-        }
+        NxVkSurface *s = (NxVkSurface *)o;   // standalone (a level's references went to its texture)
         nxVkSurfaceDestroy(s);
         break;
     }
@@ -3643,7 +3652,7 @@ HRESULT IDirect3DDevice9::GetRenderTarget(DWORD index, IDirect3DSurface9 **rt)
     *rt = (IDirect3DSurface9 *)s;
     if (!s)
         return D3DERR_NOTFOUND;
-    ++s->obj.refs;
+    ((IUnknown9Like *)s)->AddRef();
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::SetDepthStencilSurface(IDirect3DSurface9 *ds)
@@ -3661,7 +3670,7 @@ HRESULT IDirect3DDevice9::GetDepthStencilSurface(IDirect3DSurface9 **ds)
     *ds = (IDirect3DSurface9 *)s_ds;
     if (!s_ds)
         return D3DERR_NOTFOUND;
-    ++s_ds->obj.refs;
+    ((IUnknown9Like *)s_ds)->AddRef();
     return D3D_OK;
 }
 HRESULT IDirect3DDevice9::BeginScene() { return D3D_OK; }
