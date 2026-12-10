@@ -1079,6 +1079,167 @@ static VkFormat nxVkDsFormat(void)
 }
 static bool nxVkDsStencil(void) { return s_ds && s_ds->owner && s_ds->owner->vf.stencil; }
 
+// ---------------------------------------------------------------------------
+// Frame capture (T5_VK_CAPTURE=<seconds>): one frame, that many seconds after start, written to the logs
+// folder: the colour target of every render pass as cap-NN-WxH.ppm (as the pass left it), cap-index.txt (per
+// pass: size, format, draws, the shaders) and the GLSL of every shader the frame used. For bugs like a bloom
+// that lands in the wrong place, to find the pass that goes wrong.
+// ---------------------------------------------------------------------------
+extern "C" const char *T5_LogsDir(void) __attribute__((weak));
+struct NxVkCapPass {
+    NxVkAlloc mem;
+    uint32_t w, h;
+    VkFormat fmt;
+    unsigned draws;
+    std::vector<uint64_t> shaders;   // vs, ps pairs
+};
+static double s_capAtMs = -1.0, s_startMs;
+static int s_capState;               // 0 waiting, 1 this frame, 2 done
+static std::vector<NxVkCapPass> s_capPasses;
+static std::map<uint64_t, std::string> s_capGlsl;
+static unsigned s_capDraws;
+static std::vector<uint64_t> s_capShaders;
+
+static void nxVkCapInit(void)
+{
+    s_startMs = nxVkNowMs();
+    if (const char *e = getenv("T5_VK_CAPTURE"))
+        if (atof(e) > 0.0)
+            s_capAtMs = atof(e) * 1000.0;
+}
+
+static void nxVkCapDraw(void)
+{
+    if (s_capState != 1)
+        return;
+    ++s_capDraws;
+    const uint64_t pair[2] = { s_vs->hash, s_ps->hash };
+    bool have = false;
+    for (size_t i = 0; i + 1 < s_capShaders.size(); i += 2)
+        if (s_capShaders[i] == pair[0] && s_capShaders[i + 1] == pair[1])
+            have = true;
+    if (!have && s_capShaders.size() < 64) {
+        s_capShaders.push_back(pair[0]);
+        s_capShaders.push_back(pair[1]);
+    }
+    if (!s_capGlsl.count(pair[0])) s_capGlsl[pair[0]] = s_vs->glsl;
+    if (!s_capGlsl.count(pair[1])) s_capGlsl[pair[1]] = s_ps->glsl;
+}
+
+// After a pass ends: its colour target into host memory.
+static void nxVkCapPassEnd(NxVkSurface *rt)
+{
+    if (s_capState != 1 || !rt || !rt->owner || !rt->owner->image || s_capPasses.size() >= 80)
+        return;
+    NxVkTexture *t = rt->owner;
+    VkDeviceSize bpp = t->vf.fmt == VK_FORMAT_R16G16B16A16_SFLOAT || t->vf.fmt == VK_FORMAT_R16G16B16A16_UNORM ? 8
+                     : t->vf.fmt == VK_FORMAT_R32G32B32A32_SFLOAT ? 16 : 4;
+    NxVkCapPass cp;
+    cp.w = rt->width;
+    cp.h = rt->height;
+    cp.fmt = t->vf.fmt;
+    cp.draws = s_capDraws;
+    cp.shaders = s_capShaders;
+    s_capDraws = 0;
+    s_capShaders.clear();
+    if (!nxVkArenaAlloc(&s_bufArena, (VkDeviceSize)cp.w * cp.h * bpp, 256, &cp.mem))
+        return;
+    nxVkTransition(t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy r = {};
+    r.bufferOffset = cp.mem.off;
+    r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, rt->level, rt->face, 1 };
+    r.imageExtent = { cp.w, cp.h, 1 };
+    vkCmdCopyImageToBuffer(nxVkCmd(), t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, cp.mem.buffer(), 1, &r);
+    t->lastUse = s_serial;
+    s_capPasses.push_back(cp);
+}
+
+static float nxVkHalf(uint16_t h)
+{
+    const uint32_t s = (h >> 15) & 1, e = (h >> 10) & 31, m = h & 1023;
+    float v = e == 0 ? m / 1024.0f / 16384.0f : e == 31 ? 65504.0f : (1.0f + m / 1024.0f) * powf(2.0f, (float)e - 15.0f);
+    return s ? -v : v;
+}
+
+static void nxVkCapWrite(void)
+{
+    const char *dir = T5_LogsDir ? T5_LogsDir() : ".";
+    char path[700];
+    snprintf(path, sizeof(path), "%s/cap-index.txt", dir);
+    FILE *idx = fopen(path, "w");
+    for (size_t n = 0; n < s_capPasses.size(); ++n) {
+        NxVkCapPass &cp = s_capPasses[n];
+        const uint8_t *src = cp.mem.ptr();
+        const uint32_t step = cp.w > 640 ? (cp.w + 639) / 640 : 1;
+        const uint32_t ow = cp.w / step, oh = cp.h / step;
+        std::vector<float> px((size_t)ow * oh * 3);
+        float lo = 1e30f, hi = -1e30f;
+        for (uint32_t y = 0; y < oh; ++y)
+            for (uint32_t x = 0; x < ow; ++x) {
+                const size_t i = ((size_t)y * step * cp.w + (size_t)x * step);
+                float c[3] = { 0, 0, 0 };
+                switch (cp.fmt) {
+                case VK_FORMAT_B8G8R8A8_UNORM: c[0] = src[i * 4 + 2] / 255.f; c[1] = src[i * 4 + 1] / 255.f; c[2] = src[i * 4] / 255.f; break;
+                case VK_FORMAT_R8G8B8A8_UNORM: c[0] = src[i * 4] / 255.f; c[1] = src[i * 4 + 1] / 255.f; c[2] = src[i * 4 + 2] / 255.f; break;
+                case VK_FORMAT_R16G16B16A16_SFLOAT: {
+                    const uint16_t *h = (const uint16_t *)(src + i * 8);
+                    c[0] = nxVkHalf(h[0]); c[1] = nxVkHalf(h[1]); c[2] = nxVkHalf(h[2]);
+                    break;
+                }
+                case VK_FORMAT_R16G16B16A16_UNORM: {
+                    const uint16_t *h = (const uint16_t *)(src + i * 8);
+                    c[0] = h[0] / 65535.f; c[1] = h[1] / 65535.f; c[2] = h[2] / 65535.f;
+                    break;
+                }
+                case VK_FORMAT_R32_SFLOAT: c[0] = c[1] = c[2] = ((const float *)src)[i]; break;
+                case VK_FORMAT_R16G16_SFLOAT: {
+                    const uint16_t *h = (const uint16_t *)(src + i * 4);
+                    c[0] = nxVkHalf(h[0]); c[1] = nxVkHalf(h[1]);
+                    break;
+                }
+                default: break;
+                }
+                for (int k = 0; k < 3; ++k) {
+                    px[((size_t)y * ow + x) * 3 + k] = c[k];
+                    if (std::isfinite(c[k])) { lo = std::min(lo, c[k]); hi = std::max(hi, c[k]); }
+                }
+            }
+        // 8-bit targets as they are; float targets stretched to their range (and the range in the index).
+        const bool unit = cp.fmt == VK_FORMAT_B8G8R8A8_UNORM || cp.fmt == VK_FORMAT_R8G8B8A8_UNORM;
+        const float a = unit ? 0.0f : std::min(lo, 0.0f), b = unit ? 1.0f : (hi > a ? hi : a + 1.0f);
+        snprintf(path, sizeof(path), "%s/cap-%02zu-%ux%u.ppm", dir, n, cp.w, cp.h);
+        if (FILE *f = fopen(path, "wb")) {
+            fprintf(f, "P6\n%u %u\n255\n", ow, oh);
+            for (float v : px) {
+                if (!std::isfinite(v)) v = b;   // NaN and inf show as the brightest
+                int q = (int)((v - a) / (b - a) * 255.0f + 0.5f);
+                fputc(q < 0 ? 0 : q > 255 ? 255 : q, f);
+            }
+            fclose(f);
+        }
+        if (idx) {
+            fprintf(idx, "%02zu %ux%u format %d, %u draws, range %g..%g, shaders:", n, cp.w, cp.h, (int)cp.fmt,
+                    cp.draws, lo, hi);
+            for (size_t i = 0; i + 1 < cp.shaders.size(); i += 2)
+                fprintf(idx, " %016llx/%016llx", (unsigned long long)cp.shaders[i], (unsigned long long)cp.shaders[i + 1]);
+            fprintf(idx, "\n");
+        }
+        nxVkArenaFree(cp.mem);
+    }
+    if (idx)
+        fclose(idx);
+    for (auto &g : s_capGlsl) {
+        snprintf(path, sizeof(path), "%s/cap-%016llx.glsl", dir, (unsigned long long)g.first);
+        if (FILE *f = fopen(path, "w")) {
+            fputs(g.second.c_str(), f);
+            fclose(f);
+        }
+    }
+    VKLOG("captured a frame: %zu passes, %zu shaders, in %s\n", s_capPasses.size(), s_capGlsl.size(), dir);
+    s_capPasses.clear();
+    s_capGlsl.clear();
+}
+
 // The depth surface the next pass will use: D3D9 allows one larger than the target, never smaller, and Vulkan
 // wants every attachment to cover the area.
 static NxVkSurface *nxVkEffectiveDs(void)
@@ -1099,6 +1260,8 @@ static void nxVkEndPass(void)
     if (s_pass.active) {
         vkCmdEndRenderPass(nxVkCmd());
         s_pass.active = false;
+        if (s_capState == 1)
+            nxVkCapPassEnd(s_pass.rt);
     }
     s_pass.clearC = s_pass.clearD = s_pass.clearS = false;
 }
@@ -2998,6 +3161,7 @@ static bool nxVkDrawSetup(D3DPRIMITIVETYPE type, const NxVkRingSlice *upVb)
     }
     ++s_stat.draws;
     ++s_frameDraws;
+    nxVkCapDraw();
     return true;
 }
 
@@ -3036,6 +3200,7 @@ static bool nxVkInit(void)
     if (s_surface)
         nxVkCreateSwapchain();
     nxVkStartWorkers();
+    nxVkCapInit();
     ok = true;
     return true;
 }
@@ -4396,6 +4561,13 @@ static HRESULT nxVkPresent(DWORD flags)
     }
     VkSemaphore rendered = f.rendered;
     nxVkSubmit(presented ? f.acquired : VK_NULL_HANDLE, presented ? rendered : VK_NULL_HANDLE);
+    if (s_capState == 1) {
+        vkQueueWaitIdle(s_queue);
+        nxVkCapWrite();
+        s_capState = 2;
+    } else if (s_capState == 0 && s_capAtMs > 0.0 && nxVkNowMs() - s_startMs >= s_capAtMs) {
+        s_capState = 1;   // the next frame
+    }
     if (presented) {
         VkPresentInfoKHR pi = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
         pi.waitSemaphoreCount = 1;

@@ -101,7 +101,8 @@ void RedirectOutput()
             const char *n = e->d_name;
             const size_t len = strlen(n);
             if ((!strncmp(n, "trace-", 6) && len > 4 && !strcmp(n + len - 4, ".ppm"))
-                || (!strncmp(n, "shader-", 7) && len > 5 && !strcmp(n + len - 5, ".glsl")))
+                || (!strncmp(n, "shader-", 7) && len > 5 && !strcmp(n + len - 5, ".glsl"))
+                || !strncmp(n, "cap-", 4))   // a native Vulkan frame capture (T5_VK_CAPTURE)
                 unlink((dir + "/" + n).c_str());
         }
         closedir(d);
