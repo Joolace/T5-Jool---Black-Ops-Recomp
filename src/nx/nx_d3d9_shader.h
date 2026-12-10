@@ -24,6 +24,7 @@ struct NxShaderInfo {
     unsigned unknownOps;        // opcodes the translator skipped; nonzero = output is suspect
     unsigned firstUnknownOp;    // the first of them, for the report
     uint32_t constMask[8];      // bit N: the shader reads constant register N
+    unsigned inputMask;         // T5Jool, vertex shaders: bit L, an input at attribute location L
 };
 
 // Returns a malloc'd, NUL-terminated GLSL translation unit (free() it), or NULL
@@ -39,6 +40,9 @@ struct NxShaderInfo {
 //                   uAlphaTestFunc and uAlphaRef (pixel: the D3D9 alpha test,
 //                   D3DCMP_* or 0 for off, and the reference in 0..1)
 char *NX_TranslateD3D9Shader(const DWORD *tokens, NxShaderInfo *info);
+// T5Jool: the same translation in GLSL 4.50 for the native Vulkan renderer (nx_d3d9_vk.cpp), compiled to SPIR-V
+// with glslang: explicit locations and bindings, push constants for the per-draw values. See the shader's header.
+char *NX_TranslateD3D9ShaderVk(const DWORD *tokens, NxShaderInfo *info);
 
 enum { NX_SHADER_VS_SAMPLER_UNIT = 16, NX_SHADER_VS_SAMPLERS = 4 };
 

@@ -39,6 +39,12 @@ extern "C" __attribute__((weak)) unsigned int t5gl_AddRef(void *self);
 extern "C" __attribute__((weak)) unsigned int t5gl_Release(void *self);
 extern "C" __attribute__((weak)) void t5gl_HoldDeviceLock(bool hold);
 extern "C" __attribute__((weak)) bool t5gl_IsTexture(const void *pointer);
+// T5Jool: the native Vulkan renderer's entry points (nx_d3d9_vk.cpp, T5_RENDERER=vk)
+extern "C" __attribute__((weak)) void *T5VK_Direct3DCreate9(unsigned sdkVersion);
+extern "C" __attribute__((weak)) unsigned int t5vk_AddRef(void *self);
+extern "C" __attribute__((weak)) unsigned int t5vk_Release(void *self);
+extern "C" __attribute__((weak)) void t5vk_HoldDeviceLock(bool hold);
+extern "C" __attribute__((weak)) bool t5vk_IsTexture(const void *pointer);
 bool NxProf_Enabled();
 int NxProf_GpuScopeCount();
 const char* NxProf_GpuScopeName(int scope);
@@ -66,6 +72,16 @@ inline bool t5glActive() {
     }();
     return active;
 }
+// T5_RENDERER=vk: the native Vulkan renderer (nx_d3d9_vk.cpp), when the build has it.
+inline bool t5vkActive() {
+    static const bool active = [] {
+        const char *renderer = std::getenv("T5_RENDERER");
+        return renderer && !std::strcmp(renderer, "vk") && T5VK_Direct3DCreate9 != nullptr;
+    }();
+    return active;
+}
+// Either of this port's own renderers: no DXVK behind the facade.
+inline bool t5ownActive() { return t5vkActive() || t5glActive(); }
 template<typename T> T* unwrap(const IUnknown9Like* handle) {
     return handle ? static_cast<T*>(handle->nxNative) : nullptr;
 }
@@ -208,12 +224,14 @@ void onDeviceCreated(::IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* pp) {
 } // namespace
 
 ULONG IUnknown9Like::AddRef() {
+    if (t5vkActive()) return (ULONG)t5vk_AddRef(this);
     if (t5glActive()) return (ULONG)t5gl_AddRef(this);
     std::lock_guard<std::mutex> lock(registryMutex);
     unwrap<::IUnknown>(this)->AddRef();
     return ++nxReferences;
 }
 ULONG IUnknown9Like::Release() {
+    if (t5vkActive()) return (ULONG)t5vk_Release(this);
     if (t5glActive()) return (ULONG)t5gl_Release(this);
     std::lock_guard<std::mutex> lock(registryMutex);
     auto* native=unwrap<::IUnknown>(this);
@@ -224,6 +242,10 @@ ULONG IUnknown9Like::Release() {
 }
 
 IDirect3D9* Direct3DCreate9(UINT sdkVersion) {
+    if (t5vkActive()) {
+        std::printf("[t5-vk] renderer: native Vulkan (T5_RENDERER=vk)\n");
+        return static_cast<IDirect3D9*>(T5VK_Direct3DCreate9(sdkVersion));
+    }
     if (t5glActive()) {
         std::printf("[t5-gl] renderer: OpenGL ES (T5_RENDERER=gl)\n");
         return static_cast<IDirect3D9*>(T5GL_Direct3DCreate9(sdkVersion));
@@ -240,20 +262,22 @@ IDirect3D9* Direct3DCreate9(UINT sdkVersion) {
     reportFailure("wrap Direct3D9", wrap(native, &handle));
     return handle;
 }
-int D3DPERF_BeginEvent(D3DCOLOR color, const wchar_t* name) { return t5glActive() ? 0 : ::D3DPERF_BeginEvent(color,name); }
-int D3DPERF_EndEvent() { return t5glActive() ? 0 : ::D3DPERF_EndEvent(); }
-void D3DPERF_SetMarker(D3DCOLOR color, const wchar_t* name) { if (!t5glActive()) ::D3DPERF_SetMarker(color,name); }
+int D3DPERF_BeginEvent(D3DCOLOR color, const wchar_t* name) { return t5ownActive() ? 0 : ::D3DPERF_BeginEvent(color,name); }
+int D3DPERF_EndEvent() { return t5ownActive() ? 0 : ::D3DPERF_EndEvent(); }
+void D3DPERF_SetMarker(D3DCOLOR color, const wchar_t* name) { if (!t5ownActive()) ::D3DPERF_SetMarker(color,name); }
 
 #include "d3d9_forwarders.inc"
 } // namespace kisak_d3d9
 
 extern "C" void NX_DxvkHoldDeviceLock(void* nativeDevice, bool hold);
 extern "C" void NX_D3D_HoldDeviceLock(bool hold) {
+    if (kisak_d3d9::t5vkActive()) { if (::t5vk_HoldDeviceLock) ::t5vk_HoldDeviceLock(hold); return; }
     if (kisak_d3d9::t5glActive()) { if (::t5gl_HoldDeviceLock) ::t5gl_HoldDeviceLock(hold); return; }
     NX_DxvkHoldDeviceLock(kisak_d3d9::profileDevice, hold);
 }
 
 extern "C" bool NX_D3D_IsTexture(const void* pointer) {
+    if (kisak_d3d9::t5vkActive()) return ::t5vk_IsTexture && ::t5vk_IsTexture(pointer);
     if (kisak_d3d9::t5glActive()) return ::t5gl_IsTexture && ::t5gl_IsTexture(pointer);
     std::lock_guard<std::mutex> lock(kisak_d3d9::registryMutex);
     return kisak_d3d9::textures.count(pointer) != 0;
@@ -313,7 +337,7 @@ extern "C" void NX_DxvkServiceRenderThread() {
 extern "C" void NX_DxvkRequestStop() { kisak_d3d9::stopping.store(true, std::memory_order_release); }
 extern "C" bool NX_DxvkShutdown() {
     using namespace kisak_d3d9;
-    if (t5glActive()) return true;
+    if (t5ownActive()) return true;
     // Engine threads must exit before the final device release.
     std::printf("[nx-dxvk] releasing queries and native resources\n");
     releaseGpuQueries();

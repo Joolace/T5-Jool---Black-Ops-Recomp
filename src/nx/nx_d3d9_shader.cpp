@@ -370,7 +370,29 @@ int NX_ShaderAttribAll(int (*pairs)[2], int max) {
     return n;
 }
 
-char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
+// T5Jool: where a varying lives for the native Vulkan renderer, which matches the stages by location and not by
+// name: the texture coordinates first, then the colours, then the rest. Two usages may share a location only past
+// the sixteenth, which nothing in this engine reaches.
+static int nxVaryingLocation(int usage, int index)
+{
+    switch (usage) {
+    case D3DDECLUSAGE_TEXCOORD: return index < 8 ? index : 15;
+    case D3DDECLUSAGE_COLOR:    return index < 2 ? 8 + index : 15;
+    case D3DDECLUSAGE_NORMAL:   return 10;
+    case D3DDECLUSAGE_TANGENT:  return 11;
+    case D3DDECLUSAGE_BINORMAL: return 12;
+    case D3DDECLUSAGE_FOG:      return 13;
+    case D3DDECLUSAGE_POSITION: return 14;
+    default:                    return 15;
+    }
+}
+
+static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk);
+
+char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info) { return nxTranslate(tok, info, false); }
+char *NX_TranslateD3D9ShaderVk(const DWORD *tok, NxShaderInfo *info) { return nxTranslate(tok, info, true); }
+
+static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
 {
     if (!tok)
         return nullptr;
@@ -467,25 +489,13 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
     }
 
     std::ostringstream o;
-    o << "#version 300 es\n";
-    o << "precision highp float;\n";
-    o << "precision highp int;\n";
-    // ES 3.00 has no default precision for sampler3D.
-    o << "precision highp sampler3D;\n";
     auto samplerType = [&](int sN) {
         int dim = c.samplerDim.count(sN) ? c.samplerDim.at(sN) : 2;
         return dim == 4 ? "sampler3D" : dim == 3 ? "samplerCube" : "sampler2D";
     };
-    if (c.isPixel) {
-        for (auto &in : c.inputs)  o << "in vec4 " << varyingName(in.second.first, in.second.second) << ";\n";
-        for (int sN : c.samplers)  o << "uniform " << samplerType(sN) << " s" << sN << ";\n";
-        o << "out vec4 fragColor;\n";
-        // T5Jool: D3D9 hardware shadow maps. Sampling a depth texture there returns the comparison of
-        // the coordinate's z with the stored depth (1 lit, 0 shadowed), filtered over four texels.
-        // GLSL's sampler2D returns the depth itself, so the device marks the samplers that hold a depth
-        // texture in nxShadowMask and this does the comparison and the filtering.
-        o << "uniform int nxShadowMask;\n";
-        o << "vec4 nxShadow(sampler2D s, vec3 p) {\n"
+    // The pixel shader's helper for D3D9 hardware shadow maps (see below), the same in both dialects.
+    static const char *kShadowFn =
+             "vec4 nxShadow(sampler2D s, vec3 p) {\n"
              "    vec2 ts = vec2(textureSize(s, 0));\n"
              "    vec2 f = p.xy * ts - 0.5;\n"
              "    vec2 i = floor(f);\n"
@@ -498,6 +508,60 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
              "    float e = step(p.z, texture(s, uv + d).r);\n"
              "    return vec4(mix(mix(a, b, w.x), mix(c, e, w.x), w.y));\n"
              "}\n";
+    if (vk) {
+        // T5Jool: the native Vulkan renderer (nx_d3d9_vk.cpp). GLSL 4.50 for glslang: every input, output and
+        // resource at an explicit place. Set 0 holds the two constant files, set 1 the samplers (the pixel
+        // shader's sN at binding N, the vertex shader's svN at 16 + N), and the per-draw values the OpenGL ES
+        // dialect keeps in uniforms are push constants, in the same block for both stages.
+        o << "#version 450\n";
+        o << "layout(push_constant) uniform NxPush { vec2 nxHalfPixel; int uAlphaTestFunc; float uAlphaRef;"
+             " int nxShadowMask; int nxClampOut; } nxPc;\n";
+        o << "#define nxHalfPixel nxPc.nxHalfPixel\n#define uAlphaTestFunc nxPc.uAlphaTestFunc\n"
+             "#define uAlphaRef nxPc.uAlphaRef\n#define nxShadowMask nxPc.nxShadowMask\n"
+             "#define nxClampOut nxPc.nxClampOut\n";
+        if (c.isPixel) {
+            for (auto &in : c.inputs)
+                o << "layout(location = " << nxVaryingLocation(in.second.first, in.second.second) << ") in vec4 "
+                  << varyingName(in.second.first, in.second.second) << ";\n";
+            for (int sN : c.samplers)
+                o << "layout(set = 1, binding = " << sN << ") uniform " << samplerType(sN) << " s" << sN << ";\n";
+            o << "layout(location = 0) out vec4 fragColor;\n";
+            o << kShadowFn;
+        } else {
+            // A D3DCOLOR element is fetched as B8G8R8A8 and arrives in order: no nxBgraMask. An input with no
+            // attribute location reads what an unfed one does in D3D9.
+            for (auto &in : c.inputs) {
+                int loc = NX_ShaderAttribLocation(in.second.first, in.second.second);
+                std::string n = attribName(in.second.first, in.second.second);
+                if (loc < 0) o << "const vec4 " << n << " = vec4(0.0, 0.0, 0.0, 1.0);\n";
+                else         o << "layout(location = " << loc << ") in vec4 " << n << ";\n";
+            }
+            for (auto &ou : c.outputs)
+                if (ou.second.first != D3DDECLUSAGE_POSITION && ou.second.first != D3DDECLUSAGE_POSITIONT)
+                    o << "layout(location = " << nxVaryingLocation(ou.second.first, ou.second.second)
+                      << ") out vec4 " << varyingName(ou.second.first, ou.second.second) << ";\n";
+            for (int sN : c.samplers)
+                o << "layout(set = 1, binding = " << (16 + sN) << ") uniform " << samplerType(sN) << " sv" << sN << ";\n";
+        }
+        if (c.usedConst)
+            o << "layout(set = 0, binding = " << (c.isPixel ? 1 : 0) << ", std140) uniform "
+              << (c.isPixel ? "NxPsConst" : "NxVsConst") << " { vec4 " << c.cArr() << "[" << (c.maxConst + 1) << "]; };\n";
+    } else {
+    o << "#version 300 es\n";
+    o << "precision highp float;\n";
+    o << "precision highp int;\n";
+    // ES 3.00 has no default precision for sampler3D.
+    o << "precision highp sampler3D;\n";
+    if (c.isPixel) {
+        for (auto &in : c.inputs)  o << "in vec4 " << varyingName(in.second.first, in.second.second) << ";\n";
+        for (int sN : c.samplers)  o << "uniform " << samplerType(sN) << " s" << sN << ";\n";
+        o << "out vec4 fragColor;\n";
+        // T5Jool: D3D9 hardware shadow maps. Sampling a depth texture there returns the comparison of
+        // the coordinate's z with the stored depth (1 lit, 0 shadowed), filtered over four texels.
+        // GLSL's sampler2D returns the depth itself, so the device marks the samplers that hold a depth
+        // texture in nxShadowMask and this does the comparison and the filtering.
+        o << "uniform int nxShadowMask;\n";
+        o << kShadowFn;
         // Alpha test through discard (the core profile has no GL_ALPHA_TEST).
         o << "uniform int uAlphaTestFunc;\n";
         // T5Jool: 1 while the target is a 16-bit unorm format held as half floats (OpenGL ES has no
@@ -527,6 +591,7 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
     if (c.usedConst)
         o << "layout(std140) uniform " << (c.isPixel ? "NxPsConst" : "NxVsConst") << " { vec4 "
           << c.cArr() << "[" << (c.maxConst + 1) << "]; };\n";
+    }
     for (auto &d : c.defs) {
         // %.9g round-trips a float exactly; the ostream default of 6 digits does not.
         char v[4][32];
@@ -543,7 +608,7 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
     if (!c.isPixel) o << "invariant gl_Position;\n";
     o << "void main() {\n";
 #ifdef T5_GL_ANDROID
-    if (!c.isPixel)
+    if (!c.isPixel && !vk)
         for (auto &in : c.inputs) {
             std::string n = attribName(in.second.first, in.second.second);
             int loc = NX_ShaderAttribLocation(in.second.first, in.second.second);
@@ -560,8 +625,9 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
     if (c.usedDepth) o << "  vec4 nxDepth = vec4(gl_FragCoord.z);\n";
     o << body.str();
     if (!c.isPixel) {
-        // D3D9 clip-space z is [0,w]; GL's is [-w,w].
-        o << "  gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n";
+        // D3D9 clip-space z is [0,w]; GL's is [-w,w]. Vulkan's is D3D9's.
+        if (!vk)
+            o << "  gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n";
         // D3D9 puts pixel centres on whole coordinates, GL on halves: shift by half a
         // pixel, the way D3D9 would have rasterised it. nxHalfPixel is (-1/W, 1/H) of
         // the viewport, set by the device per draw.
@@ -599,6 +665,12 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
         info->unknownOps = c.unknownOps;
         info->firstUnknownOp = c.firstUnknownOp;
         memcpy(info->constMask, c.constMask, sizeof(info->constMask));
+        if (!c.isPixel)
+            for (auto &in : c.inputs) {
+                int loc = NX_ShaderAttribLocation(in.second.first, in.second.second);
+                if (loc >= 0 && loc < 32)
+                    info->inputMask |= 1u << loc;
+            }
     }
     std::string out = o.str();
     char *ret = (char *)malloc(out.size() + 1);

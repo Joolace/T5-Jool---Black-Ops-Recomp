@@ -96,6 +96,19 @@ if [ ! -f "$EXTRA/lib/libzstd.a" ]; then
     "$CMAKE" --install "$BUILD/zstd" > /dev/null
 fi
 
+# ------------------------------------------------------------------------------------------ glslang
+# GLSL to SPIR-V for the native Vulkan renderer (src/nx/nx_d3d9_vk.cpp), static, without the optimizer or HLSL
+step "glslang"
+GLSLANG_TAG=16.6.0
+[ -d "$SRC/glslang/.git" ] || git clone --depth 1 --branch $GLSLANG_TAG https://github.com/KhronosGroup/glslang.git "$SRC/glslang"
+if [ ! -f "$EXTRA/lib/libglslang.a" ]; then
+    "$CMAKE" -S "$SRC/glslang" -B "$BUILD/glslang" "${ANDROID_CMAKE[@]}" -DCMAKE_INSTALL_PREFIX="$EXTRA" \
+        -DBUILD_SHARED_LIBS=OFF -DENABLE_OPT=OFF -DENABLE_HLSL=OFF -DENABLE_GLSLANG_BINARIES=OFF \
+        -DGLSLANG_TESTS=OFF -DBUILD_EXTERNAL=OFF -DENABLE_SPVREMAPPER=OFF -DGLSLANG_ENABLE_INSTALL=ON > /dev/null
+    "$CMAKE" --build "$BUILD/glslang" -j "$JOBS"
+    "$CMAKE" --install "$BUILD/glslang" > /dev/null
+fi
+
 # ------------------------------------------------------------------------------------------- engine
 V82=ON; [ -n "${T5_ARMV80:-}" ] && V82=OFF
 VARIANT=$( [ $V82 = ON ] && echo "" || echo "-generic" )

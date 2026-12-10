@@ -29,7 +29,7 @@ final class T5Settings {
     int quality;        // 0 basso, 1 medio, 2 alto
     int upscaler;       // indice in UPSCALER_VALUES (usato con risoluzione < 100%)
     int postAa;         // antialiasing dopo l'immagine: 0 spento, 1 FXAA (T5_POSTAA, patch DXVK)
-    int renderer;       // 0 Vulkan (DXVK), 1 OpenGL ES (sperimentale, T5_RENDERER=gl)
+    int renderer;       // 0 Vulkan (DXVK), 1 OpenGL ES (sperimentale, T5_RENDERER=gl), 2 Vulkan nativo (T5_RENDERER=vk)
     // frame generation di Lossless Scaling (lsfg-vk, liblsfg-vk.so caricata da DXVK con T5_LSFG)
     boolean lsfg;
     int lsfgMultiplier;   // indice in LSFG_MULT_VALUES
@@ -61,7 +61,7 @@ final class T5Settings {
     static File lsfgDll(Context ctx) {
         return new File(ctx.getFilesDir(), "lsfg/Lossless.dll");
     }
-    static final String[] RENDERER_LABELS = { "Vulkan (DXVK)", "OpenGL ES (experimental)" };
+    static final String[] RENDERER_LABELS = { "Vulkan (DXVK)", "OpenGL ES (experimental)", "Vulkan native (test)" };
     static final String[] POSTAA_LABELS = { "Off", "FXAA (light, replaces the upscaler)" };
     int sharpness;      // 100..200 (SGSR)
     int fps;            // 0 = senza limite
@@ -386,9 +386,14 @@ final class T5Settings {
         if (renderer == 1)
             // OpenGL ES: the D3D9 calls go to the GL backend, no Vulkan driver and none of DXVK's extras
             a.add("--t5-env=T5_RENDERER=gl");
-        else if (driver != null && !driver.isEmpty())
-            a.add("--t5-driver=" + new File(driversDir(ctx), driver).getAbsolutePath());
-        if (dxvkHud) {
+        else {
+            // native Vulkan: the D3D9 calls go straight to Vulkan (no DXVK), with the same driver choice
+            if (renderer == 2)
+                a.add("--t5-env=T5_RENDERER=vk");
+            if (driver != null && !driver.isEmpty())
+                a.add("--t5-driver=" + new File(driversDir(ctx), driver).getAbsolutePath());
+        }
+        if (dxvkHud && renderer != 2) {
             String items = dxvkHudItems == null || dxvkHudItems.isEmpty() ? "fps" : dxvkHudItems;
             int sc = Math.max(0, Math.min(dxvkHudScale, HUD_SCALES.length - 1));
             if (renderer == 1) {

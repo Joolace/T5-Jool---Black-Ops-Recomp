@@ -14,6 +14,10 @@
 #ifdef NX_DXVK
 // Keep engine handles distinct from DXVK's COM interfaces.
 namespace kisak_d3d9 {
+#elif defined(T5_VK_BACKEND)
+// T5Jool: the native Vulkan renderer's own spelling of the facade (nx_d3d9_vk.cpp), apart from the OpenGL ES one in
+// the global namespace: the two are linked into the same library, and the bridge reaches each through C thunks.
+namespace t5vk {
 #endif
 
 #define D3D_SDK_VERSION 32
@@ -964,6 +968,9 @@ void D3DPERF_SetMarker(D3DCOLOR color, const wchar_t *name);
 #ifndef NX_DXVK_BRIDGE
 using namespace kisak_d3d9;
 #endif
+#elif defined(T5_VK_BACKEND)
+} // namespace t5vk
+using namespace t5vk;
 #endif
 
 #endif // NX_COMPAT_D3D9_H

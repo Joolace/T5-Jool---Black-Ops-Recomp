@@ -198,6 +198,32 @@ if(ANDROID)
             COMPILE_DEFINITIONS T5_GL_ANDROID COMPILE_OPTIONS "-UNX_DXVK;-I${T5_GENERATED}")
         target_link_libraries(${BIN_NAME} PRIVATE EGL GLESv3)
     endif()
+    # T5Jool: the native Vulkan renderer (experimental, T5_RENDERER=vk): the engine's D3D9 calls straight to Vulkan,
+    # with the OpenGL ES renderer's shader translator and glslang (built by tools/t5/build_android.sh) for SPIR-V.
+    option(T5_VKNATIVE "Android: build the native Vulkan renderer" ON)
+    if(T5_VKNATIVE)
+        find_library(T5_GLSLANG NAMES glslang PATHS "${T5_ANDROID_EXTRA}/lib" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+        find_library(T5_GLSLANG_LIMITS NAMES glslang-default-resource-limits PATHS "${T5_ANDROID_EXTRA}/lib"
+                     NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+        if(T5_GLSLANG AND T5_GLSLANG_LIMITS)
+            set(T5_VK_SOURCES "${NX_DIR}/nx_d3d9_vk.cpp")
+            if(NOT T5_GL)
+                list(APPEND T5_VK_SOURCES "${NX_DIR}/nx_d3d9_shader.cpp")
+                set_source_files_properties("${NX_DIR}/nx_d3d9_shader.cpp" PROPERTIES
+                    COMPILE_OPTIONS "-UNX_DXVK;-I${T5_GENERATED}")
+            endif()
+            target_sources(${BIN_NAME} PRIVATE ${T5_VK_SOURCES})
+            set_source_files_properties("${NX_DIR}/nx_d3d9_vk.cpp" PROPERTIES
+                COMPILE_DEFINITIONS T5_VK_BACKEND
+                COMPILE_OPTIONS "-UNX_DXVK;-I${T5_GENERATED};-I${T5_ANDROID_EXTRA}/include")
+            # glslang's other static parts (SPIRV, OSDependent, ...) where this version still has them
+            file(GLOB T5_GLSLANG_EXTRA "${T5_ANDROID_EXTRA}/lib/libSPIRV.a" "${T5_ANDROID_EXTRA}/lib/libOSDependent.a"
+                 "${T5_ANDROID_EXTRA}/lib/libMachineIndependent.a" "${T5_ANDROID_EXTRA}/lib/libGenericCodeGen.a")
+            target_link_libraries(${BIN_NAME} PRIVATE ${T5_GLSLANG} ${T5_GLSLANG_LIMITS} ${T5_GLSLANG_EXTRA})
+        else()
+            message(WARNING "glslang not found in ${T5_ANDROID_EXTRA}/lib: no native Vulkan renderer")
+        endif()
+    endif()
     option(T5_ARMV82 "Android: build for ARMv8.2-A" ON)
     if(T5_ARMV82)
         target_compile_options(${BIN_NAME} PRIVATE -march=armv8.2-a+fp16+dotprod+rcpc)

@@ -448,7 +448,7 @@ public class LauncherActivity extends Activity {
         dlp.rightMargin = dp(8);
         chips.addView(dot, dlp);
         chips.addView(mono(problem == null ? "SYSTEM READY" : "CHECK GAME FILES", 10, TEXT_DIM));
-        TextView api = mono(mSettings.renderer == 1 ? "OPENGL ES" : "VULKAN / DXVK", 10, TEXT_DIM);
+        TextView api = mono(mSettings.renderer == 1 ? "OPENGL ES" : mSettings.renderer == 2 ? "VULKAN NATIVE" : "VULKAN / DXVK", 10, TEXT_DIM);
         api.setPadding(dp(20), 0, 0, 0);
         chips.addView(api);
         header.addView(chips);
@@ -621,6 +621,8 @@ public class LauncherActivity extends Activity {
         s.append("  -  ").append(T5Settings.QUALITY_LABELS[Math.max(0, Math.min(3, mSettings.quality))]).append(" quality");
         if (mSettings.renderer == 1)
             s.append("  -  OpenGL ES");
+        else if (mSettings.renderer == 2)
+            s.append("  -  Vulkan native");
         else if (mSettings.postAa == 1)
             s.append("  -  FXAA");
         if (mSettings.renderer == 0 && mSettings.lsfg && T5Settings.lsfgDll(this).isFile())
@@ -1375,7 +1377,7 @@ public class LauncherActivity extends Activity {
             + "On: full speed in every direction, in your own games and for everyone when you host", mSettings.fullSpeed,
             v -> mSettings.fullSpeed = v != 0);
 
-        section("RENDERER", "Vulkan through DXVK is the default. OpenGL ES is experimental: try it on GPUs whose Vulkan driver cannot run the game");
+        section("RENDERER", "Vulkan through DXVK is the default. OpenGL ES is experimental: try it on GPUs whose Vulkan driver cannot run the game. Vulkan native is a test build of a renderer of our own");
         choice("Renderer", "Graphics API the game draws with", T5Settings.RENDERER_LABELS, mSettings.renderer,
             which -> { mSettings.renderer = which; glFrameLimit(); });
         section("GRAPHICS DRIVER", "Turnip (Mesa) is usually faster and more compatible than the system driver on Adreno");
@@ -1690,7 +1692,7 @@ public class LauncherActivity extends Activity {
         String[][] rows = {
             { "VERSION", versionName() },
             { "BUILD", "arm64" + ("v8.2".equals(BuildConfig.CPU_VARIANT) ? " · ARMv8.2-A" : " · generic") },
-            { "RENDERER", mSettings.renderer == 1 ? "OpenGL ES" : "Vulkan · DXVK" },
+            { "RENDERER", mSettings.renderer == 1 ? "OpenGL ES" : mSettings.renderer == 2 ? "Vulkan · native" : "Vulkan · DXVK" },
             { "ENGINE", "OpenBLOPS-NX, native port" },
             { "LICENSE", "GPL-3.0 · source on GitHub" },
         };
