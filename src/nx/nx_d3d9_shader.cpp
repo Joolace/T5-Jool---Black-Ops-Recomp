@@ -500,6 +500,9 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
              "}\n";
         // Alpha test through discard (the core profile has no GL_ALPHA_TEST).
         o << "uniform int uAlphaTestFunc;\n";
+        // T5Jool: 1 while the target is a 16-bit unorm format held as half floats (OpenGL ES has no
+        // renderable RGBA16): a unorm target clamps what is written to 0..1, a float one does not.
+        o << "uniform int nxClampOut;\n";
         o << "uniform float uAlphaRef;\n";
     } else {
 #ifdef T5_GL_ANDROID
@@ -569,6 +572,7 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
         if (c.usedDepth) o << "  gl_FragDepth = nxDepth.x;\n";
         // D3DCMP_*: 1=NEVER 2=LESS 3=EQUAL 4=LEQUAL 5=GREATER 6=NOTEQUAL 7=GEQUAL 8=ALWAYS.
         // Discard when the test fails; uAlphaTestFunc == 0 disables it.
+        o << "  if (nxClampOut != 0) fragColor = clamp(fragColor, 0.0, 1.0);\n";
         o << "  if (uAlphaTestFunc != 0) {\n"
           << "    float aT = fragColor.a; bool passA = true;\n"
           << "    if      (uAlphaTestFunc == 1) passA = false;\n"

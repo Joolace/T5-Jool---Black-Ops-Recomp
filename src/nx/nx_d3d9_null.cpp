@@ -3972,6 +3972,8 @@ struct NxProgram {
 #endif
     GLint shadowMask;            // nxShadowMask: the samplers holding a depth texture (shadow maps)
     mutable GLint lastShadowMask;
+    GLint clampOut;              // nxClampOut: the target is a unorm format held as half floats
+    mutable GLint lastClampOut;
 };
 // Keyed by the GLSL hashes of the pair, not the shader objects: zones carry
 // the same shader many times over, and every copy shares one program.
@@ -4324,6 +4326,8 @@ static const NxProgram *nxGlProgram(void)
     p.halfPixel = glGetUniformLocation(prog, "nxHalfPixel");
     p.shadowMask = glGetUniformLocation(prog, "nxShadowMask");
     p.lastShadowMask = -1;
+    p.clampOut = glGetUniformLocation(prog, "nxClampOut");
+    p.lastClampOut = -1;
 #ifdef T5_GL_ANDROID
     p.bgraMask = glGetUniformLocation(prog, "nxBgraMask");
     p.lastBgraMask = -1;
@@ -4769,6 +4773,18 @@ static void nxGlSetupTranslated(const NxProgram *p)
             }
         }
 #endif
+        if (p->clampOut >= 0) {
+            // The bloom's targets are A16B16G16R16: without renderable RGBA16 they are RGBA16F, and its
+            // remap pass multiplies by 8 counting on the target to clamp -- the glow came out 8x too
+            // strong and wide on OpenGL ES (the vertical streak smeared the neons over the screen).
+            const NxSurface *rt = s_rt;
+            const D3DFORMAT f = rt ? rt->format : D3DFMT_A8R8G8B8;
+            const GLint on = (f == D3DFMT_A16B16G16R16 || f == D3DFMT_G16R16 || f == D3DFMT_L16) ? 1 : 0;
+            if (on != p->lastClampOut) {
+                glUniform1i(p->clampOut, on);
+                p->lastClampOut = on;
+            }
+        }
         if (p->shadowMask >= 0) {
             GLint mask = 0;
             unsigned sm = s_ps->info.samplerMask;
