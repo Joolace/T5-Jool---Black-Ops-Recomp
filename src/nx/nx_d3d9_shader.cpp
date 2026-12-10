@@ -56,7 +56,8 @@ enum {  // register types
 };
 
 struct Operand { int type, reg, swizzle, writemask, mod, dmod;
-                 bool rel = false; int relComp = 0; };  // c[a0.<relComp> + reg]
+                 bool rel = false; int relComp = 0;     // c[a0.<relComp> + reg]
+                 bool relLoop = false; };               // T5Jool: c[aL + reg], the loop counter
 
 Operand decodeParam(DWORD t) {
     Operand o;
@@ -79,6 +80,7 @@ int decodeParamRel(const DWORD *tok, Operand &o) {
         o.rel = true;
         Operand a = decodeParam(tok[1]);      // address token: a0 (or aL) + swizzle
         o.relComp = a.swizzle & 0x3;          // .x/.y/.z/.w of the address register
+        o.relLoop = a.type == 15;             // D3DSPR_LOOP: aL, not a0
         return 2;
     }
     return 1;
@@ -109,6 +111,7 @@ struct Ctx {
     std::map<int, int> samplerDim;   // sampler reg -> D3DSTT: 2=2D, 3=CUBE, 4=VOLUME
     std::map<int, float[4]> defs;
     std::map<int, int> idefs;                   // DEFI integer constant reg -> count (.x)
+    std::map<int, std::pair<int,int>> idefLoop; // T5Jool: DEFI reg -> (start .y, step .z) for LOOP
     std::set<int> usedTemps;
     bool usedConst = false;
     bool usedA0    = false;   // MOVA / relative addressing: declare ivec4 a0
@@ -142,10 +145,17 @@ std::string regName(Ctx &c, const Operand &o, bool isDest) {
             if (o.rel) {
                 // c[a0.<comp> + N]: the runtime index can reach any register, so the
                 // array must span all 256 (clamped -- OOB indexing is UB in GLSL).
-                c.usedConst = true; c.usedA0 = true; c.maxConst = 255;
+                c.usedConst = true; c.maxConst = 255;
                 for (uint32_t &m : c.constMask) m = ~0u;
                 std::ostringstream s;
-                s << c.cArr() << "[clamp(a0." << kComp[o.relComp] << " + " << o.reg << ", 0, 255)]";
+                if (o.relLoop) {
+                    // T5Jool: c[aL + N] inside a loop -- the bloom streaks' and blurs' sixteen taps. This
+                    // read a0 (never set in those shaders), so every tap read the same register.
+                    s << c.cArr() << "[clamp(aL + " << o.reg << ", 0, 255)]";
+                } else {
+                    c.usedA0 = true;
+                    s << c.cArr() << "[clamp(a0." << kComp[o.relComp] << " + " << o.reg << ", 0, 255)]";
+                }
                 return s.str();
             }
             if (c.defs.count(o.reg)) { std::ostringstream s; s << "c" << o.reg << "_def"; return s.str(); }
@@ -414,7 +424,8 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
             std::memcpy(c.defs[reg.reg], f, sizeof(f));
             tok += len; continue;
         }
-        if (op == OP_DEFI) { Operand reg = decodeParam(tok[0]); c.idefs[reg.reg] = (int)tok[1]; tok += len; continue; }
+        if (op == OP_DEFI) { Operand reg = decodeParam(tok[0]); c.idefs[reg.reg] = (int)tok[1];
+                             c.idefLoop[reg.reg] = std::make_pair((int)tok[2], (int)tok[3]); tok += len; continue; }
         if (op == OP_DEFB || op == OP_LABEL || op == OP_CALL || op == OP_CALLNZ ||
             op == OP_RET  || op == OP_SETP) {
             if (op != OP_DEFB && !c.unknownOps++) c.firstUnknownOp = (unsigned)op;
@@ -429,11 +440,19 @@ char *NX_TranslateD3D9Shader(const DWORD *tok, NxShaderInfo *info)
         if (op == OP_IFC)     { Operand a = decodeParam(tok[0]), b = decodeParam(tok[1]); body << ind(indent) << "if (" << cmpStr(ctrl, a, b) << ") {\n"; ++indent; tok += len; continue; }
         if (op == OP_BREAKC)  { Operand a = decodeParam(tok[0]), b = decodeParam(tok[1]); body << ind(indent) << "if (" << cmpStr(ctrl, a, b) << ") break;\n"; tok += len; continue; }
         if (op == OP_REP || op == OP_LOOP) {
-            Operand cnt = decodeParam(tok[0]);
+            // LOOP's operands are aL then i#; REP's only i#. i# is (count, start, step): aL runs from
+            // start by step, and c[aL + N] reads through it.
+            Operand cnt = decodeParam(tok[op == OP_LOOP && len >= 2 ? 1 : 0]);
             int n = 4; auto di = c.idefs.find(cnt.reg); if (di != c.idefs.end() && di->second > 0) n = di->second;
+            int start = 0, step = 1;
+            auto li = c.idefLoop.find(cnt.reg);
+            if (li != c.idefLoop.end()) { start = li->second.first; step = li->second.second; }
             int id = loopId++;
             body << ind(indent) << "for (int aL" << id << " = 0; aL" << id << " < " << n << "; ++aL" << id << ") {\n";
-            ++indent; tok += len; continue;
+            ++indent;
+            if (op == OP_LOOP)
+                body << ind(indent) << "int aL = " << start << " + aL" << id << " * " << step << ";\n";
+            tok += len; continue;
         }
 
         // Arithmetic / sample: dst then sources, decoded sequentially -- a parameter

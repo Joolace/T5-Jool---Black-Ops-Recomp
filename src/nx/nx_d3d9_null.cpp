@@ -4967,6 +4967,27 @@ static void nxTraceDumpTarget(GLuint fbo)
     const bool composite = s_postSeen && !strcmp(target, "backbuffer");
     if ((!post && !composite) || s_dumped >= 24 || !T5_LogsDir || !s_vp.Width || !s_vp.Height)
         return;
+    // The shaders of this pass, each once, into the same folder: shader-<hash>-vs/ps.glsl.
+    for (const NxShader *sh : { (const NxShader *)s_vs, (const NxShader *)s_ps }) {
+        static uint64_t s_written[64];
+        static unsigned s_nWritten;
+        if (!sh || !sh->glsl || s_nWritten >= 64)
+            continue;
+        bool seen = false;
+        for (unsigned i = 0; i < s_nWritten; ++i)
+            seen |= s_written[i] == sh->glslHash;
+        if (seen)
+            continue;
+        s_written[s_nWritten++] = sh->glslHash;
+        char spath[512];
+        snprintf(spath, sizeof(spath), "%s/shader-%04u-%s-%016llx-%s.glsl", T5_LogsDir(), s_traceIndex - 1,
+                 target[0] == '$' ? target + 1 : target, (unsigned long long)sh->glslHash,
+                 sh == (const NxShader *)s_vs ? "vs" : "ps");
+        if (FILE *sf = fopen(spath, "wb")) {
+            fputs(sh->glsl, sf);
+            fclose(sf);
+        }
+    }
     const unsigned w = s_vp.Width, h = s_vp.Height;
     std::vector<GLubyte> px((size_t)w * h * 4);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
