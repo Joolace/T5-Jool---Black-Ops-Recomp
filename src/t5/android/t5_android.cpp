@@ -92,6 +92,20 @@ void RedirectOutput()
 {
     std::string dir = g_home + "/logs";
     MakeDirs(dir);
+    // T5Jool: the images and shaders of a GL trace (T5_GL_TRACE, nx_d3d9_null.cpp) belong to the session that
+    // made them: without this they piled up and went into every log zip (95 MB).
+    if (DIR *d = opendir(dir.c_str()))
+    {
+        while (dirent *e = readdir(d))
+        {
+            const char *n = e->d_name;
+            const size_t len = strlen(n);
+            if ((!strncmp(n, "trace-", 6) && len > 4 && !strcmp(n + len - 4, ".ppm"))
+                || (!strncmp(n, "shader-", 7) && len > 5 && !strcmp(n + len - 5, ".glsl")))
+                unlink((dir + "/" + n).c_str());
+        }
+        closedir(d);
+    }
     std::string log = dir + "/game.txt", prev = dir + "/game.prev.txt";
     rename(log.c_str(), prev.c_str());
     snprintf(g_logPath, sizeof(g_logPath), "%s", log.c_str());

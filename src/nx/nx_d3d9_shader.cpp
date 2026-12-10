@@ -211,6 +211,23 @@ std::string applyMod(const std::string &e, int mod) {
     }
 }
 
+// T5Jool: D3D9 shader arithmetic treats 0 * x as 0 whatever x is, inf and NaN included, and shaders rely on
+// it: a 1/0 that a zero weight should cancel turns into NaN otherwise, and a blur spreads it (bloom, depth of
+// field, the pause blur). DXVK emulates the rule (d3d9.floatEmulation); so do these, for mul, mad and the dot
+// products. T5_D3D9_FLOAT=0 turns it off.
+static bool nxFloatEmu()
+{
+    static const bool on = [] { const char *e = getenv("T5_D3D9_FLOAT"); return !(e && e[0] == '0'); }();
+    return on;
+}
+static const char *kFloatFns =
+    "vec4 nxMul(vec4 a, vec4 b) {\n"
+    "    return mix(a * b, vec4(0.0), bvec4(vec4(equal(a, vec4(0.0))) + vec4(equal(b, vec4(0.0)))));\n"
+    "}\n"
+    "float nxDot2(vec4 a, vec4 b) { vec4 p = nxMul(a, b); return p.x + p.y; }\n"
+    "float nxDot3(vec4 a, vec4 b) { vec4 p = nxMul(a, b); return p.x + p.y + p.z; }\n"
+    "float nxDot4(vec4 a, vec4 b) { vec4 p = nxMul(a, b); return p.x + p.y + p.z + p.w; }\n";
+
 std::string srcExpr(Ctx &c, const Operand &o) {
     return applyMod(regName(c, o, false) + swizStr(o.swizzle), o.mod);
 }
@@ -238,8 +255,10 @@ void emitInstr(Ctx &c, int op, const Operand *src, int nsrc, const Operand &dst,
         case OP_MOV:   expr = s(0); break;
         case OP_ADD:   expr = s(0) + " + " + s(1); break;
         case OP_SUB:   expr = s(0) + " - " + s(1); break;
-        case OP_MUL:   expr = s(0) + " * " + s(1); break;
-        case OP_MAD:   expr = s(0) + " * " + s(1) + " + " + s(2); break;
+        // T5Jool: D3D9's 0 * anything = 0 (nxMul, see kFloatFns) unless T5_D3D9_FLOAT=0.
+        case OP_MUL:   expr = nxFloatEmu() ? "nxMul(" + s(0) + ", " + s(1) + ")" : s(0) + " * " + s(1); break;
+        case OP_MAD:   expr = nxFloatEmu() ? "nxMul(" + s(0) + ", " + s(1) + ") + " + s(2)
+                                           : s(0) + " * " + s(1) + " + " + s(2); break;
         case OP_LRP:   expr = "mix(" + s(2) + ", " + s(1) + ", " + s(0) + ")"; break;  // dst = src2 + src0*(src1-src2)
         case OP_MIN:   expr = "min(" + s(0) + ", " + s(1) + ")"; break;
         case OP_MAX:   expr = "max(" + s(0) + ", " + s(1) + ")"; break;
@@ -247,17 +266,21 @@ void emitInstr(Ctx &c, int op, const Operand *src, int nsrc, const Operand &dst,
         case OP_ABS:   expr = "abs(" + s(0) + ")"; break;
         case OP_SLT:   expr = "vec4(lessThan(" + s(0) + ", " + s(1) + "))"; break;
         case OP_SGE:   expr = "vec4(greaterThanEqual(" + s(0) + ", " + s(1) + "))"; break;
-        case OP_CMP:   expr = "mix(" + s(2) + ", " + s(1) + ", vec4(greaterThanEqual(" + s(0) + ", vec4(0.0))))"; break;  // src0>=0 ? src1 : src2
+        // src0>=0 ? src1 : src2, chosen and not blended: a float mix turned an inf in the unchosen operand into NaN.
+        case OP_CMP:   expr = "mix(" + s(2) + ", " + s(1) + ", greaterThanEqual(" + s(0) + ", vec4(0.0)))"; break;
         case OP_RCP:   expr = "vec4(1.0 / (" + s(0) + ").x)"; break;
-        case OP_RSQ:   expr = "vec4(inversesqrt((" + s(0) + ").x))"; break;
+        case OP_RSQ:   expr = "vec4(inversesqrt(abs((" + s(0) + ").x)))"; break;   // D3D9: 1/sqrt(|x|)
         case OP_EXP:   expr = "vec4(exp2((" + s(0) + ").x))"; break;
         case OP_LOG:   expr = "vec4(log2(abs((" + s(0) + ").x)))"; break;
         case OP_POW:   expr = "vec4(pow(abs((" + s(0) + ").x), (" + s(1) + ").x))"; break;
         case OP_NRM:   expr = "vec4(normalize((" + s(0) + ").xyz), 0.0)"; break;
         case OP_SINCOS:expr = "vec4(cos((" + s(0) + ").x), sin((" + s(0) + ").x), 0.0, 0.0)"; break;
-        case OP_DP3:   expr = "vec4(dot((" + s(0) + ").xyz, (" + s(1) + ").xyz))"; break;
-        case OP_DP4:   expr = "vec4(dot(" + s(0) + ", " + s(1) + "))"; break;
-        case OP_DP2ADD:expr = "vec4(dot((" + s(0) + ").xy, (" + s(1) + ").xy) + (" + s(2) + ").x)"; break;
+        case OP_DP3:   expr = nxFloatEmu() ? "vec4(nxDot3(" + s(0) + ", " + s(1) + "))"
+                                           : "vec4(dot((" + s(0) + ").xyz, (" + s(1) + ").xyz))"; break;
+        case OP_DP4:   expr = nxFloatEmu() ? "vec4(nxDot4(" + s(0) + ", " + s(1) + "))"
+                                           : "vec4(dot(" + s(0) + ", " + s(1) + "))"; break;
+        case OP_DP2ADD:expr = nxFloatEmu() ? "vec4(nxDot2(" + s(0) + ", " + s(1) + ") + (" + s(2) + ").x)"
+                                           : "vec4(dot((" + s(0) + ").xy, (" + s(1) + ").xy) + (" + s(2) + ").x)"; break;
         // Screen-space partial derivatives (mip selection, distance detail).
         case OP_DSX:   expr = "dFdx(" + s(0) + ")"; break;
         case OP_DSY:   expr = "dFdy(" + s(0) + ")"; break;
@@ -606,6 +629,8 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
     // Depth-prepass invariance: the prepass and the colour pass must compute the same
     // gl_Position.z bit for bit, which D3D9 guarantees and GLSL only does if told.
     if (!c.isPixel) o << "invariant gl_Position;\n";
+    if (nxFloatEmu())
+        o << kFloatFns;
     o << "void main() {\n";
 #ifdef T5_GL_ANDROID
     if (!c.isPixel && !vk)
