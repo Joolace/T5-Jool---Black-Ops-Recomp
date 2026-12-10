@@ -4983,6 +4983,44 @@ static void nxTraceDumpTarget(GLuint fbo)
     const bool composite = s_postSeen && !strcmp(target, "backbuffer");
     if ((!post && !composite) || s_dumped >= 24 || !T5_LogsDir || !s_vp.Width || !s_vp.Height)
         return;
+    // The depth of field reads the scene's depth from $floatz (R32F): once, as a grey image scaled to its
+    // own range, from the first pass that samples it.
+    static bool s_floatzDumped;
+    for (unsigned i = 0; i < 16 && !s_floatzDumped; ++i) {
+        const NxTexture *t = s_samplerTex[i];
+        if (!t || !t->glName || t->format != D3DFMT_R32F || strncmp(t->imageName, "$floatz", 7))
+            continue;
+        s_floatzDumped = true;
+        GLuint tmp = 0;
+        glGenFramebuffers(1, &tmp);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, tmp);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->glName, 0);
+        const unsigned w = t->width, h = t->height;
+        std::vector<float> z((size_t)w * h * 4);
+        glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_FLOAT, z.data());
+        const GLenum err = glGetError();
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glDeleteFramebuffers(1, &tmp);
+        float lo = 1e30f, hi = -1e30f;
+        for (size_t k = 0; k < (size_t)w * h; ++k) {
+            lo = z[k * 4] < lo ? z[k * 4] : lo;
+            hi = z[k * 4] > hi ? z[k * 4] : hi;
+        }
+        printf("                $floatz %ux%u: %.3f .. %.3f (glReadPixels error 0x%x), centre %.3f\n", w, h,
+               lo, hi, (unsigned)err, z[((size_t)(h / 2) * w + w / 2) * 4]);
+        char zpath[512];
+        snprintf(zpath, sizeof(zpath), "%s/trace-floatz.ppm", T5_LogsDir());
+        if (FILE *zf = fopen(zpath, "wb")) {
+            fprintf(zf, "P6\n%u %u\n255\n", w, h);
+            const float span = hi > lo ? hi - lo : 1.0f;
+            for (size_t k = 0; k < (size_t)w * h; ++k) {
+                const unsigned char g = (unsigned char)(255.0f * (z[k * 4] - lo) / span);
+                const unsigned char px3[3] = { g, g, g };
+                fwrite(px3, 1, 3, zf);
+            }
+            fclose(zf);
+        }
+    }
     // The shaders of this pass, each once, into the same folder: shader-<hash>-vs/ps.glsl.
     for (const NxShader *sh : { (const NxShader *)s_vs, (const NxShader *)s_ps }) {
         static uint64_t s_written[64];
