@@ -55,6 +55,50 @@ static inline uint64_t nxqAlign16(uint64_t v) { return (v + 15) & ~(uint64_t)15;
 static void nxqWorkerMain(void);
 #define nxqPush(...) nxqPushT(__func__, __VA_ARGS__)
 
+// T5Jool: the worker on the phone's fast cores. Android may run a busy thread on a little core, where
+// every draw costs far more: the same scene went from 8.4 to 9.7 ms a frame with every step of the
+// worker's draw (the driver's included) ~1.6x slower. The cores whose top frequency is at least 3/4
+// of the fastest's; T5_GL_THREAD_CORES=0 leaves the choice to Android.
+#include <sched.h>
+static void nxqPinToFastCores(void)
+{
+    const char *e = getenv("T5_GL_THREAD_CORES");
+    if (e && e[0] == '0')
+        return;
+    long freq[32] = {};
+    long top = 0;
+    int n = 0;
+    for (int cpu = 0; cpu < 32; ++cpu) {
+        char path[96];
+        snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", cpu);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            break;
+        if (fscanf(f, "%ld", &freq[cpu]) != 1)
+            freq[cpu] = 0;
+        fclose(f);
+        top = freq[cpu] > top ? freq[cpu] : top;
+        n = cpu + 1;
+    }
+    if (!top || n < 2)
+        return;
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    char list[128] = "";
+    int used = 0, count = 0;
+    for (int cpu = 0; cpu < n; ++cpu) {
+        if (freq[cpu] * 4 < top * 3)
+            continue;
+        CPU_SET(cpu, &set);
+        ++count;
+        used += snprintf(list + used, sizeof(list) - (size_t)used, "%s%d", used ? "," : "", cpu);
+    }
+    if (count == 0 || count == n)
+        return;   // one cluster, or nothing to choose
+    const int rc = sched_setaffinity(0, sizeof(set), &set);
+    printf("[t5-gl] GL worker thread on cores %s (top %ld MHz)%s\n", list, top / 1000, rc ? ": refused" : "");
+}
+
 static void nxqInit(void)
 {
     static std::once_flag once;
@@ -73,6 +117,7 @@ static void nxqInit(void)
         }
         std::atomic<bool> started{false};
         std::thread([&started] {
+            nxqPinToFastCores();
             t_nxqIsWorker = true;
             s_nxqThread = Sys_GetCurrentThreadId();
             started.store(true, std::memory_order_release);
