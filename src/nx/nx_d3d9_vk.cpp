@@ -151,7 +151,8 @@ static bool s_headless;            // no window (the desktop test harness): fram
 static VkPipelineCache s_pipeCache;
 static VkPipelineLayout s_pipeLayout;
 static VkDescriptorSetLayout s_setLayoutConst, s_setLayoutTex;
-static VkDescriptorPool s_constPool;   // set 0 of every ring chunk, for the device's lifetime
+static VkDescriptorPool s_constPool;
+static VkSampler s_cmpSampler;     // the shadow-map comparison sampler, immutable in set 1   // set 0 of every ring chunk, for the device's lifetime
 static bool s_vkFailed;            // initialisation failed: every call becomes a no-op
 static std::string s_cacheDir;
 
@@ -2481,14 +2482,30 @@ static bool nxVkInitLayouts(void)
     li.pBindings = cb;
     if (vkCreateDescriptorSetLayout(s_dev, &li, nullptr, &s_setLayoutConst) != VK_SUCCESS)
         return false;
-    VkDescriptorSetLayoutBinding tb[NXVK_SAMPLERS + NXVK_VS_SAMPLERS] = {};
-    for (unsigned i = 0; i < NXVK_SAMPLERS + NXVK_VS_SAMPLERS; ++i) {
-        tb[i].binding = i;
-        tb[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        tb[i].descriptorCount = 1;
-        tb[i].stageFlags = i < NXVK_SAMPLERS ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
+    // Set 1: the image of slot N at binding N, its sampler at 32 + N (pixel slots 0-15, vertex slots 16-19),
+    // and at 64 the comparison sampler shadow maps are read through (see the shader's nxShadow).
+    {
+        const bool lin = nxVkFormatFeature(s_fmtD24S8, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+        VkSamplerCreateInfo ci = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+        ci.magFilter = ci.minFilter = lin ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+        ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        ci.addressModeU = ci.addressModeV = ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        ci.compareEnable = VK_TRUE;
+        ci.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;   // lit where the reference is not past the stored depth
+        ci.maxLod = 0.0f;
+        if (vkCreateSampler(s_dev, &ci, nullptr, &s_cmpSampler) != VK_SUCCESS)
+            return false;
+        VKLOG("shadow maps through a %s comparison sampler\n", lin ? "filtered" : "point");
     }
-    li.bindingCount = NXVK_SAMPLERS + NXVK_VS_SAMPLERS;
+    VkDescriptorSetLayoutBinding tb[2 * (NXVK_SAMPLERS + NXVK_VS_SAMPLERS) + 1] = {};
+    uint32_t nb = 0;
+    for (unsigned i = 0; i < NXVK_SAMPLERS + NXVK_VS_SAMPLERS; ++i) {
+        const VkShaderStageFlags st = i < NXVK_SAMPLERS ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
+        tb[nb++] = { i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, st, nullptr };
+        tb[nb++] = { 32 + i, VK_DESCRIPTOR_TYPE_SAMPLER, 1, st, nullptr };
+    }
+    tb[nb++] = { 64, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, &s_cmpSampler };
+    li.bindingCount = nb;
     li.pBindings = tb;
     if (vkCreateDescriptorSetLayout(s_dev, &li, nullptr, &s_setLayoutTex) != VK_SUCCESS)
         return false;
@@ -2871,6 +2888,24 @@ static void nxVkPrepareTextures(NxVkTexture **use, unsigned *mask)
     }
 }
 
+// A pool for a frame's texture sets (and the overlay's): every set takes a descriptor for each binding of its
+// layout, written or not.
+static VkDescriptorPool nxVkNewTexPool(void)
+{
+    const uint32_t sets = 2048, slots = NXVK_SAMPLERS + NXVK_VS_SAMPLERS;
+    VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, sets * slots },
+                                   { VK_DESCRIPTOR_TYPE_SAMPLER, sets * (slots + 1) },
+                                   { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64 } };
+    VkDescriptorPoolCreateInfo ci = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+    ci.maxSets = sets;
+    ci.poolSizeCount = 3;
+    ci.pPoolSizes = ps;
+    VkDescriptorPool p = VK_NULL_HANDLE;
+    if (vkCreateDescriptorPool(s_dev, &ci, nullptr, &p) != VK_SUCCESS)
+        return VK_NULL_HANDLE;
+    return p;
+}
+
 static void nxVkBindTextures(NxVkTexture **use, unsigned mask)
 {
     VkDescriptorImageInfo info[NXVK_SAMPLERS + NXVK_VS_SAMPLERS];
@@ -2898,15 +2933,8 @@ static void nxVkBindTextures(NxVkTexture **use, unsigned mask)
     VkDescriptorSet set = VK_NULL_HANDLE;
     for (;;) {
         if (f.texPoolCur == f.texPools.size()) {
-            // A set takes a descriptor for every binding of its layout, written or not.
-            VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                        2048 * (NXVK_SAMPLERS + NXVK_VS_SAMPLERS) };
-            VkDescriptorPoolCreateInfo ci = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-            ci.maxSets = 2048;
-            ci.poolSizeCount = 1;
-            ci.pPoolSizes = &ps;
-            VkDescriptorPool p;
-            if (vkCreateDescriptorPool(s_dev, &ci, nullptr, &p) != VK_SUCCESS)
+            VkDescriptorPool p = nxVkNewTexPool();
+            if (!p)
                 return;
             f.texPools.push_back(p);
         }
@@ -2918,19 +2946,21 @@ static void nxVkBindTextures(NxVkTexture **use, unsigned mask)
             break;
         ++f.texPoolCur;
     }
-    VkWriteDescriptorSet w[NXVK_SAMPLERS + NXVK_VS_SAMPLERS];
+    VkWriteDescriptorSet w[2 * (NXVK_SAMPLERS + NXVK_VS_SAMPLERS)];
     uint32_t n = 0;
     for (unsigned slot = 0; slot < NXVK_SAMPLERS + NXVK_VS_SAMPLERS; ++slot) {
         if (!(mask & (1u << slot)))
             continue;
-        VkWriteDescriptorSet &x = w[n++];
-        memset(&x, 0, sizeof(x));
-        x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        x.dstSet = set;
-        x.dstBinding = slot;
-        x.descriptorCount = 1;
-        x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        x.pImageInfo = &info[slot];
+        for (int part = 0; part < 2; ++part) {   // the image, then its sampler (32 bindings on)
+            VkWriteDescriptorSet &x = w[n++];
+            memset(&x, 0, sizeof(x));
+            x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            x.dstSet = set;
+            x.dstBinding = part ? 32 + slot : slot;
+            x.descriptorCount = 1;
+            x.descriptorType = part ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+            x.pImageInfo = &info[slot];   // each type reads only its own field
+        }
         s_texSetInfo[slot] = info[slot];
     }
     vkUpdateDescriptorSets(s_dev, n, w, 0, nullptr);
@@ -4407,14 +4437,8 @@ static void nxVkHudRecord(VkImageView view, VkFormat fmt, uint32_t w, uint32_t h
     VkDescriptorSet set = VK_NULL_HANDLE;
     for (int tries = 0; tries < 3 && !set; ++tries) {
         if (f.texPoolCur == f.texPools.size()) {
-            VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                        2048 * (NXVK_SAMPLERS + NXVK_VS_SAMPLERS) };
-            VkDescriptorPoolCreateInfo ci = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-            ci.maxSets = 2048;
-            ci.poolSizeCount = 1;
-            ci.pPoolSizes = &ps;
-            VkDescriptorPool pool;
-            if (vkCreateDescriptorPool(s_dev, &ci, nullptr, &pool) != VK_SUCCESS)
+            VkDescriptorPool pool = nxVkNewTexPool();
+            if (!pool)
                 break;
             f.texPools.push_back(pool);
         }

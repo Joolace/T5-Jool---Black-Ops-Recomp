@@ -546,10 +546,19 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
             for (auto &in : c.inputs)
                 o << "layout(location = " << nxVaryingLocation(in.second.first, in.second.second) << ") in vec4 "
                   << varyingName(in.second.first, in.second.second) << ";\n";
-            for (int sN : c.samplers)
-                o << "layout(set = 1, binding = " << sN << ") uniform " << samplerType(sN) << " s" << sN << ";\n";
+            // Image and sampler apart (the image at binding N, its sampler at 32 + N, as the device writes them),
+            // so a depth texture can also be read through the comparison sampler at binding 64: the hardware's
+            // filtered compare, D3D9's own shadow-map lookup, one fetch instead of nxShadow's four.
+            o << "layout(set = 1, binding = 64) uniform samplerShadow nxCmp;\n";
+            for (int sN : c.samplers) {
+                const char *t = samplerType(sN);
+                const char *img = !strcmp(t, "sampler3D") ? "texture3D" : !strcmp(t, "samplerCube") ? "textureCube" : "texture2D";
+                o << "layout(set = 1, binding = " << sN << ") uniform " << img << " t_s" << sN << ";\n";
+                o << "layout(set = 1, binding = " << (32 + sN) << ") uniform sampler p_s" << sN << ";\n";
+                o << "#define s" << sN << " " << t << "(t_s" << sN << ", p_s" << sN << ")\n";
+            }
             o << "layout(location = 0) out vec4 fragColor;\n";
-            o << kShadowFn;
+            o << "#define nxShadow(s, p) vec4(texture(sampler2DShadow(t_##s, nxCmp), (p)))\n";
         } else {
             // A D3DCOLOR element is fetched as B8G8R8A8 and arrives in order: no nxBgraMask. An input with no
             // attribute location reads what an unfed one does in D3D9.
@@ -563,8 +572,13 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
                 if (ou.second.first != D3DDECLUSAGE_POSITION && ou.second.first != D3DDECLUSAGE_POSITIONT)
                     o << "layout(location = " << nxVaryingLocation(ou.second.first, ou.second.second)
                       << ") out vec4 " << varyingName(ou.second.first, ou.second.second) << ";\n";
-            for (int sN : c.samplers)
-                o << "layout(set = 1, binding = " << (16 + sN) << ") uniform " << samplerType(sN) << " sv" << sN << ";\n";
+            for (int sN : c.samplers) {
+                const char *t = samplerType(sN);
+                const char *img = !strcmp(t, "sampler3D") ? "texture3D" : !strcmp(t, "samplerCube") ? "textureCube" : "texture2D";
+                o << "layout(set = 1, binding = " << (16 + sN) << ") uniform " << img << " t_sv" << sN << ";\n";
+                o << "layout(set = 1, binding = " << (48 + sN) << ") uniform sampler p_sv" << sN << ";\n";
+                o << "#define sv" << sN << " " << t << "(t_sv" << sN << ", p_sv" << sN << ")\n";
+            }
         }
         if (c.usedConst)
             o << "layout(set = 0, binding = " << (c.isPixel ? 1 : 0) << ", std140) uniform "
