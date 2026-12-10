@@ -49,7 +49,7 @@
 #ifdef __ANDROID__
 #include <android/native_window.h>
 #include <vulkan/vulkan_android.h>
-extern "C" ANativeWindow *t5gl_NativeWindow(void);
+ANativeWindow *t5gl_NativeWindow(void);   // t5_user32.cpp (C++ linkage, as nx_gl_platform.h has it)
 #endif
 
 #include <glslang/Public/ShaderLang.h>
