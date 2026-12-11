@@ -13,7 +13,7 @@
 - It is new: if something looks wrong, compare with DXVK and send your logs
 
 ### OpenGL ES
-- **Smoother**: the renderer now runs on its own thread, on the fast cores
+- **Smoother**: the renderer now runs on its own thread, on the fast cores, and choosing OpenGL ES no longer lowers the FPS limit to 60
 - **Dark maps fixed**: hardware shadow maps are read as Direct3D 9 reads them
 - **Glow, blur and depth of field fixed**: they were drawn shifted and smeared
 - Shaders are compiled on the driver's threads where the driver supports it, and cached on disk: the lag at the start of a game happens only on the first run after an update

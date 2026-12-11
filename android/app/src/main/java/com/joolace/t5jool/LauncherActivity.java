@@ -376,16 +376,6 @@ public class LauncherActivity extends Activity {
         return getResources().getConfiguration().screenWidthDp;
     }
 
-    // OpenGL ES: above 60 FPS the frame time jumps between ~8 and 20-30 ms (seen on an Odin 3 at 120);
-    // at 60 it stays flat. Switching to it lowers a higher or unlimited cap to 60, once, and says so.
-    private void glFrameLimit() {
-        if (mSettings.renderer != 1 || (mSettings.fps > 0 && mSettings.fps <= 60))
-            return;
-        mSettings.fps = 60;
-        mSettings.save(this);
-        Toast.makeText(this, "OpenGL ES: FPS limit set to 60 for smoother frame pacing (you can change it)", Toast.LENGTH_LONG).show();
-    }
-
     private void showHome() {
         mInSettings = false;
         final int w = homeWidthDp();
@@ -1379,7 +1369,7 @@ public class LauncherActivity extends Activity {
 
         section("RENDERER", "Vulkan through DXVK is the default. OpenGL ES is experimental: try it on GPUs whose Vulkan driver cannot run the game. Vulkan native is a test build of a renderer of our own");
         choice("Renderer", "Graphics API the game draws with", T5Settings.RENDERER_LABELS, mSettings.renderer,
-            which -> { mSettings.renderer = which; glFrameLimit(); });
+            which -> mSettings.renderer = which);
         section("GRAPHICS DRIVER", "Turnip (Mesa) is usually faster and more compatible than the system driver on Adreno");
         choice("Vulkan driver", "Driver used by the game", driverLabels(), driverIndex(), which -> {
             List<String> names = driverNames();
@@ -2680,7 +2670,6 @@ public class LauncherActivity extends Activity {
                         + "You can change it back in Settings > Graphics > Renderer.")
                     .setPositiveButton("Use OpenGL ES", (d, w) -> {
                         mSettings.renderer = 1;
-                        glFrameLimit();
                         if (mSettings.quality != 3)
                             applyPreset(0);   // Potato: the GL renderer decodes textures on the CPU on most Mali
                         mSettings.save(this);
