@@ -1089,6 +1089,7 @@ static bool nxVkDsStencil(void) { return s_ds && s_ds->owner && s_ds->owner->vf.
 // that lands in the wrong place, to find the pass that goes wrong.
 // ---------------------------------------------------------------------------
 extern "C" const char *T5_LogsDir(void) __attribute__((weak));
+extern "C" float T5_GpuBusy(void) __attribute__((weak));
 struct NxVkCapPass {
     NxVkAlloc mem;
     uint32_t w, h;
@@ -4586,6 +4587,10 @@ static bool nxVkHudBuild(float sw, float sh)
         s_hud.cpu = (float)std::min(100.0, (cpuNow - s_hud.cpuStart) / win / cores * 100.0);
         const double frameAvg = win / s_hud.windowFrames;
         s_hud.gpu = s_hud.gpuCount ? (float)std::min(100.0, s_hud.gpuSum / s_hud.gpuCount / frameAvg * 100.0) : 0.0f;
+        // The kernel driver's busy figure when the device shows it (t5_android.cpp): the same measure under
+        // every renderer, where the timestamps above count the frame's span, idle gaps on the GPU included.
+        if (T5_GpuBusy && T5_GpuBusy() >= 0.0f)
+            s_hud.gpu = T5_GpuBusy();
         s_hud.ramMb = nxVkRssMb();
         s_hud.windowStart = now;
         s_hud.cpuStart = cpuNow;

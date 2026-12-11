@@ -38,6 +38,8 @@
 #include <unistd.h>
 #include <unwind.h>
 
+extern "C" void T5_StartGpuMonitor(void);
+
 #include <string>
 
 #if BO1_ADRENOTOOLS
@@ -102,8 +104,20 @@ void RedirectOutput()
             const size_t len = strlen(n);
             if ((!strncmp(n, "trace-", 6) && len > 4 && !strcmp(n + len - 4, ".ppm"))
                 || (!strncmp(n, "shader-", 7) && len > 5 && !strcmp(n + len - 5, ".glsl"))
-                || !strncmp(n, "cap-", 4))   // a native Vulkan frame capture (T5_VK_CAPTURE)
+                || !strncmp(n, "prevcap-", 8))
                 unlink((dir + "/" + n).c_str());
+        }
+        closedir(d);
+    }
+    // A frame capture (T5_VK_CAPTURE) of the session before is kept once, as prevcap-*: a DXVK and a native
+    // Vulkan capture made one after the other both reach the next log zip, for comparison.
+    if (DIR *d = opendir(dir.c_str()))
+    {
+        while (dirent *e = readdir(d))
+        {
+            const char *n = e->d_name;
+            if (!strncmp(n, "cap-", 4))
+                rename((dir + "/" + n).c_str(), (dir + "/prev" + n).c_str());
         }
         closedir(d);
     }
@@ -127,6 +141,7 @@ void RedirectOutput()
     __system_property_get("ro.soc.model", soc);
     __system_property_get("ro.build.version.release", release);
     fprintf(stderr, "T5Jool Android - %s - device %s, SoC %s, Android %s\n", Stamp().c_str(), model, soc, release);
+    T5_StartGpuMonitor();
 }
 
 // ------------------------------------------------------------------------------------------- crash
@@ -542,6 +557,95 @@ void LoadCustomDriver()
 // T5Jool: the stack of an assert the game continues past (assertive.cpp), into game.txt. The script
 // string asserts after custom maps (refCount 0 on a free) name only the victim; the stack names who
 // released the string once too often.
+// ---------------------------------------------------------------------------------------------- GPU busy
+// T5Jool: how busy the GPU is, from the Adreno kernel driver (kgsl), the same for every renderer: DXVK's HUD and
+// the native overlay measure their GPU load each their own way, so the two numbers never compared. A thread
+// reads it once a second; the overlays show it when it can be read (T5_GpuBusy >= 0), and the log gets a line
+// every 10 seconds with the average and the GPU clock.
+static volatile float s_gpuBusy = -1.0f;
+
+static bool T5ReadFile(const char *path, char *buf, size_t size)
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    ssize_t n = read(fd, buf, size - 1);
+    close(fd);
+    if (n <= 0)
+        return false;
+    buf[n] = 0;
+    return true;
+}
+
+static void *T5GpuMonitor(void *)
+{
+    char buf[128];
+    long long lastBusy = -1, lastTotal = -1;
+    double sum = 0, mhzSum = 0;
+    int n = 0, mhzN = 0;
+    bool said = false;
+    for (;;)
+    {
+        sleep(1);
+        float busy = -1.0f;
+        if (T5ReadFile("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", buf, sizeof(buf)))
+            busy = (float)atof(buf);
+        else if (T5ReadFile("/sys/class/kgsl/kgsl-3d0/gpubusy", buf, sizeof(buf)))
+        {
+            long long b = 0, t = 0;
+            if (sscanf(buf, "%lld %lld", &b, &t) == 2)
+            {
+                // Some kernels give the counts since the last read, others running totals.
+                if (lastTotal >= 0 && t > lastTotal && b >= lastBusy)
+                    busy = (float)(100.0 * (double)(b - lastBusy) / (double)(t - lastTotal));
+                else if (t > 0 && b <= t)
+                    busy = (float)(100.0 * (double)b / (double)t);
+                lastBusy = b;
+                lastTotal = t;
+            }
+        }
+        if (busy < 0.0f)
+        {
+            if (!said)
+                fprintf(stderr, "T5Jool: GPU busy unreadable (kgsl not visible to apps on this device)\n");
+            s_gpuBusy = -1.0f;
+            return nullptr;
+        }
+        said = true;
+        s_gpuBusy = busy;
+        sum += busy;
+        ++n;
+        if (T5ReadFile("/sys/class/kgsl/kgsl-3d0/gpuclk", buf, sizeof(buf)))
+        {
+            mhzSum += atof(buf) / 1e6;
+            ++mhzN;
+        }
+        if (n == 10)
+        {
+            if (mhzN)
+                fprintf(stderr, "T5Jool: GPU busy %.0f%% at %.0f MHz (kgsl, 10 s average)\n", sum / n, mhzSum / mhzN);
+            else
+                fprintf(stderr, "T5Jool: GPU busy %.0f%% (kgsl, 10 s average)\n", sum / n);
+            sum = mhzSum = 0;
+            n = mhzN = 0;
+        }
+    }
+}
+
+extern "C" void T5_StartGpuMonitor(void)
+{
+    static bool started;
+    if (started)
+        return;
+    started = true;
+    pthread_t t;
+    if (pthread_create(&t, nullptr, T5GpuMonitor, nullptr) == 0)
+        pthread_detach(t);
+}
+
+// The GPU's busy percentage from kgsl, or -1 when this device does not show it.
+extern "C" float T5_GpuBusy(void) { return s_gpuBusy; }
+
 extern "C" const char *T5_LogsDir(void)
 {
     static std::string dir;

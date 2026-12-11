@@ -1,4 +1,5 @@
 // nx_gl_hud.inc -- T5Jool: an on-screen HUD for the OpenGL ES renderer, like DXVK's.
+extern "C" float T5_GpuBusy(void) __attribute__((weak));
 //
 // Included by nx_d3d9_null.cpp (T5_GL_ANDROID) just before IDirect3DSwapChain9::Present, and drawn there after
 // the back buffer reaches the window, so it is always at the screen's own resolution. T5_GL_HUD takes DXVK_HUD's
@@ -252,7 +253,9 @@ static void nxHudDraw(EGLint sw, EGLint sh)
         add(buf, white);
     }
     if (s_hud.gpu) {
-        if (s_hud.gpuShown > 0.0f && s_hud.frameShown > 0.0f)
+        if (T5_GpuBusy && T5_GpuBusy() >= 0.0f)   // the kernel driver's figure, as the Vulkan overlay shows it
+            snprintf(buf, sizeof(buf), "GPU %.0f%%", T5_GpuBusy());
+        else if (s_hud.gpuShown > 0.0f && s_hud.frameShown > 0.0f)
             snprintf(buf, sizeof(buf), "GPU %.1f MS (%.0f%%)", s_hud.gpuShown,
                      std::min(100.0f, s_hud.gpuShown / s_hud.frameShown * 100.0f));
         else
