@@ -1,3 +1,4 @@
+#include <unordered_set>
 #include "bg_weapons.h"
 #include "bg_local.h"
 #include "bg_public.h"
@@ -5652,6 +5653,17 @@ void __cdecl BG_CalcVehicleTurretWeaponPosOffset(float positionFrac, const Weapo
 #endif
 }
 
+#ifdef T5_POSIX
+// T5Jool: weapons a mod takes from its zones (see BG_LoadWeaponVariantDef_LoadObj) hold script
+// strings the zone owns. BG_FreeWeaponDefStrings must not drop references it never added for them:
+// leaving a custom map removed them anyway, underflowed the string reference counts (the
+// cscr_stringlist asserts at 1020/1021) and corrupted the string table, and the game froze.
+static std::unordered_set<const WeaponVariantDef *> s_zonedWeaponDefs;
+void T5_NoteZonedWeaponDef(const WeaponVariantDef *def) { s_zonedWeaponDefs.insert(def); }
+bool T5_IsZonedWeaponDef(const WeaponVariantDef *def) { return s_zonedWeaponDefs.count(def) != 0; }
+void T5_ForgetZonedWeaponDefs() { s_zonedWeaponDefs.clear(); }
+#endif
+
 WeaponVariantDef *__cdecl BG_LoadWeaponVariantDef(const char *name)
 {
     bool v2; // [esp+4h] [ebp-8h]
@@ -5687,7 +5699,10 @@ WeaponVariantDef *__cdecl BG_LoadWeaponVariantDef_LoadObj(char *name)
     if ( useFastFile->current.enabled && !DB_IsXAssetDefault(ASSET_TYPE_WEAPON, name) )
     {
         if ( WeaponVariantDef *zoned = DB_FindXAssetHeader(ASSET_TYPE_WEAPON, name, 1, -1).weapon )
+        {
+            T5_NoteZonedWeaponDef(zoned);
             return zoned;
+        }
     }
     Com_Printf(0, "T5Jool weapons: '%s' is neither a loose file nor in a zone, using defaultweapon\n", name);
 #endif

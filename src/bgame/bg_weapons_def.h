@@ -57,3 +57,10 @@ extern gitem_s bg_itemlist[2048];
 
 extern unsigned int bg_lastParsedWeaponIndex;
 extern WeaponVariantDef *bg_weaponVariantDefs[2048];
+
+#ifdef T5_POSIX
+struct WeaponVariantDef;
+void T5_NoteZonedWeaponDef(const WeaponVariantDef *def);
+bool T5_IsZonedWeaponDef(const WeaponVariantDef *def);
+void T5_ForgetZonedWeaponDefs();
+#endif

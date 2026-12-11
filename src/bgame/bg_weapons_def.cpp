@@ -89,6 +89,9 @@ void __cdecl BG_ShutdownWeaponDefFiles()
         BG_ClearWeaponDefInternal();
         BG_FreeWeaponDefStrings();
     }
+#ifdef T5_POSIX
+    T5_ForgetZonedWeaponDefs();
+#endif
     bg_lastParsedWeaponIndex = 0;
     bg_firstWeaponTableIndex = 0;
     bg_lastWeaponTableIndex = 0;
@@ -116,6 +119,10 @@ void BG_FreeWeaponDefStrings()
         {
             __debugbreak();
         }
+#ifdef T5_POSIX
+        if ( T5_IsZonedWeaponDef(weapVariantDef) )
+            continue;   // its strings belong to the zone
+#endif
         for ( j = 0; j < 0x20; ++j )
         {
             if ( weapVariantDef->hideTags[j] )
