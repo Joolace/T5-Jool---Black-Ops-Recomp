@@ -582,8 +582,8 @@ static void *T5GpuMonitor(void *)
     char buf[128];
     long long lastBusy = -1, lastTotal = -1;
     double sum = 0, mhzSum = 0;
-    int n = 0, mhzN = 0;
-    bool said = false;
+    int n = 0, mhzN = 0, zeroReads = 0;
+    bool sawLoad = false;
     for (;;)
     {
         sleep(1);
@@ -604,15 +604,21 @@ static void *T5GpuMonitor(void *)
                 lastTotal = t;
             }
         }
-        if (busy < 0.0f)
+        // Some kernels keep gpu_busy_percentage at 0 whatever the load (a Motorola Edge 2024 with Turnip read 0%
+        // for minutes of play): a figure that never moves off 0 is no figure, and the overlays go back to their
+        // own timestamps instead of showing 0%.
+        if (busy > 0.0f)
+            sawLoad = true;
+        if (busy < 0.0f || (!sawLoad && ++zeroReads >= 20))
         {
-            if (!said)
-                fprintf(stderr, "T5Jool: GPU busy unreadable (kgsl not visible to apps on this device)\n");
+            fprintf(stderr, busy < 0.0f ? "T5Jool: GPU busy unreadable (kgsl not visible to apps on this device)\n"
+                                        : "T5Jool: GPU busy stays at 0 on this device: not used\n");
             s_gpuBusy = -1.0f;
             return nullptr;
         }
-        said = true;
-        s_gpuBusy = busy;
+        s_gpuBusy = sawLoad ? busy : -1.0f;
+        if (!sawLoad)
+            continue;
         sum += busy;
         ++n;
         if (T5ReadFile("/sys/class/kgsl/kgsl-3d0/gpuclk", buf, sizeof(buf)))
