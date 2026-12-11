@@ -2020,11 +2020,46 @@ struct NxVkPipeDesc {
 
 // `cachedOnly`: only from the pipeline cache (VK_EXT_pipeline_creation_cache_control), *needCompile set when the
 // driver would have to compile it.
+// The vertex shader as linked to this pixel shader: an input the pixel shader reads and the vertex shader never
+// writes is added as an output set to 0. Vulkan leaves such an input undefined: Adreno reads 0 there, Mali
+// whatever the location held, and effects came out as streaks across the screen on a Mali-G720. *hash becomes
+// the variant's own when anything was added (its SPIR-V is cached under it).
+static std::string nxVkLinkVs(const std::string &vs, const std::string &ps, uint64_t *hash)
+{
+    static const char kIn[] = ") in vec4 v_";
+    std::string decls, inits;
+    for (size_t at = ps.find(kIn); at != std::string::npos; at = ps.find(kIn, at + 1)) {
+        const size_t ls = ps.rfind("layout(location = ", at);
+        const size_t ne = ps.find(';', at);
+        if (ls == std::string::npos || ne == std::string::npos)
+            continue;
+        const std::string loc = ps.substr(ls + 18, at - (ls + 18));
+        const std::string name = ps.substr(at + 10, ne - (at + 10));
+        if (vs.find(") out vec4 " + name + ";") != std::string::npos)
+            continue;
+        decls += "layout(location = " + loc + ") out vec4 " + name + ";\n";
+        inits += "  " + name + " = vec4(0.0);\n";
+    }
+    if (decls.empty())
+        return vs;
+    const size_t m = vs.find("void main() {\n");
+    if (m == std::string::npos)
+        return vs;
+    std::string out = vs.substr(0, m) + decls + "void main() {\n" + inits + vs.substr(m + 14);
+    uint64_t h = *hash ^ 0x9E3779B97F4A7C15ull;
+    for (char ch : decls)
+        h = (h ^ (unsigned char)ch) * 1099511628211ull;
+    *hash = h;
+    return out;
+}
+
 static VkPipeline nxVkBuildPipeline(const NxVkPipeDesc &d, bool cachedOnly = false, bool *needCompile = nullptr)
 {
     const NxVkPipeKey &k = d.key;
     std::vector<uint32_t> vspv, pspv;
-    if (!nxVkCompileSpirv(d.vsGlsl.c_str(), d.vsHash, false, vspv) || !nxVkCompileSpirv(d.psGlsl.c_str(), d.psHash, true, pspv))
+    uint64_t vsHash = d.vsHash;
+    const std::string vsGlsl = nxVkLinkVs(d.vsGlsl, d.psGlsl, &vsHash);
+    if (!nxVkCompileSpirv(vsGlsl.c_str(), vsHash, false, vspv) || !nxVkCompileSpirv(d.psGlsl.c_str(), d.psHash, true, pspv))
         return VK_NULL_HANDLE;
     VkShaderModule mods[2] = {};
     for (int i = 0; i < 2; ++i) {
@@ -2365,7 +2400,10 @@ static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
     }
     // Already in the pipeline cache from an earlier run (and its SPIR-V on disk): made here and now, in well
     // under a millisecond, so nothing pops in on a second run.
-    if (s_cacheControl && nxVkSpirvKnown(d->vsHash) && nxVkSpirvKnown(d->psHash)) {
+    uint64_t linkedVs = d->vsHash;
+    if (s_cacheControl)
+        nxVkLinkVs(d->vsGlsl, d->psGlsl, &linkedVs);
+    if (s_cacheControl && nxVkSpirvKnown(linkedVs) && nxVkSpirvKnown(d->psHash)) {
         bool needCompile = false;
         VkPipeline p = nxVkBuildPipeline(*d, true, &needCompile);
         if (!needCompile) {

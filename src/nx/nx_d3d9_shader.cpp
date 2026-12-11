@@ -668,6 +668,13 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
         }
 #endif
     for (int r : c.usedTemps) o << "  vec4 r" << r << " = vec4(0.0);\n";
+    // Every output starts at 0: a component the shader never writes (v_COLOR1.w after a .xyz write) was left
+    // undefined, which Adreno happens to read as 0 and Mali as whatever was there: particles streaked across
+    // the screen in the Campaign on a Mali-G720.
+    if (!c.isPixel)
+        for (auto &ou : c.outputs)
+            if (ou.second.first != D3DDECLUSAGE_POSITION && ou.second.first != D3DDECLUSAGE_POSITIONT)
+                o << "  " << varyingName(ou.second.first, ou.second.second) << " = vec4(0.0);\n";
     if (c.usedA0)    o << "  ivec4 a0 = ivec4(0);\n";
     if (c.usedSink)  o << "  vec4 nxSink = vec4(0.0);\n";
     if (c.usedDepth) o << "  vec4 nxDepth = vec4(gl_FragCoord.z);\n";
