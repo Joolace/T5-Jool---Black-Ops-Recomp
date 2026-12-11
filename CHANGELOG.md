@@ -9,7 +9,7 @@
 - Settings > Graphics > Renderer > **Vulkan native (test)**: the game draws through Vulkan directly, without DXVK in between. On recent Adreno GPUs it holds **120 fps** in Zombies
 - Shaders and pipelines are built on background threads, so the **start of a game no longer stutters** while they are made (the first run of a map may show an object a moment late instead of freezing)
 - **Performance overlay** like DXVK's (Settings > Graphics > **Graphics overlay**): CPU, GPU, RAM and FPS, the GPU and driver, and a frame-time graph
-- **Lighter shadows**: shadow maps are drawn depth-only, with no colour image behind them, as DXVK draws them
+- **Lighter shadows** (Vulkan native and OpenGL ES): shadow maps are drawn depth-only, with no colour image behind them, as DXVK draws them: on Der Riese Vulkan native now uses the GPU less than DXVK
 - It is new: if something looks wrong, compare with DXVK and send your logs
 
 ### OpenGL ES
@@ -36,7 +36,6 @@
 
 ### Known issues
 - **First-person arms in shade** (OpenGL ES and Vulkan native): they turn dark or lit all at once, where DXVK shows the shadow edge crossing them
-- **Vulkan native** may still use more GPU than DXVK on the same scene: the log's GPU busy lines tell
 - **Campaign black screen after the intro** reported on an Adreno 642L with Turnip and frame generation (LSFG) on: if it happens, turn off frame generation and send your logs
 - After a death the game sometimes **does not reload the checkpoint by itself**: open the pause menu and choose Restart from checkpoint
 - **Split-screen** is experimental: Zombies only, heavy on weak devices

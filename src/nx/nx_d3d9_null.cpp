@@ -3594,10 +3594,18 @@ static bool nxGlBindTarget(void)
     NxSurface *color = s_rt ? s_rt : s_device.backBuffer;
     if (!color)
         return false;
+    // The NULL format, as DXVK offers it: the engine draws its shadow maps with no colour target. Without it
+    // they had an R5G6B5 colour target of their own size (1024x2048 for the sun), shaded and stored every
+    // frame for nothing. The pass becomes the depth-only framebuffer nxGlFbo already makes.
+    if ((DWORD)color->format == 0x4C4C554Eu) {
+        if (!s_ds)
+            return false;
+        color = nullptr;
+    }
     NxFboRef f = nxGlFbo(color, s_ds);
     // Colour without its depth is better than nothing, for as long as depth
     // is not tested anyway.
-    if (!f.complete && s_ds)
+    if (!f.complete && s_ds && color)
         f = nxGlFbo(color, nullptr);
     if (!f.complete)
         return false;
@@ -6305,7 +6313,8 @@ HRESULT IDirect3D9::CheckDeviceFormat(UINT, D3DDEVTYPE, D3DFORMAT, DWORD, D3DRES
     switch ((DWORD)checkFormat) {
     case 0x5A544E49u: // 'INTZ'
     case 0x5A534552u: // 'RESZ'
-    case 0x4C4C554Eu: // 'NULL'
+    case 0x4C4C554Eu: // 'NULL': depth-only passes, see nxGlBindTarget (T5_GL_NULLRT=0 refuses it)
+        return getenv("T5_GL_NULLRT") && getenv("T5_GL_NULLRT")[0] == '0' ? D3DERR_NOTAVAILABLE : D3D_OK;
     case 0x41415353u: // 'SSAA'
     case 0x434F5441u: // 'ATOC'
         return D3DERR_NOTAVAILABLE;
