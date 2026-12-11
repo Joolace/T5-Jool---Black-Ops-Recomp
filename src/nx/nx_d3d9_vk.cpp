@@ -669,6 +669,8 @@ struct NxVkTexture {
     NxVkSurface **surfaces;
     uint64_t lastUse;
     bool internal;             // the storage of a standalone surface, not handed to the engine
+    NxVkTexture *slice0;       // a volume read through a 2D sampler: its first slice as a 2D texture
+    uint64_t gen, sliceGen;    // CPU writes so far, and the one slice0 holds
 };
 
 struct NxVkSurface {
@@ -1448,6 +1450,10 @@ static NxVkTexture *nxVkTextureCreate(D3DRESOURCETYPE rtype, D3DFORMAT fmt, UINT
 
 static void nxVkTextureDestroy(NxVkTexture *t)
 {
+    if (NxVkTexture *sl = t->slice0) {
+        t->slice0 = nullptr;
+        nxVkTextureDestroy(sl);
+    }
     for (unsigned i = 0; i < NXVK_SAMPLERS + NXVK_VS_SAMPLERS; ++i)
         if (s_tex[i] == t)
             s_tex[i] = nullptr;
@@ -2842,6 +2848,41 @@ static void nxVkFlushAndWait(void)
 // ===========================================================================
 // Draw path
 // ===========================================================================
+static void *nxVkLevelBits(NxVkTexture *t, UINT face, UINT level);
+static void nxVkMarkDirty(NxVkTexture *t, UINT face, UINT level);
+
+// A volume texture bound to a sampler the shader declares 2D. D3D9 samples the volume anyway, at the
+// coordinate's z, which these shaders leave at 0: the first slice. The model lighting is such a volume
+// (256 x n x 4, refreshed every frame), read through a 2D sampler by the model shaders; as a dummy texture the
+// arms and weapon in first person got a flat light, sunlit even in the shade. Vulkan can't sample a 3D image
+// through a 2D view, so the first slice is kept as a 2D texture of its own, copied from the CPU copy.
+static NxVkTexture *nxVkVolumeSlice(NxVkTexture *t, NxVkTexture *dummy)
+{
+    if (t->usage || !t->bits || !t->bits[0])
+        return dummy;
+    if (!t->slice0) {
+        t->slice0 = nxVkTextureCreate(D3DRTYPE_TEXTURE, t->format, t->width, t->height, 1, 1, 1, 0, true);
+        if (!t->slice0)
+            return dummy;
+        t->sliceGen = t->gen - 1;
+        VKLOG("a %ux%ux%u volume read through a 2D sampler: its first slice kept as a 2D texture\n",
+              t->width, t->height, t->depth);
+    }
+    NxVkTexture *s = t->slice0;
+    if (!s->image || !s->view)
+        return dummy;
+    if (t->sliceGen != t->gen) {
+        UINT pitch, size;
+        nxVkLevelLayout(t->format, t->width, t->height, &pitch, &size);
+        if (void *dst = nxVkLevelBits(s, 0, 0)) {
+            memcpy(dst, t->bits[0], size);
+            nxVkMarkDirty(s, 0, 0);
+        }
+        t->sliceGen = t->gen;
+    }
+    return s;
+}
+
 static NxVkTexture *nxVkSlotTexture(unsigned slot, int dim)
 {
     NxVkTexture *t = s_tex[slot];
@@ -2849,6 +2890,8 @@ static NxVkTexture *nxVkSlotTexture(unsigned slot, int dim)
     if (!t || t->magic != NXVK_TEX_MAGIC || !t->image || !t->view)
         return dummy;
     const bool cube = t->faces == 6, vol = t->rtype == D3DRTYPE_VOLUMETEXTURE;
+    if (vol && dim == 2)
+        return nxVkVolumeSlice(t, dummy);
     if ((dim == 3) != cube || (dim == 4) != vol)
         return dummy;
     // Sampling what is being drawn into: D3D9 leaves it undefined, Vulkan forbids it.
@@ -4739,6 +4782,7 @@ static void nxVkMarkDirty(NxVkTexture *t, UINT face, UINT level)
     if (i < t->dirty.size())
         t->dirty[i] = 1;
     t->anyDirty = true;
+    ++t->gen;
 }
 
 HRESULT IDirect3DSurface9::LockRect(D3DLOCKED_RECT *lr, const RECT *rect, DWORD)
