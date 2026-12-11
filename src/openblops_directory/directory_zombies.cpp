@@ -529,6 +529,17 @@ void LaunchCustomMap(const CustomMap &entry)
 }
 } // namespace
 
+// T5Jool: whether a code-built menu is in the UI's list. The list is rebuilt when the menus reload (back to the
+// main menu after a map), so a "registered once" flag left CUSTOM MAPS and LAN pointing at nothing: the rows
+// did nothing after the first game.
+static bool T5_MenuListed(UiContext *dc, const menuDef_t *m)
+{
+    for (int i = 0; i < dc->menuCount; ++i)
+        if (dc->Menus[i] == m)
+            return true;
+    return false;
+}
+
 void T5_CustomMapsOpen(UiContext *dc)
 {
     if (!dc) return;
@@ -538,6 +549,7 @@ void T5_CustomMapsOpen(UiContext *dc)
     for (int i = 0; i < source->itemCount; ++i)
         if (source->items[i]->type == 3 && source->items[i]->typeData.textDef) text = source->items[i];
     if (!text) return;
+    customRegistered = T5_MenuListed(dc, &customMenu.menu);
     if (!customRegistered && dc->menuCount + 1 > int(sizeof(dc->Menus) / sizeof(dc->Menus[0]))) return;
     ScanCustomMaps();
     customMenu.owned.clear(); customMenu.items.clear(); customNames.clear();
@@ -582,6 +594,7 @@ void T5_LanMenuOpen(UiContext *dc)
     for (int i = 0; i < source->itemCount; ++i)
         if (source->items[i]->type == 3 && source->items[i]->typeData.textDef) text = source->items[i];
     if (!text) return;
+    lanRegistered = T5_MenuListed(dc, &lanMenu.menu);
     if (!lanRegistered && dc->menuCount + 1 > int(sizeof(dc->Menus) / sizeof(dc->Menus[0]))) return;
     lanMenu.owned.clear(); lanMenu.items.clear();
     Panel(lanMenu, source, lanMenuName, "LAN");

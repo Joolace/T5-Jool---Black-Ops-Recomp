@@ -435,6 +435,7 @@ struct NxVkFmt {
     bool depth, stencil;
     bool clampOut;             // a 16-bit unorm target held as half floats (no renderable UNORM16)
     bool intz;                 // D3D9's INTZ: a depth buffer read as its depth in every channel, not compared
+    bool nullRt;               // the NULL render target: a depth-only pass, no colour image at all
 };
 #define SW_ID { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY }
 #define SW(r, g, b, a) { VK_COMPONENT_SWIZZLE_##r, VK_COMPONENT_SWIZZLE_##g, VK_COMPONENT_SWIZZLE_##b, VK_COMPONENT_SWIZZLE_##a }
@@ -457,7 +458,7 @@ static bool nxVkIsDXT(D3DFORMAT f)
 
 static bool nxVkFormat(D3DFORMAT f, NxVkFmt *o)
 {
-    *o = NxVkFmt{ VK_FORMAT_UNDEFINED, SW_ID, CONV_NONE, false, false, false, false };
+    *o = NxVkFmt{ VK_FORMAT_UNDEFINED, SW_ID, CONV_NONE, false, false, false, false, false };
     auto set = [o](VkFormat vf, VkComponentMapping s = SW_ID) { o->fmt = vf; o->swz = s; return true; };
     switch ((DWORD)f) {
     case D3DFMT_DXT1: if (s_hasBC) return set(VK_FORMAT_BC1_RGBA_UNORM_BLOCK);
@@ -510,6 +511,10 @@ static bool nxVkFormat(D3DFORMAT f, NxVkFmt *o)
     // T5Jool: INTZ, as DXVK offers it: the engine's floatz is then the scene's depth, copied in with RESZ
     // (SetRenderState(D3DRS_POINTSIZE, RESZ_CODE)), the same path DXVK runs.
     case 0x5A544E49u: o->depth = o->stencil = o->intz = true; return set(s_fmtD24S8, SW(R, R, R, R));
+    // The NULL format, as DXVK offers it: the shadow maps are drawn with no colour target. Without it the engine
+    // gave them an R5G6B5 colour target of their own size (1024x2048 for the sun), loaded, shaded and stored
+    // every frame for nothing: more than 2000 draws of fragment work and two big images of memory traffic.
+    case 0x4C4C554Eu: o->nullRt = true; return set(VK_FORMAT_UNDEFINED);
     default: return false;
     }
 }
@@ -986,14 +991,17 @@ static VkRenderPass nxVkRenderPass(VkFormat color, VkFormat depth, bool stencil,
     VkAttachmentReference cref = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
     VkAttachmentReference dref = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
     uint32_t n = 0;
-    at[n].format = color;
-    at[n].samples = VK_SAMPLE_COUNT_1_BIT;
-    at[n].loadOp = lc;
-    at[n].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    at[n].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    at[n].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    at[n].initialLayout = at[n].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    ++n;
+    const bool hasColor = color != VK_FORMAT_UNDEFINED;   // undefined: a NULL render target, depth only
+    if (hasColor) {
+        at[n].format = color;
+        at[n].samples = VK_SAMPLE_COUNT_1_BIT;
+        at[n].loadOp = lc;
+        at[n].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        at[n].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        at[n].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        at[n].initialLayout = at[n].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        ++n;
+    }
     if (depth != VK_FORMAT_UNDEFINED) {
         dref.attachment = n;
         at[n].format = depth;
@@ -1007,8 +1015,8 @@ static VkRenderPass nxVkRenderPass(VkFormat color, VkFormat depth, bool stencil,
     }
     VkSubpassDescription sp = {};
     sp.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    sp.colorAttachmentCount = 1;
-    sp.pColorAttachments = &cref;
+    sp.colorAttachmentCount = hasColor ? 1 : 0;
+    sp.pColorAttachments = hasColor ? &cref : nullptr;
     sp.pDepthStencilAttachment = depth != VK_FORMAT_UNDEFINED ? &dref : nullptr;
     // One pass after another on the same attachments: the writes of the first before the loads of the next.
     const VkPipelineStageFlags att = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
@@ -1392,13 +1400,17 @@ static bool s_dynDirty = true;   // viewport, scissor and the rest are set again
 
 static void nxVkBeginPass(void)
 {
-    if (s_pass.active || !s_rt || !s_rt->owner || !s_rt->owner->image)
+    if (s_pass.active || !s_rt || !s_rt->owner || (!s_rt->owner->image && !s_rt->owner->vf.nullRt))
         return;
     NxVkTexture *ct = s_rt->owner;
     NxVkSurface *dsS = nxVkEffectiveDs();
     NxVkTexture *dt = dsS ? dsS->owner : nullptr;
+    const bool nullRt = ct->vf.nullRt;
+    if (nullRt && !dt)
+        return;   // a NULL target with no depth buffer: nothing to draw into
     uint32_t w = s_rt->width, h = s_rt->height;
-    nxVkTransition(ct, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    if (!nullRt)
+        nxVkTransition(ct, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     if (dt)
         nxVkTransition(dt, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     const VkFormat df = dt ? dt->vf.fmt : VK_FORMAT_UNDEFINED;
@@ -1409,7 +1421,7 @@ static void nxVkBeginPass(void)
         s_pass.clearS ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD);
     VkRenderPass rpLoad = nxVkRenderPass(ct->vf.fmt, df, st, VK_ATTACHMENT_LOAD_OP_LOAD,
                                          VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_LOAD);
-    VkImageView cv = nxVkAttachView(ct, s_rt->face, s_rt->level);
+    VkImageView cv = nullRt ? VK_NULL_HANDLE : nxVkAttachView(ct, s_rt->face, s_rt->level);
     VkImageView dv = dt ? nxVkAttachView(dt, s_ds->face, s_ds->level) : VK_NULL_HANDLE;
     NxVkFbKey fk;
     memset(&fk, 0, sizeof(fk));
@@ -1426,8 +1438,8 @@ static void nxVkBeginPass(void)
         VkImageView views[2] = { cv, dv };
         VkFramebufferCreateInfo fi = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO };
         fi.renderPass = rpLoad;
-        fi.attachmentCount = dv ? 2 : 1;
-        fi.pAttachments = views;
+        fi.attachmentCount = nullRt ? 1 : dv ? 2 : 1;
+        fi.pAttachments = nullRt ? views + 1 : views;
         fi.width = w;
         fi.height = h;
         fi.layers = 1;
@@ -1436,13 +1448,13 @@ static void nxVkBeginPass(void)
         s_framebuffers[fk] = fb;
     }
     VkClearValue cv2[2];
-    cv2[0] = s_pass.cc;
+    cv2[0] = nullRt ? s_pass.cd : s_pass.cc;
     cv2[1] = s_pass.cd;
     VkRenderPassBeginInfo bi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
     bi.renderPass = rp;
     bi.framebuffer = fb;
     bi.renderArea = { { 0, 0 }, { w, h } };
-    bi.clearValueCount = dv ? 2 : 1;
+    bi.clearValueCount = nullRt ? 1 : dv ? 2 : 1;
     bi.pClearValues = cv2;
     vkCmdBeginRenderPass(nxVkCmd(), &bi, VK_SUBPASS_CONTENTS_INLINE);
     ct->lastUse = s_serial;
@@ -1552,7 +1564,7 @@ static NxVkTexture *nxVkTextureCreate(D3DRESOURCETYPE rtype, D3DFORMAT fmt, UINT
             }
         t->anyDirty = true;
     }
-    if (t->supported && !nxVkCreateImage(t)) {
+    if (t->supported && !t->vf.nullRt && !nxVkCreateImage(t)) {
         VKLOG("image %ux%u format %u (Vulkan %d) could not be made\n", t->width, t->height, (unsigned)fmt,
               (int)t->vf.fmt);
         t->supported = false;
@@ -1846,7 +1858,7 @@ struct NxVkPipeKey {
     uint16_t stride[NXVK_STREAMS];
     uint8_t topo, cull, fill, zTest, zWrite, zFunc, stencil, twoSided;
     uint8_t sF, sZF, sP, sFn, bF, bZF, bP, bFn;
-    uint8_t blend, srcC, dstC, opC, srcA, dstA, opA, mask, bias, pad[3];
+    uint8_t blend, srcC, dstC, opC, srcA, dstA, opA, mask, bias, noColor, pad[2];
     bool operator==(const NxVkPipeKey &o) const { return !memcmp(this, &o, sizeof(*this)); }
 };
 struct NxVkPipeHash { size_t operator()(const NxVkPipeKey &k) const { return (size_t)nxVkFnv(&k, sizeof(k)); } };
@@ -1950,6 +1962,7 @@ static void nxVkPipeKey(NxVkPipeKey *k, D3DPRIMITIVETYPE type)
     k->ps = s_ps->id;
     k->decl = s_decl->id;
     k->rp = s_pass.rp;
+    k->noColor = s_pass.rt && s_pass.rt->owner && s_pass.rt->owner->vf.nullRt;
     for (UINT i = 0; i < s_decl->count; ++i) {
         const D3DVERTEXELEMENT9 &e = s_decl->el[i];
         if (e.Stream < NXVK_STREAMS)
@@ -2149,7 +2162,7 @@ static VkPipeline nxVkBuildPipeline(const NxVkPipeDesc &d, bool cachedOnly = fal
     }
     cba.colorWriteMask = k.mask;   // D3D9's RED/GREEN/BLUE/ALPHA bits are Vulkan's R/G/B/A bits
     VkPipelineColorBlendStateCreateInfo cb = { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
-    cb.attachmentCount = 1;
+    cb.attachmentCount = k.noColor ? 0 : 1;   // a NULL render target's pass has no colour attachment
     cb.pAttachments = &cba;
 
     const VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_DEPTH_BIAS,
@@ -3281,7 +3294,8 @@ static bool nxVkDrawSetup(D3DPRIMITIVETYPE type, const NxVkRingSlice *upVb)
 {
     if (s_jobsDoneHint.exchange(false))
         nxVkCollectPipelines();
-    if (s_vkFailed || !s_vs || !s_ps || !s_decl || !s_rt || !s_rt->owner || !s_rt->owner->image) {
+    if (s_vkFailed || !s_vs || !s_ps || !s_decl || !s_rt || !s_rt->owner
+        || (!s_rt->owner->image && !s_rt->owner->vf.nullRt)) {
         ++s_stat.skipped;
         return false;
     }
@@ -3496,8 +3510,10 @@ HRESULT IDirect3D9::GetAdapterDisplayMode(UINT, D3DDISPLAYMODE *m)
 HRESULT IDirect3D9::CheckDeviceFormat(UINT, D3DDEVTYPE, D3DFORMAT, DWORD, D3DRESOURCETYPE, D3DFORMAT f)
 {
     switch ((DWORD)f) {
-    case 0x4C4C554Eu: case 0x41415353u: case 0x434F5441u:
-        return D3DERR_NOTAVAILABLE;   // NULL, SSAA, ATOC: the engine takes its vanilla paths
+    case 0x4C4C554Eu:   // NULL: depth-only passes (T5_VK_NULLRT=0 for the engine's colour target instead)
+        return getenv("T5_VK_NULLRT") && getenv("T5_VK_NULLRT")[0] == '0' ? D3DERR_NOTAVAILABLE : D3D_OK;
+    case 0x41415353u: case 0x434F5441u:
+        return D3DERR_NOTAVAILABLE;   // SSAA, ATOC: the engine takes its vanilla paths
     case 0x5A544E49u: case 0x5A534552u:
         return getenv("T5_VK_INTZ") && getenv("T5_VK_INTZ")[0] == '0' ? D3DERR_NOTAVAILABLE : D3D_OK;   // INTZ, RESZ
     default:
@@ -3896,8 +3912,10 @@ static void nxVkClearRects(DWORD flags, D3DCOLOR color, float z, DWORD stencil, 
 
 HRESULT IDirect3DDevice9::Clear(DWORD count, const D3DRECT *rects, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
 {
-    if (s_vkFailed || !s_rt || !s_rt->owner || !s_rt->owner->image)
+    if (s_vkFailed || !s_rt || !s_rt->owner || (!s_rt->owner->image && !s_rt->owner->vf.nullRt))
         return D3D_OK;
+    if (s_rt->owner->vf.nullRt)
+        flags &= ~(DWORD)D3DCLEAR_TARGET;   // nothing to clear on a NULL target: its depth buffer still is
     NxVkSurface *dsNow = nxVkEffectiveDs();
     if (s_pass.active && (s_pass.rt != s_rt || s_pass.ds != dsNow))
         nxVkEndPass();

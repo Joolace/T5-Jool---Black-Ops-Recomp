@@ -214,10 +214,11 @@ std::string applyMod(const std::string &e, int mod) {
 // T5Jool: D3D9 shader arithmetic treats 0 * x as 0 whatever x is, inf and NaN included, and shaders rely on
 // it: a 1/0 that a zero weight should cancel turns into NaN otherwise, and a blur spreads it (bloom, depth of
 // field, the pause blur). DXVK emulates the rule (d3d9.floatEmulation); so do these, for mul, mad and the dot
-// products. T5_D3D9_FLOAT=0 turns it off.
+// products. Off by default, as the DXVK path runs it (d3d9.floatEmulation=False in its config) with no visible
+// difference, and the emulation turns every multiply into a handful of instructions; T5_D3D9_FLOAT=1 turns it on.
 static bool nxFloatEmu()
 {
-    static const bool on = [] { const char *e = getenv("T5_D3D9_FLOAT"); return !(e && e[0] == '0'); }();
+    static const bool on = [] { const char *e = getenv("T5_D3D9_FLOAT"); return e && e[0] == '1'; }();
     return on;
 }
 static const char *kFloatFns =

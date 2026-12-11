@@ -9,6 +9,7 @@
 - Settings > Graphics > Renderer > **Vulkan native (test)**: the game draws through Vulkan directly, without DXVK in between. On recent Adreno GPUs it holds **120 fps** in Zombies
 - Shaders and pipelines are built on background threads, so the **start of a game no longer stutters** while they are made (the first run of a map may show an object a moment late instead of freezing)
 - **Performance overlay** like DXVK's (Settings > Graphics > **Graphics overlay**): CPU, GPU, RAM and FPS, the GPU and driver, and a frame-time graph
+- **Lighter shadows**: shadow maps are drawn depth-only, with no colour image behind them, as DXVK draws them
 - It is new: if something looks wrong, compare with DXVK and send your logs
 
 ### OpenGL ES
@@ -23,7 +24,7 @@
 - **Shadows**: a new **Shadows** setting (Auto / Off / Low / Full) in the launcher
 
 ### Fixes
-- **Freeze when leaving a custom map** with mod weapons (DarkColorTower and others)
+- **Freeze when leaving a custom map** with mod weapons (DarkColorTower and others), and **CUSTOM MAPS and LAN** doing nothing in the main menu after the first game
 - **Crash with the network logging pad combo**
 - **Campaign**: automatic turrets with no turret type now aim at enemies
 - **Jool Menu**: Pack-a-Punch never loads a weapon the map did not prepare (crash)
@@ -35,7 +36,7 @@
 
 ### Known issues
 - **First-person arms in shade** (OpenGL ES and Vulkan native): they turn dark or lit all at once, where DXVK shows the shadow edge crossing them
-- **Vulkan native** uses a little more GPU than DXVK on the same scene
+- **Vulkan native** may still use more GPU than DXVK on the same scene: the log's GPU busy lines tell
 - **Campaign black screen after the intro** reported on an Adreno 642L with Turnip and frame generation (LSFG) on: if it happens, turn off frame generation and send your logs
 - After a death the game sometimes **does not reload the checkpoint by itself**: open the pause menu and choose Restart from checkpoint
 - **Split-screen** is experimental: Zombies only, heavy on weak devices
