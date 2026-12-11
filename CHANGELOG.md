@@ -3,35 +3,37 @@
 ## v0.21-alpha
 *December 2026*
 
-> A new **native Vulkan renderer** (experimental), a smoother OpenGL ES renderer, glow and blur in the right place again, fog and soft particles on Vulkan, no more freeze when leaving a custom map, and a few Campaign and Jool Menu fixes.
+> A new **native Vulkan renderer** (experimental) that holds 120 fps and, on Der Riese, uses the GPU less than DXVK; a smoother OpenGL ES renderer without the 60 FPS cap; lighter shadows, glow and blur in the right place again, fog on Vulkan; no more freeze when leaving a custom map; and reorganised launcher settings.
 
 ### New: native Vulkan renderer (experimental)
-- Settings > Graphics > Renderer > **Vulkan native (test)**: the game draws through Vulkan directly, without DXVK in between. On recent Adreno GPUs it holds **120 fps** in Zombies
-- Shaders and pipelines are built on background threads, so the **start of a game no longer stutters** while they are made (the first run of a map may show an object a moment late instead of freezing)
-- **Performance overlay** like DXVK's (Settings > Graphics > **Graphics overlay**): CPU, GPU, RAM and FPS, the GPU and driver, and a frame-time graph
-- **Lighter shadows** (Vulkan native and OpenGL ES): shadow maps are drawn depth-only, with no colour image behind them, as DXVK draws them: on Der Riese Vulkan native now uses the GPU less than DXVK
+- Settings > Graphics > Renderer > **Vulkan native (test)**: the game draws through Vulkan directly, without DXVK in between. On recent Adreno GPUs it holds **120 fps** in Zombies, using the GPU less than DXVK on the same scene
+- Shaders and pipelines are built on background threads, so the **start of a game no longer stutters** while they are made (on the first run of a map an object may appear a moment late instead of freezing the game)
+- **Performance overlay** like DXVK's (Settings > Graphics > **Graphics overlay**): CPU, GPU, RAM and FPS in one line, the GPU and driver, and a frame-time graph
 - It is new: if something looks wrong, compare with DXVK and send your logs
 
 ### OpenGL ES
-- **Smoother**: the renderer now runs on its own thread, on the fast cores, and choosing OpenGL ES no longer lowers the FPS limit to 60
+- **Smoother**: the renderer runs on its own thread, on the fast cores
+- **No more 60 FPS cap**: choosing OpenGL ES keeps your FPS limit (if it was lowered to 60 before, raise it once in Settings > Graphics)
 - **Dark maps fixed**: hardware shadow maps are read as Direct3D 9 reads them
-- **Glow, blur and depth of field fixed**: they were drawn shifted and smeared
-- Shaders are compiled on the driver's threads where the driver supports it, and cached on disk: the lag at the start of a game happens only on the first run after an update
+- Shaders are compiled on the driver's threads where the driver supports it, and kept on disk: a short lag at the start of a game only on the first run after an update
 
 ### Graphics (OpenGL ES and Vulkan native)
-- **Bloom in the right place**: every full-screen pass moved the image by one pixel, so the glow drifted away from lights (menu lamps, the red pistol in Zombies)
+- **Lighter shadows**: shadow maps are drawn depth-only, with no colour image behind them, as DXVK draws them. On Der Riese Vulkan native went from 67-75% GPU load to under 50%
+- **Bloom, glow and blur in the right place**: every full-screen pass moved the image by one pixel, so the glow drifted away from its lights (menu lamps, the red pistol in Zombies) and blur and depth of field came out smeared
 - **Fog and light shafts** on Vulkan native (Der Riese): soft particles read the scene depth correctly
-- **Shadows**: a new **Shadows** setting (Auto / Off / Low / Full) in the launcher
+- Lighter shaders: the strict Direct3D 9 math emulation is off, as in the DXVK renderer
+- **Shadows** setting (Auto / Off / Low / Full) in Settings > Graphics
 
 ### Fixes
-- **Freeze when leaving a custom map** with mod weapons (DarkColorTower and others), and **CUSTOM MAPS and LAN** doing nothing in the main menu after the first game
+- **Freeze when leaving a custom map** with mod weapons (DarkColorTower and others)
+- **CUSTOM MAPS and LAN** did nothing in the main menu after the first game
 - **Crash with the network logging pad combo**
 - **Campaign**: automatic turrets with no turret type now aim at enemies
 - **Jool Menu**: Pack-a-Punch never loads a weapon the map did not prepare (crash)
 - The launcher's **update check** now recognises the GitHub release tags
 
 ### Launcher
-- **Settings reorganised**: the renderer, the Vulkan driver and frame generation are now in **Graphics**; sight and scope zoom and full speed strafing in **Controls** (Movement and aiming); **Game** keeps the game files, your name, the field of view and the mods
+- **Settings reorganised**: the renderer, the Vulkan driver and frame generation are now in **Graphics**; sight zoom, scope zoom and full speed strafing in **Controls** (Movement and aiming); **Game** keeps the game files, your name, the field of view and the mods
 
 ### For testers
 - `T5_VK_CAPTURE=<seconds>` in Environment variables saves one frame's passes and draw list in the logs (under DXVK too), to compare renderers when something looks different

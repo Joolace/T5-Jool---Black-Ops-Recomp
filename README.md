@@ -123,10 +123,11 @@ installer must be extracted first (on a PC, or with 7-Zip), then their `mods/<na
 ## What's new
 
 See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.21-alpha**:
-- **Native Vulkan renderer** (experimental): no DXVK in between, 120 fps in Zombies on recent Adreno GPUs, its own performance overlay
-- **Smoother OpenGL ES**: its own thread, dark maps and glow/blur fixed
-- **Bloom in the right place** and **fog on Vulkan native**
-- Fixes: freeze when leaving a custom map, network logging crash, Campaign turrets, Pack-a-Punch crash, update check
+- **Native Vulkan renderer** (experimental): no DXVK in between, 120 fps in Zombies on recent Adreno GPUs, lighter on the GPU than DXVK, its own performance overlay
+- **Smoother OpenGL ES**: its own thread, no 60 FPS cap, dark maps fixed
+- **Lighter shadows**, **bloom and blur in the right place**, **fog on Vulkan native**
+- Fixes: freeze when leaving a custom map, CUSTOM MAPS after a game, network logging crash, Campaign turrets, Pack-a-Punch crash
+- **Reorganised settings**: renderer, driver and frame generation in Graphics
 
 **v0.20-alpha**: Jool Menu Zombies page, split-screen on custom maps, mod weapons in zones, checkpoint freeze fix.
 
