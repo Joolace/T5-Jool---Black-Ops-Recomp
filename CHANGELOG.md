@@ -30,6 +30,9 @@
 - **Jool Menu**: Pack-a-Punch never loads a weapon the map did not prepare (crash)
 - The launcher's **update check** now recognises the GitHub release tags
 
+### Launcher
+- **Settings reorganised**: the renderer, the Vulkan driver and frame generation are now in **Graphics**; sight and scope zoom and full speed strafing in **Controls** (Movement and aiming); **Game** keeps the game files, your name, the field of view and the mods
+
 ### For testers
 - `T5_VK_CAPTURE=<seconds>` in Environment variables saves one frame's passes and draw list in the logs (under DXVK too), to compare renderers when something looks different
 - The log has a **GPU busy** line every 10 seconds (Adreno), the same measure under every renderer

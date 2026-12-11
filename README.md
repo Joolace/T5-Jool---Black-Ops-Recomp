@@ -76,7 +76,7 @@ Other devices may work but have not been tested yet: reports are welcome.
 2. Download the latest APK from [Releases](https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases) and install it:
    - `T5Jool-vX-arm64-v8.2.apk`: **recommended**, optimized for Snapdragon 845 and newer
    - `T5Jool-vX-arm64.apk`: generic ARMv8.0, for older 64-bit devices (Cortex-A53/A73, Snapdragon 835 and earlier)
-3. **Install a Turnip driver** (recommended on Adreno): the first time you press Play the launcher offers to download one. Pick a driver from Mr Purple or StevenMXZ and it is installed automatically. You can change it later in Settings > Game, or import your own `.zip`. Or choose **Try system driver** to use the stock Qualcomm driver.
+3. **Install a Turnip driver** (recommended on Adreno): the first time you press Play the launcher offers to download one. Pick a driver from Mr Purple or StevenMXZ and it is installed automatically. You can change it later in Settings > Graphics, or import your own `.zip`. Or choose **Try system driver** to use the stock Qualcomm driver.
 4. In Settings > Game choose the game folder.
 5. Tap **Zombies** or **Multiplayer**. The first start converts the game's zones once to the 64-bit format (a few minutes, with a progress bar).
 

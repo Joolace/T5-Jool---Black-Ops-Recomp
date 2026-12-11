@@ -502,11 +502,11 @@ public class LauncherActivity extends Activity {
                 if (r > bestRound) { bestRound = r; best = mapTitle(m[0]); }
             }
             right.addView(infoCard(0, "STATS", duration(stats.playSeconds) + " played · " + stats.kills + " kills"
-                + (best != null ? "\nBest round " + bestRound + " · " + best : ""), INFO_BLUE, v -> openSettings(6)), infoLp());
+                + (best != null ? "\nBest round " + bestRound + " · " + best : ""), INFO_BLUE, v -> openSettings(5)), infoLp());
         }
         int achievements = achievementCount();
         right.addView(infoCard(0, "ACHIEVEMENTS", achievements == 0 ? "None yet: they unlock as you play"
-            : achievements + " unlocked", WARN_AMBER, v -> openSettings(6)), infoLp());
+            : achievements + " unlocked", WARN_AMBER, v -> openSettings(5)), infoLp());
         String latest = updatePrefs().getString("latestTag", "0");
         boolean updateReady = compareVersions(latest, versionName()) > 0;
         right.addView(infoCard(0, updateReady ? "UPDATE AVAILABLE" : "VERSION",
@@ -876,10 +876,10 @@ public class LauncherActivity extends Activity {
     private int mCategory;
     private int mFocusCategory = -1; // dopo aver cambiato categoria il fuoco resta sul suo pulsante
 
-    private static final String[] CATEGORIES = { "Game", "Graphics", "Frame generation", "Controls", "Touch and gyro",
+    private static final String[] CATEGORIES = { "Game", "Graphics", "Controls", "Touch and gyro",
         "Advanced", "Stats and achievements", "Help and about" };
-    private static final String[] CATEGORY_HINTS = { "Game files, name, driver", "Resolution, quality, FPS",
-        "Lossless Scaling", "Controller and vibration", "On-screen buttons, gyro", "Logs, command line", "Play time, best rounds, unlocked", "Bugs, updates, info" };
+    private static final String[] CATEGORY_HINTS = { "Game files, name, mods", "Renderer, driver, quality, FPS",
+        "Controller, aiming, vibration", "On-screen buttons, gyro", "Logs, command line", "Play time, best rounds, unlocked", "Bugs, updates, info" };
 
     private void showSettings() {
         mInSettings = true;
@@ -1277,11 +1277,10 @@ public class LauncherActivity extends Activity {
         switch (mCategory) {
             case 0: buildGame(); break;
             case 1: buildGraphics(); break;
-            case 2: buildFrameGen(); break;
-            case 3: buildControls(); break;
-            case 4: buildTouch(); break;
-            case 5: buildAdvanced(); break;
-            case 6: buildAchievements(); break;
+            case 2: buildControls(); break;
+            case 3: buildTouch(); break;
+            case 4: buildAdvanced(); break;
+            case 5: buildAchievements(); break;
             default: buildAbout(); break;
         }
     }
@@ -1315,6 +1314,9 @@ public class LauncherActivity extends Activity {
         section("PLAYER");
         textField("Player name", "Shown to the other players in co-op", mSettings.playerName, "Player", false,
             v -> mSettings.playerName = v.trim());
+        section("VIEW");
+        slider("Field of view", "Wider view in game. At 65 the game's own setting is used", 65, 120, mSettings.fov, "\u00b0",
+            v -> mSettings.fov = v);
         section("MODS", "Community mods and custom maps made with the Black Ops mod tools");
         card("Install a mod or custom map", "From a .zip you downloaded, its .ff files or an extracted folder",
             "Pick", chevron(), v -> pickModSource());
@@ -1356,20 +1358,13 @@ public class LauncherActivity extends Activity {
                 choice("Mod", "The game starts with this mod. To play a mod online everyone needs the same one", labels, sel,
                     which -> mSettings.mod = which == 0 ? "" : mods.get(which - 1));
         }
-        section("VIEW");
-        slider("Field of view", "Wider view in game. At 65 the game's own setting is used", 65, 120, mSettings.fov, "\u00b0",
-            v -> mSettings.fov = v);
-        slider("Sight zoom", "Zoom when aiming with sights (iron sights, red dot). 100% is each weapon's own zoom, lower zooms less. Also in the game's options", 50, 150,
-            mSettings.sightZoom, "%", v -> mSettings.sightZoom = v);
-        slider("Scope zoom", "Zoom when aiming with scopes (snipers). 100% is each weapon's own zoom. Also in the game's options", 50, 150,
-            mSettings.scopeZoom, "%", v -> mSettings.scopeZoom = v);
-        toggle("Full speed strafing and backwards", "The game slows moving sideways (80%) and backwards (70%), on PC too. "
-            + "On: full speed in every direction, in your own games and for everyone when you host", mSettings.fullSpeed,
-            v -> mSettings.fullSpeed = v != 0);
 
+    }
+
+    private void buildGraphics() {
         section("RENDERER", "Vulkan through DXVK is the default. OpenGL ES is experimental: try it on GPUs whose Vulkan driver cannot run the game. Vulkan native is a test build of a renderer of our own");
         choice("Renderer", "Graphics API the game draws with", T5Settings.RENDERER_LABELS, mSettings.renderer,
-            which -> mSettings.renderer = which);
+            which -> { mSettings.renderer = which; showSettings(); });   // the upscaler and overlay rows below depend on it
         section("GRAPHICS DRIVER", "Turnip (Mesa) is usually faster and more compatible than the system driver on Adreno");
         choice("Vulkan driver", "Driver used by the game", driverLabels(), driverIndex(), which -> {
             List<String> names = driverNames();
@@ -1382,9 +1377,7 @@ public class LauncherActivity extends Activity {
         card("Import a driver", "A Turnip / Adreno driver .zip with meta.json", null, chevron(), v -> importDriver());
         if (!mSettings.driver.isEmpty())
             card("Delete selected driver", null, mSettings.driver, chevron(), v -> deleteDriver());
-    }
 
-    private void buildGraphics() {
         section("QUICK PRESETS", "One tap sets resolution, quality, FPS limit and antialiasing. You can fine-tune below");
         for (int i = 0; i < PRESET_LABELS.length; ++i) {
             final int p = i;
@@ -1445,20 +1438,6 @@ public class LauncherActivity extends Activity {
             indexOf(T5Settings.FPS_VALUES, mSettings.fps), which -> mSettings.fps = T5Settings.FPS_VALUES[which]);
         toggle("V-Sync", "Off = less input lag (the FPS limit still applies)", mSettings.vsync, v -> mSettings.vsync = v != 0);
 
-        section("ON-SCREEN INFO");
-        toggle("Show FPS", "Frame counter at the top left", mSettings.showFps, v -> mSettings.showFps = v != 0);
-        toggle(mSettings.renderer == 0 ? "DXVK overlay" : "Graphics overlay",
-            mSettings.renderer == 1 ? "FPS, frame times, GPU time and driver (memory and the rest are Vulkan only)"
-            : mSettings.renderer == 2 ? "CPU, GPU, RAM and FPS in one line, frame times, GPU and driver"
-                                    : "Detailed graphics stats (GPU load, frame times...)", mSettings.dxvkHud,
-            v -> { mSettings.dxvkHud = v != 0; showSettings(); });
-        if (mSettings.dxvkHud) {
-            hudItemsCard();
-            choice("Overlay size", null, T5Settings.HUD_SCALE_LABELS, mSettings.dxvkHudScale, which -> mSettings.dxvkHudScale = which);
-        }
-    }
-
-    private void buildFrameGen() {
         section("LOSSLESS SCALING FRAME GENERATION", "Experimental. Adds generated frames between the real ones");
         note("Smoother motion with a little more input lag. It also uses the GPU, so the real frame rate can drop a bit: "
             + "it works best when the game already reaches its FPS limit. You need your own copy of Lossless Scaling "
@@ -1483,6 +1462,18 @@ public class LauncherActivity extends Activity {
                     v -> mSettings.lsfgPerformance = v != 0);
             }
         }
+
+        section("ON-SCREEN INFO");
+        toggle("Show FPS", "Frame counter at the top left", mSettings.showFps, v -> mSettings.showFps = v != 0);
+        toggle(mSettings.renderer == 0 ? "DXVK overlay" : "Graphics overlay",
+            mSettings.renderer == 1 ? "FPS, frame times, GPU time and driver (memory and the rest are Vulkan only)"
+            : mSettings.renderer == 2 ? "CPU, GPU, RAM and FPS in one line, frame times, GPU and driver"
+                                    : "Detailed graphics stats (GPU load, frame times...)", mSettings.dxvkHud,
+            v -> { mSettings.dxvkHud = v != 0; showSettings(); });
+        if (mSettings.dxvkHud) {
+            hudItemsCard();
+            choice("Overlay size", null, T5Settings.HUD_SCALE_LABELS, mSettings.dxvkHudScale, which -> mSettings.dxvkHudScale = which);
+        }
     }
 
     private void buildControls() {
@@ -1496,6 +1487,14 @@ public class LauncherActivity extends Activity {
             (defaultMap ? "Default" : "Custom") + " · " + T5Settings.PAD_PROFILES[mSettings.padProfile], chevron(), v -> showMapping());
         toggle("Swap sticks", "Left-handed: move with the right stick, look with the left", mSettings.padSwap,
             v -> mSettings.padSwap = v != 0);
+        section("MOVEMENT AND AIMING");
+        slider("Sight zoom", "Zoom when aiming with sights (iron sights, red dot). 100% is each weapon's own zoom, lower zooms less. Also in the game's options", 50, 150,
+            mSettings.sightZoom, "%", v -> mSettings.sightZoom = v);
+        slider("Scope zoom", "Zoom when aiming with scopes (snipers). 100% is each weapon's own zoom. Also in the game's options", 50, 150,
+            mSettings.scopeZoom, "%", v -> mSettings.scopeZoom = v);
+        toggle("Full speed strafing and backwards", "The game slows moving sideways (80%) and backwards (70%), on PC too. "
+            + "On: full speed in every direction, in your own games and for everyone when you host", mSettings.fullSpeed,
+            v -> mSettings.fullSpeed = v != 0);
         section("VIBRATION");
         toggle("Vibration", "Controller rumble, or the device's motor without a controller", mSettings.rumble,
             v -> mSettings.rumble = v != 0);
@@ -2218,7 +2217,7 @@ public class LauncherActivity extends Activity {
             return "Storage access not granted (Settings > Storage access)";
         File game = new File(mSettings.gameDir);
         if (!game.isDirectory())
-            return "Game folder not found (Settings > Game folder)";
+            return "Game folder not found (Settings > Game > Game folder)";
         if (!new File(game, "zone").isDirectory() || !new File(game, "main").isDirectory())
             return "The game folder needs main/ and zone/ from Black Ops (PC)";
         return null;
