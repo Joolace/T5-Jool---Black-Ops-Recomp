@@ -104,6 +104,22 @@ for cls, body in classes:
             pre += ['releaseGpuQueries();']
         if method.startswith('Draw'):
             pre += ['if (collectDrawCalls) ++drawCalls;']
+        # T5Jool: the DXVK draw list (dxcap in d3d9_bridge.cpp, T5_VK_CAPTURE), to compare with native Vulkan's.
+        if cls == 'IDirect3DDevice9':
+            if method.startswith('Draw'):
+                pre += ['if (dxcapOn()) dxcapDraw();']
+            elif method in ('SetVertexShader', 'SetPixelShader'):
+                pre += [f'if (dxcapArmed()) dxcapSetShader({1 if method == "SetPixelShader" else 0}, shader);']
+            elif method == 'SetTexture':
+                pre += ['if (dxcapArmed()) dxcapSetTexture(stage, unwrap<::IDirect3DBaseTexture9>(texture));']
+            elif method == 'SetVertexDeclaration':
+                pre += ['if (dxcapArmed()) dxcapSetDecl(unwrap<::IDirect3DVertexDeclaration9>(decl));']
+            elif method == 'SetRenderTarget':
+                pre += ['if (dxcapArmed() && renderTargetIndex == 0) dxcapSetTarget(unwrap<::IDirect3DSurface9>(renderTarget));']
+            elif method in ('CreateVertexShader', 'CreatePixelShader'):
+                post += ['if (SUCCEEDED(result) && shader && *shader) dxcapShaderCreated(*shader, function);']
+        if method == 'Present' and cls in ('IDirect3DDevice9', 'IDirect3DSwapChain9'):
+            pre += ['dxcapPresent();']
         if method == 'Present':
             pre += ['const uint64_t presentStart = NxProf_Enabled() ? armGetSystemTick() : 0;']
             post += ['onPresent(result, presentStart);']

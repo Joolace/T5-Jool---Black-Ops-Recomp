@@ -11,11 +11,14 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <string>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "nx_renderer_build.h"
 #include "../nx_install.h"
 #include "horizon_threads.h"
+#include "../nx_d3d9_shader.h"
+char *NX_TranslateD3D9ShaderVk(const DWORD *tokens, NxShaderInfo *info) __attribute__((weak));
 #include "d3d9_macro_capture.inc"
 
 // Preserve the engine's Win32 tag names for C++ linkage.
@@ -265,6 +268,166 @@ IDirect3D9* Direct3DCreate9(UINT sdkVersion) {
 int D3DPERF_BeginEvent(D3DCOLOR color, const wchar_t* name) { return t5ownActive() ? 0 : ::D3DPERF_BeginEvent(color,name); }
 int D3DPERF_EndEvent() { return t5ownActive() ? 0 : ::D3DPERF_EndEvent(); }
 void D3DPERF_SetMarker(D3DCOLOR color, const wchar_t* name) { if (!t5ownActive()) ::D3DPERF_SetMarker(color,name); }
+
+
+// T5Jool: the DXVK draw list. With T5_VK_CAPTURE=<seconds> the native Vulkan renderer writes cap-draws.txt, one
+// line per draw of a frame; under DXVK the same variable writes cap-draws-dxvk.txt from here, for the frame that
+// many seconds after the first present, in the same terms: every shader named by the hash of its native-Vulkan
+// translation (so the two lists match line for line where the game drew the same thing), the texture in each
+// sampler, the vertex declaration. Off (one check of a bool) without the variable.
+extern "C" const char *T5_LogsDir(void) __attribute__((weak));
+
+struct DxCap {
+    bool armed = false;
+    int state = 0;                  // 0 waiting, 1 recording this frame, 2 done
+    uint64_t startTick = 0, waitTicks = 0;
+    std::mutex lock;
+    std::unordered_map<const void *, std::vector<DWORD>> code;   // facade shader -> its tokens
+    std::unordered_map<const void *, uint64_t> hash;             // facade shader -> translation hash
+    const void *shader[2] = { nullptr, nullptr };
+    ::IDirect3DBaseTexture9 *tex[20] = {};
+    ::IDirect3DVertexDeclaration9 *decl = nullptr;
+    ::IDirect3DSurface9 *target = nullptr;
+    unsigned pass = 0, draw = 0;
+    std::string out;
+};
+DxCap &dxcap() { static DxCap *c = new DxCap; return *c; }
+
+bool dxcapArmed() {
+    static const int armed = [] {
+        const char *e = std::getenv("T5_VK_CAPTURE");
+        if (!e || t5ownActive()) return 0;
+        DxCap &c = dxcap();
+        c.armed = true;
+        c.waitTicks = (uint64_t)(atof(e) * (double)armGetSystemTickFreq());
+        return 1;
+    }();
+    return armed != 0;
+}
+inline bool dxcapOn() { return dxcapArmed() && dxcap().state == 1; }
+
+uint64_t dxcapFnv(const char *p) {
+    uint64_t h = 1469598103934665603ull;
+    for (; *p; ++p) h = (h ^ (unsigned char)*p) * 1099511628211ull;
+    return h;
+}
+
+void dxcapShaderCreated(const void *shader, const DWORD *tokens) {
+    if (!dxcapArmed() || !tokens) return;
+    size_t n = 1;
+    while (n < 65536 && tokens[n] != 0x0000FFFFu) {
+        const DWORD t = tokens[n];
+        if ((t & 0xFFFF) == 0xFFFE) n += 1 + ((t >> 16) & 0x7FFF);   // comment block
+        else ++n;
+    }
+    std::lock_guard<std::mutex> g(dxcap().lock);
+    dxcap().code[shader].assign(tokens, tokens + n + 1);
+}
+
+uint64_t dxcapHash(const void *shader) {
+    DxCap &c = dxcap();
+    if (!shader) return 0;
+    auto h = c.hash.find(shader);
+    if (h != c.hash.end()) return h->second;
+    uint64_t v = 0;
+    auto it = c.code.find(shader);
+    if (it != c.code.end() && NX_TranslateD3D9ShaderVk) {
+        NxShaderInfo info;
+        if (char *glsl = NX_TranslateD3D9ShaderVk(it->second.data(), &info)) {
+            v = dxcapFnv(glsl);
+            free(glsl);
+        }
+    }
+    c.hash[shader] = v;
+    return v;
+}
+
+void dxcapSetShader(int stage, const void *shader) { dxcap().shader[stage] = shader; }
+void dxcapSetTexture(DWORD stage, ::IDirect3DBaseTexture9 *t) {
+    unsigned slot = stage < 16 ? stage : stage >= 257 && stage < 261
+                  ? 16 + (stage - 257) : 99;   // D3DVERTEXTEXTURESAMPLER0 = 257
+    if (slot < 20) dxcap().tex[slot] = t;
+}
+void dxcapSetDecl(::IDirect3DVertexDeclaration9 *d) { dxcap().decl = d; }
+void dxcapSetTarget(::IDirect3DSurface9 *s) {
+    DxCap &c = dxcap();
+    if (s != c.target) {
+        c.target = s;
+        ++c.pass;
+        c.draw = 0;
+        if (s) {
+            ::D3DSURFACE_DESC d;
+            if (SUCCEEDED(s->GetDesc(&d))) {
+                char b[96];
+                std::snprintf(b, sizeof(b), "-- target %ux%u format %u\n", d.Width, d.Height, (unsigned)d.Format);
+                c.out += b;
+            }
+        }
+    }
+}
+
+void dxcapDraw() {
+    DxCap &c = dxcap();
+    if (c.out.size() > (4u << 20)) return;
+    std::lock_guard<std::mutex> g(c.lock);
+    char b[256];
+    std::snprintf(b, sizeof(b), "pass %u draw %u: %016llx/%016llx", c.pass, ++c.draw,
+                  (unsigned long long)dxcapHash(c.shader[0]), (unsigned long long)dxcapHash(c.shader[1]));
+    std::string o = b;
+    for (unsigned slot = 0; slot < 20; ++slot) {
+        ::IDirect3DBaseTexture9 *t = c.tex[slot];
+        if (!t) continue;
+        const ::D3DRESOURCETYPE type = t->GetType();
+        unsigned w = 0, h = 0, d = 1, fmt = 0;
+        if (type == ::D3DRTYPE_TEXTURE) {
+            ::D3DSURFACE_DESC s;
+            if (SUCCEEDED(static_cast<::IDirect3DTexture9 *>(t)->GetLevelDesc(0, &s))) { w = s.Width; h = s.Height; fmt = s.Format; }
+        } else if (type == ::D3DRTYPE_CUBETEXTURE) {
+            ::D3DSURFACE_DESC s;
+            if (SUCCEEDED(static_cast<::IDirect3DCubeTexture9 *>(t)->GetLevelDesc(0, &s))) { w = s.Width; h = s.Height; fmt = s.Format; }
+        } else if (type == ::D3DRTYPE_VOLUMETEXTURE) {
+            ::D3DVOLUME_DESC s;
+            if (SUCCEEDED(static_cast<::IDirect3DVolumeTexture9 *>(t)->GetLevelDesc(0, &s))) { w = s.Width; h = s.Height; d = s.Depth; fmt = s.Format; }
+        }
+        std::snprintf(b, sizeof(b), " | s%u %ux%ux%u d3dfmt%u%s", slot, w, h, d, fmt,
+                      type == ::D3DRTYPE_VOLUMETEXTURE ? " vol" : type == ::D3DRTYPE_CUBETEXTURE ? " cube" : "");
+        o += b;
+    }
+    o += "\n   decl:";
+    if (c.decl) {
+        ::D3DVERTEXELEMENT9 el[64];
+        UINT n = 64;
+        if (SUCCEEDED(c.decl->GetDeclaration(el, &n)))
+            for (UINT i = 0; i < n && el[i].Stream != 0xFF; ++i) {
+                std::snprintf(b, sizeof(b), " [st%u+%u t%u u%u.%u]", el[i].Stream, el[i].Offset, el[i].Type,
+                              el[i].Usage, el[i].UsageIndex);
+                o += b;
+            }
+    }
+    c.out += o + "\n";
+}
+
+void dxcapPresent() {
+    if (!dxcapArmed()) return;
+    DxCap &c = dxcap();
+    const uint64_t now = armGetSystemTick();
+    if (c.state == 0) {
+        if (!c.startTick) c.startTick = now;
+        if (now - c.startTick >= c.waitTicks) { c.state = 1; c.pass = 0; c.draw = 0; c.target = nullptr; }
+        return;
+    }
+    if (c.state == 1) {
+        c.state = 2;
+        char path[700];
+        std::snprintf(path, sizeof(path), "%s/cap-draws-dxvk.txt", T5_LogsDir ? T5_LogsDir() : ".");
+        if (FILE *f = std::fopen(path, "w")) {
+            std::fwrite(c.out.data(), 1, c.out.size(), f);
+            std::fclose(f);
+        }
+        std::fprintf(stderr, "[nx-dxvk] draw list of one frame written to %s\n", path);
+        c.out.clear();
+    }
+}
 
 #include "d3d9_forwarders.inc"
 } // namespace kisak_d3d9
