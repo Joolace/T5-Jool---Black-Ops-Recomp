@@ -3881,6 +3881,48 @@ HRESULT IDirect3DDevice9::GetViewport(D3DVIEWPORT9 *vp)
     return D3D_OK;
 }
 // RESZ: the depth surface in use copied into the INTZ texture at stage 0 (R_ResolveIntZ_PC).
+// RESZ: copy the depth buffer into the INTZ texture the game samples for soft particles and
+// fog. Only the depth aspect is copied (nothing reads the stencil). A straight depth-to-depth
+// image copy left the INTZ texture unusable on Adreno (the fog in Der Riese vanished while
+// T5_VK_INTZ=0 showed it), so by default the depth goes through a buffer, which drivers do
+// as a plain linear copy. T5_VK_RESZ=image keeps the direct copy.
+static VkBuffer s_reszBuf;
+static VkDeviceMemory s_reszMem;
+static VkDeviceSize s_reszSize;
+
+static bool nxVkReszBuffer(VkDeviceSize size)
+{
+    if (s_reszBuf && s_reszSize >= size)
+        return true;
+    if (s_reszBuf) {
+        vkDeviceWaitIdle(s_dev);
+        vkDestroyBuffer(s_dev, s_reszBuf, nullptr);
+        vkFreeMemory(s_dev, s_reszMem, nullptr);
+        s_reszBuf = VK_NULL_HANDLE;
+        s_reszMem = VK_NULL_HANDLE;
+    }
+    VkBufferCreateInfo bi = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+    bi.size = size;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(s_dev, &bi, nullptr, &s_reszBuf) != VK_SUCCESS)
+        return false;
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(s_dev, s_reszBuf, &req);
+    VkMemoryAllocateInfo ai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = nxVkMemType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+    if (ai.memoryTypeIndex == ~0u || vkAllocateMemory(s_dev, &ai, nullptr, &s_reszMem) != VK_SUCCESS) {
+        vkDestroyBuffer(s_dev, s_reszBuf, nullptr);
+        s_reszBuf = VK_NULL_HANDLE;
+        return false;
+    }
+    vkBindBufferMemory(s_dev, s_reszBuf, s_reszMem, 0);
+    s_reszSize = size;
+    s_bytesBuffers += req.size;
+    return true;
+}
+
 static void nxVkResolveDepth(void)
 {
     NxVkTexture *dst = s_tex[0];
@@ -3890,19 +3932,53 @@ static void nxVkResolveDepth(void)
         return;
     nxVkEndPass();
     NxVkTexture *a = src->owner;
+    const uint32_t w = std::min(src->width, dst->width), h = std::min(src->height, dst->height);
+    static int s_mode = -1;   // 0 image copy, 1 through a buffer
+    if (s_mode < 0) {
+        const char *e = getenv("T5_VK_RESZ");
+        s_mode = e && !strcmp(e, "image") ? 0 : 1;
+    }
+    bool viaBuffer = s_mode == 1 && nxVkReszBuffer((VkDeviceSize)w * h * 4);
     nxVkTransition(a, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     nxVkTransition(dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkImageCopy c = {};
-    c.srcSubresource = { nxVkAspect(a), src->level, src->face, 1 };
-    c.dstSubresource = { nxVkAspect(dst), 0, 0, 1 };
-    c.extent = { std::min(src->width, dst->width), std::min(src->height, dst->height), 1 };
-    vkCmdCopyImage(nxVkCmd(), a->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->image,
-                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    VkCommandBuffer cb = nxVkCmd();
+    if (viaBuffer) {
+        VkBufferImageCopy r = {};
+        r.imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, src->level, src->face, 1 };
+        r.imageExtent = { w, h, 1 };
+        VkBufferMemoryBarrier war = { VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER };   // last frame's read
+        war.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        war.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        war.srcQueueFamilyIndex = war.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        war.buffer = s_reszBuf;
+        war.size = VK_WHOLE_SIZE;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                             0, nullptr, 1, &war, 0, nullptr);
+        vkCmdCopyImageToBuffer(cb, a->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s_reszBuf, 1, &r);
+        VkBufferMemoryBarrier bb = { VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER };
+        bb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        bb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        bb.srcQueueFamilyIndex = bb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        bb.buffer = s_reszBuf;
+        bb.size = VK_WHOLE_SIZE;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                             0, nullptr, 1, &bb, 0, nullptr);
+        r.imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
+        vkCmdCopyBufferToImage(cb, s_reszBuf, dst->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+    } else {
+        VkImageCopy c = {};
+        c.srcSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, src->level, src->face, 1 };
+        c.dstSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
+        c.extent = { w, h, 1 };
+        vkCmdCopyImage(cb, a->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    }
     a->lastUse = dst->lastUse = s_serial;
     static bool s_said;
     if (!s_said) {
         s_said = true;
-        VKLOG("RESZ: the depth buffer copied into the INTZ floatz (%ux%u)\n", c.extent.width, c.extent.height);
+        VKLOG("RESZ: the depth buffer copied into the INTZ floatz (%ux%u, %s)\n", w, h,
+              viaBuffer ? "through a buffer" : "image copy");
     }
 }
 
