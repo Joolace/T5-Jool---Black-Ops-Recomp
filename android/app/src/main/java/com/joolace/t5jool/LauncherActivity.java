@@ -1459,7 +1459,7 @@ public class LauncherActivity extends Activity {
         toggle("Show FPS", "Frame counter at the top left", mSettings.showFps, v -> mSettings.showFps = v != 0);
         toggle(mSettings.renderer == 0 ? "DXVK overlay" : "Graphics overlay",
             mSettings.renderer == 1 ? "FPS, frame times, GPU time and driver (memory and the rest are Vulkan only)"
-            : mSettings.renderer == 2 ? "FPS, frame times, GPU time, draws and render passes, driver"
+            : mSettings.renderer == 2 ? "CPU, GPU, RAM and FPS in one line, frame times, GPU and driver"
                                     : "Detailed graphics stats (GPU load, frame times...)", mSettings.dxvkHud,
             v -> { mSettings.dxvkHud = v != 0; showSettings(); });
         if (mSettings.dxvkHud) {

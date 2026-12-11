@@ -1,5 +1,46 @@
 # Changelog
 
+## v0.21-alpha
+*December 2026*
+
+> A new **native Vulkan renderer** (experimental), a smoother OpenGL ES renderer, glow and blur in the right place again, fog and soft particles on Vulkan, no more freeze when leaving a custom map, and a few Campaign and Jool Menu fixes.
+
+### New: native Vulkan renderer (experimental)
+- Settings > Graphics > Renderer > **Vulkan native (test)**: the game draws through Vulkan directly, without DXVK in between. On recent Adreno GPUs it holds **120 fps** in Zombies
+- Shaders and pipelines are built on background threads, so the **start of a game no longer stutters** while they are made (the first run of a map may show an object a moment late instead of freezing)
+- **Performance overlay** like DXVK's (Settings > Graphics > **Graphics overlay**): CPU, GPU, RAM and FPS, the GPU and driver, and a frame-time graph
+- It is new: if something looks wrong, compare with DXVK and send your logs
+
+### OpenGL ES
+- **Smoother**: the renderer now runs on its own thread, on the fast cores
+- **Dark maps fixed**: hardware shadow maps are read as Direct3D 9 reads them
+- **Glow, blur and depth of field fixed**: they were drawn shifted and smeared
+- Shaders are compiled on the driver's threads where the driver supports it, and cached on disk: the lag at the start of a game happens only on the first run after an update
+
+### Graphics (OpenGL ES and Vulkan native)
+- **Bloom in the right place**: every full-screen pass moved the image by one pixel, so the glow drifted away from lights (menu lamps, the red pistol in Zombies)
+- **Fog and light shafts** on Vulkan native (Der Riese): soft particles read the scene depth correctly
+- **Shadows**: a new **Shadows** setting (Auto / Off / Low / Full) in the launcher
+
+### Fixes
+- **Freeze when leaving a custom map** with mod weapons (DarkColorTower and others)
+- **Crash with the network logging pad combo**
+- **Campaign**: automatic turrets with no turret type now aim at enemies
+- **Jool Menu**: Pack-a-Punch never loads a weapon the map did not prepare (crash)
+- The launcher's **update check** now recognises the GitHub release tags
+
+### For testers
+- `T5_VK_CAPTURE=<seconds>` in Environment variables saves one frame's passes and draw list in the logs (under DXVK too), to compare renderers when something looks different
+- The log has a **GPU busy** line every 10 seconds (Adreno), the same measure under every renderer
+
+### Known issues
+- **First-person arms in shade** (OpenGL ES and Vulkan native): they turn dark or lit all at once, where DXVK shows the shadow edge crossing them
+- **Vulkan native** uses a little more GPU than DXVK on the same scene
+- **Campaign black screen after the intro** reported on an Adreno 642L with Turnip and frame generation (LSFG) on: if it happens, turn off frame generation and send your logs
+- After a death the game sometimes **does not reload the checkpoint by itself**: open the pause menu and choose Restart from checkpoint
+- **Split-screen** is experimental: Zombies only, heavy on weak devices
+- **Weak GPUs** (Adreno 610, Mali-G52, PowerVR): heavy maps stay slow; DXVK and Vulkan native need a Vulkan 1.3 driver, otherwise use OpenGL ES
+
 ## v0.20-alpha
 *December 2026*
 

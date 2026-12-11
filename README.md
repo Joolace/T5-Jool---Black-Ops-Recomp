@@ -7,7 +7,7 @@
 A native 64-bit port of Black Ops (Campaign, Zombies and Multiplayer) for Linux and Android</p>
 
 <p align="center">
-  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.20--alpha-e2242a?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/Joolace/T5-Jool---Black-Ops-Recomp/releases"><img src="https://img.shields.io/badge/download-v0.21--alpha-e2242a?style=for-the-badge" alt="Download"></a>
   <a href="https://discord.gg/rcMeKZcShx"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge" alt="Discord"></a>
   <a href="https://joolace.github.io/T5Jool/"><img src="https://img.shields.io/badge/website-visit-111114?style=for-the-badge" alt="Website"></a>
 </p>
@@ -122,11 +122,13 @@ installer must be extracted first (on a PC, or with 7-Zip), then their `mods/<na
 
 ## What's new
 
-See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.20-alpha**:
-- **Jool Menu Zombies page**: perks, go to a round, power-ups, Pack-a-Punch
-- **Split-screen on custom maps**
-- **Mod weapons work** (Kowloon and others): no more empty "default weapon"
-- Fixes: freeze after loading a checkpoint, full speed movement, accidental Jool Menu opening, WMD crash, short player names, Home button, Vulkan 1.1 GPUs offered OpenGL ES
+See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.21-alpha**:
+- **Native Vulkan renderer** (experimental): no DXVK in between, 120 fps in Zombies on recent Adreno GPUs, its own performance overlay
+- **Smoother OpenGL ES**: its own thread, dark maps and glow/blur fixed
+- **Bloom in the right place** and **fog on Vulkan native**
+- Fixes: freeze when leaving a custom map, network logging crash, Campaign turrets, Pack-a-Punch crash, update check
+
+**v0.20-alpha**: Jool Menu Zombies page, split-screen on custom maps, mod weapons in zones, checkpoint freeze fix.
 
 **v0.19-alpha**: Split-screen Zombies, DualShock 4 and DualSense, much bigger mods, whole-weapon camos, redesigned Jool Menu, Model detail.
 
@@ -223,6 +225,7 @@ In the launcher use **Report a bug** (home screen) or Settings > Help and about 
 - [x] Campaign saves to disk, Zombies LAN, Jool Menu, sight/scope zoom, mod installer (v0.18)
 - [x] Split-screen Zombies, PlayStation controllers, bigger mods, whole-weapon camos, Model detail (v0.19)
 - [x] Jool Menu Zombies page, split-screen on custom maps, mod weapons in zones, checkpoint freeze fix (v0.20)
+- [x] Native Vulkan renderer (experimental), smoother OpenGL ES, bloom and fog fixes (v0.21)
 - [ ] Textures converted for OpenGL ES (faster big maps on weak GPUs)
 - [ ] v0.8 features on the new engine: solo saves, Zombies co-op online
 
