@@ -1111,11 +1111,100 @@ static void nxVkCapInit(void)
             s_capAtMs = atof(e) * 1000.0;
 }
 
-static void nxVkCapDraw(void)
+static std::string s_capDrawLog;   // one line per draw of the captured frame: shaders, textures, vertex layout
+
+static float nxVkHalf(uint16_t h);
+static NxVkTexture *s_dummy2d, *s_dummyCube, *s_dummy3d;
+
+// One vertex element as text, read from the stream's mapped memory.
+static void nxVkCapElement(std::string &o, const uint8_t *p, BYTE type)
+{
+    char b[160];
+    b[0] = 0;
+    switch (type) {
+    case D3DDECLTYPE_FLOAT1: case D3DDECLTYPE_FLOAT2: case D3DDECLTYPE_FLOAT3: case D3DDECLTYPE_FLOAT4: {
+        const float *f = (const float *)p;
+        const int n = type - D3DDECLTYPE_FLOAT1 + 1;
+        snprintf(b, sizeof(b), "(%g %g %g %g)", f[0], n > 1 ? f[1] : 0.f, n > 2 ? f[2] : 0.f, n > 3 ? f[3] : 1.f);
+        break;
+    }
+    case D3DDECLTYPE_FLOAT16_2: case D3DDECLTYPE_FLOAT16_4: {
+        const uint16_t *h = (const uint16_t *)p;
+        const bool four = type == D3DDECLTYPE_FLOAT16_4;
+        snprintf(b, sizeof(b), "(h %g %g %g %g)", nxVkHalf(h[0]), nxVkHalf(h[1]), four ? nxVkHalf(h[2]) : 0.f,
+                 four ? nxVkHalf(h[3]) : 1.f);
+        break;
+    }
+    case D3DDECLTYPE_SHORT2: case D3DDECLTYPE_SHORT2N: case D3DDECLTYPE_USHORT2N:
+    case D3DDECLTYPE_SHORT4: case D3DDECLTYPE_SHORT4N: case D3DDECLTYPE_USHORT4N: {
+        const int16_t *h = (const int16_t *)p;
+        const bool four = type == D3DDECLTYPE_SHORT4 || type == D3DDECLTYPE_SHORT4N || type == D3DDECLTYPE_USHORT4N;
+        snprintf(b, sizeof(b), "(s %d %d %d %d)", h[0], h[1], four ? h[2] : 0, four ? h[3] : 0);
+        break;
+    }
+    default:
+        snprintf(b, sizeof(b), "(x %02x %02x %02x %02x)", p[0], p[1], p[2], p[3]);
+        break;
+    }
+    o += b;
+}
+
+static void nxVkCapDraw(NxVkTexture **use, unsigned mask)
 {
     if (s_capState != 1)
         return;
     ++s_capDraws;
+    if (s_capDrawLog.size() < (4u << 20)) {
+        char b[256];
+        snprintf(b, sizeof(b), "pass %zu draw %u: %016llx/%016llx", s_capPasses.size(), s_capDraws,
+                 (unsigned long long)s_vs->hash, (unsigned long long)s_ps->hash);
+        std::string o = b;
+        for (unsigned slot = 0; slot < NXVK_SAMPLERS + NXVK_VS_SAMPLERS; ++slot) {
+            if (!(mask & (1u << slot)))
+                continue;
+            NxVkTexture *t = use[slot];
+            const char *what = t == s_dummy2d || t == s_dummyCube || t == s_dummy3d ? " DUMMY"
+                             : t->vf.intz ? " intz" : t->vf.depth ? " depth" : "";
+            snprintf(b, sizeof(b), " | s%u %ux%ux%u fmt%d%s%s", slot, t->width, t->height, t->depth, (int)t->vf.fmt,
+                     t->rtype == D3DRTYPE_VOLUMETEXTURE ? " vol" : t->faces == 6 ? " cube" : "", what);
+            o += b;
+            if (slot < NXVK_SAMPLERS && s_tex[slot] && s_tex[slot] != t) {
+                NxVkTexture *e = s_tex[slot];
+                snprintf(b, sizeof(b), " (engine bound %ux%ux%u%s)", e->width, e->height, e->depth,
+                         e->rtype == D3DRTYPE_VOLUMETEXTURE ? " vol" : e->faces == 6 ? " cube" : "");
+                o += b;
+            }
+        }
+        o += "\n   decl:";
+        for (UINT i = 0; i < s_decl->count; ++i) {
+            const D3DVERTEXELEMENT9 &e = s_decl->el[i];
+            snprintf(b, sizeof(b), " [st%u+%u t%u u%u.%u]", e.Stream, e.Offset, e.Type, e.Usage, e.UsageIndex);
+            o += b;
+        }
+        // The first vertices of each texcoord element, to see whether they vary.
+        for (UINT i = 0; i < s_decl->count; ++i) {
+            const D3DVERTEXELEMENT9 &e = s_decl->el[i];
+            if (e.Usage != D3DDECLUSAGE_TEXCOORD || e.Stream >= NXVK_STREAMS)
+                continue;
+            NxVkBuffer *vb = s_stream[e.Stream];
+            const uint8_t *base = vb && vb->mem ? vb->mem.ptr() : nullptr;
+            const UINT stride = s_streamStride[e.Stream];
+            if (!base)
+                continue;
+            snprintf(b, sizeof(b), "\n   tc%u st%u stride %u:", e.UsageIndex, e.Stream, stride);
+            o += b;
+            for (UINT v = 0; v < 4; ++v) {
+                const VkDeviceSize at = s_streamOff[e.Stream] + (VkDeviceSize)v * 7 * stride + e.Offset;
+                if (at + 16 > vb->length)
+                    break;
+                o += " ";
+                nxVkCapElement(o, base + at, e.Type);
+                if (!stride)
+                    break;
+            }
+        }
+        s_capDrawLog += o + "\n";
+    }
     const uint64_t pair[2] = { s_vs->hash, s_ps->hash };
     bool have = false;
     for (size_t i = 0; i + 1 < s_capShaders.size(); i += 2)
@@ -1168,6 +1257,13 @@ static void nxVkCapWrite(void)
 {
     const char *dir = T5_LogsDir ? T5_LogsDir() : ".";
     char path[700];
+    snprintf(path, sizeof(path), "%s/cap-draws.txt", dir);
+    if (FILE *f = fopen(path, "w")) {
+        fwrite(s_capDrawLog.data(), 1, s_capDrawLog.size(), f);
+        fclose(f);
+    }
+    s_capDrawLog.clear();
+    s_capDrawLog.shrink_to_fit();
     snprintf(path, sizeof(path), "%s/cap-index.txt", dir);
     FILE *idx = fopen(path, "w");
     for (size_t n = 0; n < s_capPasses.size(); ++n) {
@@ -1632,7 +1728,6 @@ static VkSampler nxVkSampler(unsigned slot, bool depthTexture)
 }
 
 // What an unbound or unusable slot reads: opaque black, as an incomplete texture reads in the OpenGL ES layer.
-static NxVkTexture *s_dummy2d, *s_dummyCube, *s_dummy3d;
 
 // ===========================================================================
 // Shaders: GLSL from the translator, SPIR-V from glslang, cached on disk
@@ -3234,7 +3329,7 @@ static bool nxVkDrawSetup(D3DPRIMITIVETYPE type, const NxVkRingSlice *upVb)
     }
     ++s_stat.draws;
     ++s_frameDraws;
-    nxVkCapDraw();
+    nxVkCapDraw(use, mask);
     return true;
 }
 

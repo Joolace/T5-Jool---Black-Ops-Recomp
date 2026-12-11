@@ -1720,6 +1720,13 @@ static GLuint s_whiteCube, s_white3D;
 static GLint s_locTransform = -1;
 static GLint s_locTex = -1;
 static bool s_progFailed;
+static bool s_glParallel;        // KHR_parallel_shader_compile in use
+static bool s_progPending;       // nxGlProgram returned null because the pair is still being built
+static unsigned s_progPendingSkips;
+#ifndef GL_COMPLETION_STATUS_KHR
+#define GL_COMPLETION_STATUS_KHR 0x91B1
+#endif
+
 static bool s_glHasS3tc;
 static bool nxGlHasS3tc(void) { return s_glHasS3tc; }
 static bool s_glHasNorm16 = true;   // desktop GL: core
@@ -2283,6 +2290,29 @@ static bool nxGlEnsurePipeline(void)
 #else
                 "glBufferStorage");
 #endif
+    }
+    // KHR_parallel_shader_compile: the driver compiles and links on its own threads, and a program is used only
+    // once GL_COMPLETION_STATUS_KHR says it is done; until then its draws are skipped (see nxGlProgram), as the
+    // native Vulkan renderer skips a draw whose pipeline is still being made. Without it every new shader pair
+    // stalled the GL thread at the start of a game. T5_GL_ASYNC=0 turns it off.
+    {
+        const char *e = getenv("T5_GL_ASYNC");
+        const bool want = !(e && e[0] == '0');
+        for (GLint i = 0; want && i < extCount; ++i) {
+            const char *ext = (const char *)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+            if (ext && (!strcmp(ext, "GL_KHR_parallel_shader_compile") || !strcmp(ext, "GL_ARB_parallel_shader_compile"))) {
+                typedef void (*MaxThreadsFn)(GLuint);
+                MaxThreadsFn fn = (MaxThreadsFn)eglGetProcAddress(!strcmp(ext + 3, "KHR_parallel_shader_compile")
+                                                                  ? "glMaxShaderCompilerThreadsKHR"
+                                                                  : "glMaxShaderCompilerThreadsARB");
+                if (fn)
+                    fn(0xFFFFFFFFu);   // as many as the driver likes
+                s_glParallel = true;
+                break;
+            }
+        }
+        printf("[t5-gl] shader compile: %s\n", s_glParallel ? "on the driver's threads (KHR_parallel_shader_compile)"
+                                                           : "on the GL thread");
     }
     // Whether linked programs can be saved and reloaded (glGetProgramBinary):
     // what a shader cache shipped with the NRO would rest on.
@@ -3958,6 +3988,8 @@ struct NxShaderBuildTimer {
 
 struct NxProgram {
     GLuint name;       // 0 when the link failed; kept so it is not retried
+    bool pending;      // linked on the driver's threads, not finished yet (KHR_parallel_shader_compile)
+    uint64_t binKey;   // its program-cache key, to save it once finished
     GLint alphaFunc, alphaRef, halfPixel;
     // Registers in each stage's constant block (NxVsConst at binding 0,
     // NxPsConst at 1), 0 when the stage reads none: see "Constant buffers".
@@ -4007,6 +4039,12 @@ static GLuint nxGlShaderObject(NxShader *s)
     const char *src = s->glsl;
     glShaderSource(sh, 1, &src, nullptr);
     glCompileShader(sh);
+    if (s_glParallel) {
+        // Checked at the link (nxGlFinishProgram): asking now would wait for the compile.
+        s->glName = sh;
+        ++s_nShCompiled;
+        return sh;
+    }
     GLint ok = GL_FALSE;
     glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
     if (!ok) {
@@ -4246,74 +4284,19 @@ static void nxGlWarmNote(uint64_t key)
     }
 }
 
-static const NxProgram *nxGlProgram(void)
+// After the link: the uniforms and blocks of a program, and its binary saved. False when it did not link.
+static bool nxGlFinishProgram(NxProgram &p, GLuint prog, uint64_t binKey, bool linkedHere)
 {
-    if (!s_vs || !s_ps) { ++s_frame.fallbackNoShader; return nullptr; }
-    if (!s_vs->glsl || !s_ps->glsl) { ++s_frame.fallbackUntranslated; return nullptr; }
-
-    if (s_lastProg && s_lastVs == s_vs && s_lastPs == s_ps) {
-        if (!s_lastProg->name) { ++s_frame.fallbackLink; return nullptr; }
-        return s_lastProg;
-    }
-    auto key = std::make_pair(s_vs->glslHash, s_ps->glslHash);
-    auto it = s_programs.find(key);
-    if (it != s_programs.end()) {
-        s_lastVs = s_vs;
-        s_lastPs = s_ps;
-        s_lastProg = &it->second;
-    }
-    if (it != s_programs.end()) {
-        if (!it->second.name) { ++s_frame.fallbackLink; return nullptr; }
-        return &it->second;
-    }
-
-    NxShaderBuildTimer buildTimer;
-    NxProgram p = {};
-    p.alphaFunc = p.alphaRef = p.halfPixel = -1;
-    p.lastAlphaFunc = -1;
-    p.lastAlphaRef = p.lastHalfX = p.lastHalfY = -1.0f;
-
-    // A program linked before, on any run, comes back from the cache.
-    uint64_t binKey = 0;
-    GLuint prog = 0;
-    if (s_progCacheOn && s_vs->glsl && s_ps->glsl) {
-        binKey = nxProgramCacheKey(s_vs, s_ps);
-        prog = nxGlWarmTake(binKey);
-        if (!prog)
-            prog = nxGlLoadProgramBinary(binKey);
-    }
-    if (prog) {
-        ++s_progCacheHits;
-    } else {
-        GLuint vs = nxGlShaderObject(s_vs), ps = nxGlShaderObject(s_ps);
-        if (!vs || !ps) { ++s_frame.fallbackCompile; return nullptr; }
-
-        prog = glCreateProgram();
-        glAttachShader(prog, vs);
-        glAttachShader(prog, ps);
-        int pairs[32][2];
-        int n = NX_ShaderAttribAll(pairs, 32);
-        for (int i = 0; i < n; ++i) {
-            char name[32];
-            NX_ShaderAttribName(pairs[i][0], pairs[i][1], name, sizeof(name));
-#ifdef T5_GL_ANDROID
-            strncat(name, "_in", sizeof(name) - strlen(name) - 1);   // see the translator's nxBgraMask
-#endif
-            glBindAttribLocation(prog, (GLuint)NX_ShaderAttribLocation(pairs[i][0], pairs[i][1]), name);
-        }
-        if (binKey)
-            glProgramParameteri(prog, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
-        glLinkProgram(prog);
-        ++s_frameLinks;
+    if (linkedHere) {
         GLint ok = GL_FALSE;
         glGetProgramiv(prog, GL_LINK_STATUS, &ok);
         if (!ok) {
             nxGlShaderLog(prog, true, "program link", nullptr);
             glDeleteProgram(prog);
             ++s_nProgLinkFailed;
-            s_programs[key] = p;   // name 0: remembered as failed
-            ++s_frame.fallbackLink;
-            return nullptr;
+            p.name = 0;
+            p.pending = false;
+            return false;
         }
         if (binKey)
             nxGlStoreProgramBinary(prog, binKey);
@@ -4321,6 +4304,7 @@ static const NxProgram *nxGlProgram(void)
     if (binKey)
         nxGlWarmNote(binKey);
     p.name = prog;
+    p.pending = false;
     p.alphaFunc = glGetUniformLocation(prog, "uAlphaTestFunc");
     p.alphaRef = glGetUniformLocation(prog, "uAlphaRef");
     p.halfPixel = glGetUniformLocation(prog, "nxHalfPixel");
@@ -4352,6 +4336,108 @@ static const NxProgram *nxGlProgram(void)
         if (loc >= 0) glUniform1i(loc, NX_SHADER_VS_SAMPLER_UNIT + i);
     }
     ++s_nProgLinked;
+    return true;
+}
+
+// A program still linking on the driver's threads: finished now, or still pending (null, s_progPending set).
+static const NxProgram *nxGlPendingProgram(NxProgram &p)
+{
+    GLint done = GL_FALSE;
+    glGetProgramiv(p.name, GL_COMPLETION_STATUS_KHR, &done);
+    if (!done) {
+        s_progPending = true;
+        ++s_progPendingSkips;
+        return nullptr;
+    }
+    if (!nxGlFinishProgram(p, p.name, p.binKey, true)) {
+        ++s_frame.fallbackLink;
+        return nullptr;
+    }
+    return &p;
+}
+
+static const NxProgram *nxGlProgram(void)
+{
+    s_progPending = false;
+    if (!s_vs || !s_ps) { ++s_frame.fallbackNoShader; return nullptr; }
+    if (!s_vs->glsl || !s_ps->glsl) { ++s_frame.fallbackUntranslated; return nullptr; }
+
+    if (s_lastProg && s_lastVs == s_vs && s_lastPs == s_ps) {
+        if (s_lastProg->pending) return nxGlPendingProgram(*const_cast<NxProgram *>(s_lastProg));
+        if (!s_lastProg->name) { ++s_frame.fallbackLink; return nullptr; }
+        return s_lastProg;
+    }
+    auto key = std::make_pair(s_vs->glslHash, s_ps->glslHash);
+    auto it = s_programs.find(key);
+    if (it != s_programs.end()) {
+        s_lastVs = s_vs;
+        s_lastPs = s_ps;
+        s_lastProg = &it->second;
+    }
+    if (it != s_programs.end()) {
+        if (it->second.pending) return nxGlPendingProgram(it->second);
+        if (!it->second.name) { ++s_frame.fallbackLink; return nullptr; }
+        return &it->second;
+    }
+
+    NxShaderBuildTimer buildTimer;
+    NxProgram p = {};
+    p.alphaFunc = p.alphaRef = p.halfPixel = -1;
+    p.lastAlphaFunc = -1;
+    p.lastAlphaRef = p.lastHalfX = p.lastHalfY = -1.0f;
+
+    // A program linked before, on any run, comes back from the cache.
+    uint64_t binKey = 0;
+    GLuint prog = 0;
+    if (s_progCacheOn && s_vs->glsl && s_ps->glsl) {
+        binKey = nxProgramCacheKey(s_vs, s_ps);
+        prog = nxGlWarmTake(binKey);
+        if (!prog)
+            prog = nxGlLoadProgramBinary(binKey);
+    }
+    bool linkedHere = false;
+    if (prog) {
+        ++s_progCacheHits;
+    } else {
+        GLuint vs = nxGlShaderObject(s_vs), ps = nxGlShaderObject(s_ps);
+        if (!vs || !ps) { ++s_frame.fallbackCompile; return nullptr; }
+
+        prog = glCreateProgram();
+        glAttachShader(prog, vs);
+        glAttachShader(prog, ps);
+        int pairs[32][2];
+        int n = NX_ShaderAttribAll(pairs, 32);
+        for (int i = 0; i < n; ++i) {
+            char name[32];
+            NX_ShaderAttribName(pairs[i][0], pairs[i][1], name, sizeof(name));
+#ifdef T5_GL_ANDROID
+            strncat(name, "_in", sizeof(name) - strlen(name) - 1);   // see the translator's nxBgraMask
+#endif
+            glBindAttribLocation(prog, (GLuint)NX_ShaderAttribLocation(pairs[i][0], pairs[i][1]), name);
+        }
+        if (binKey)
+            glProgramParameteri(prog, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+        glLinkProgram(prog);
+        ++s_frameLinks;
+        linkedHere = true;
+        if (s_glParallel) {
+            // Finished on a later draw, once the driver's threads are done with it.
+            p.name = prog;
+            p.pending = true;
+            p.binKey = binKey;
+            NxProgram &slot = (s_programs[key] = p);
+            s_lastVs = s_vs;
+            s_lastPs = s_ps;
+            s_lastProg = &slot;
+            nxWarmNotePair(s_vs, s_ps);
+            return nxGlPendingProgram(slot);
+        }
+    }
+    if (!nxGlFinishProgram(p, prog, binKey, linkedHere)) {
+        s_programs[key] = p;   // name 0: remembered as failed
+        ++s_frame.fallbackLink;
+        return nullptr;
+    }
     nxWarmNotePair(s_vs, s_ps);
     return &(s_programs[key] = p);
 }
@@ -5416,6 +5502,8 @@ static void nxGlDrawIndexed(D3DPRIMITIVETYPE type, INT baseVertexIndex,
         NxProfScope p(NXP_PROGRAM);
         prog = nxGlProgram();
     }
+    if (!prog && s_progPending)
+        return;   // its program is still being built on the driver's threads: skipped, not drawn wrong
     if (prog) {
         nxGlSetupTranslated(prog);
         ++s_frame.drawsTranslated;
