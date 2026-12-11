@@ -1203,6 +1203,28 @@ static void nxVkCapDraw(NxVkTexture **use, unsigned mask)
                     break;
             }
         }
+        // T5_CAP_CONSTS=<hash prefixes, comma separated>: the constants those pixel shaders' draws read, both stages.
+        static const std::string want = [] { const char *e = getenv("T5_CAP_CONSTS"); return std::string(e ? e : ""); }();
+        if (!want.empty()) {
+            char hex[17];
+            snprintf(hex, sizeof(hex), "%016llx", (unsigned long long)s_ps->hash);
+            bool match = false;
+            for (size_t at = 0; at < want.size() && !match;) {
+                size_t end = want.find(',', at);
+                if (end == std::string::npos) end = want.size();
+                if (end > at && !strncmp(hex, want.c_str() + at, end - at)) match = true;
+                at = end + 1;
+            }
+            for (int stage = 0; match && stage < 2; ++stage) {
+                const NxVkShader *sh = stage ? s_ps : s_vs;
+                const float (*c)[4] = stage ? s_psConst : s_vsConst;
+                for (int r = 0; r < 256 && r < NXVK_CONST_ROWS; ++r)
+                    if (sh->info.constMask[r >> 5] & (1u << (r & 31))) {
+                        snprintf(b, sizeof(b), "\n   %s[%d] = %g %g %g %g", stage ? "psc" : "vsc", r, c[r][0], c[r][1], c[r][2], c[r][3]);
+                        o += b;
+                    }
+            }
+        }
         s_capDrawLog += o + "\n";
     }
     const uint64_t pair[2] = { s_vs->hash, s_ps->hash };

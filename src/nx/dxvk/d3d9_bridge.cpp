@@ -284,6 +284,8 @@ struct DxCap {
     std::mutex lock;
     std::unordered_map<const void *, std::vector<DWORD>> code;   // facade shader -> its tokens
     std::unordered_map<const void *, uint64_t> hash;             // facade shader -> translation hash
+    std::unordered_map<const void *, NxShaderInfo> info;         // facade shader -> what it reads
+    float vsc[256][4] = {}, psc[256][4] = {};
     const void *shader[2] = { nullptr, nullptr };
     ::IDirect3DBaseTexture9 *tex[20] = {};
     ::IDirect3DVertexDeclaration9 *decl = nullptr;
@@ -336,6 +338,7 @@ uint64_t dxcapHash(const void *shader) {
         if (char *glsl = NX_TranslateD3D9ShaderVk(it->second.data(), &info)) {
             v = dxcapFnv(glsl);
             free(glsl);
+            c.info[shader] = info;
         }
     }
     c.hash[shader] = v;
@@ -404,7 +407,38 @@ void dxcapDraw() {
                 o += b;
             }
     }
+    // T5_CAP_CONSTS=<hash prefixes>: the constants those pixel shaders' draws read (as the native capture).
+    static const std::string want = [] { const char *e = std::getenv("T5_CAP_CONSTS"); return std::string(e ? e : ""); }();
+    if (!want.empty()) {
+        char hex[17];
+        std::snprintf(hex, sizeof(hex), "%016llx", (unsigned long long)dxcapHash(c.shader[1]));
+        bool match = false;
+        for (size_t at = 0; at < want.size() && !match;) {
+            size_t end = want.find(',', at);
+            if (end == std::string::npos) end = want.size();
+            if (end > at && !std::strncmp(hex, want.c_str() + at, end - at)) match = true;
+            at = end + 1;
+        }
+        for (int stage = 0; match && stage < 2; ++stage) {
+            auto it = c.info.find(c.shader[stage]);
+            if (it == c.info.end()) continue;
+            const float (*k)[4] = stage ? c.psc : c.vsc;
+            for (int r = 0; r < 256; ++r)
+                if (it->second.constMask[r >> 5] & (1u << (r & 31))) {
+                    std::snprintf(b, sizeof(b), "\n   %s[%d] = %g %g %g %g", stage ? "psc" : "vsc", r, k[r][0], k[r][1], k[r][2], k[r][3]);
+                    o += b;
+                }
+        }
+    }
     c.out += o + "\n";
+}
+
+void dxcapConst(int stage, UINT start, const float *data, UINT count) {
+    if (!data) return;
+    DxCap &c = dxcap();
+    float (*k)[4] = stage ? c.psc : c.vsc;
+    for (UINT i = 0; i < count && start + i < 256; ++i)
+        std::memcpy(k[start + i], data + 4 * i, 16);
 }
 
 void dxcapPresent() {

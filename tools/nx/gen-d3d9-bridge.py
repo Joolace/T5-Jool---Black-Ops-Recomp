@@ -116,6 +116,8 @@ for cls, body in classes:
                 pre += ['if (dxcapArmed()) dxcapSetDecl(unwrap<::IDirect3DVertexDeclaration9>(decl));']
             elif method == 'SetRenderTarget':
                 pre += ['if (dxcapArmed() && renderTargetIndex == 0) dxcapSetTarget(unwrap<::IDirect3DSurface9>(renderTarget));']
+            elif method in ('SetVertexShaderConstantF', 'SetPixelShaderConstantF'):
+                pre += [f'if (dxcapArmed()) dxcapConst({1 if method.startswith("SetPixel") else 0}, startRegister, data, vector4fCount);']
             elif method in ('CreateVertexShader', 'CreatePixelShader'):
                 post += ['if (SUCCEEDED(result) && shader && *shader) dxcapShaderCreated(*shader, function);']
         if method == 'Present' and cls in ('IDirect3DDevice9', 'IDirect3DSwapChain9'):
