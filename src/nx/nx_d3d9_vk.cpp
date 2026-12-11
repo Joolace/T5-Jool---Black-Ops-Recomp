@@ -2015,6 +2015,7 @@ struct NxVkPipeDesc {
     unsigned inputMask;
     D3DVERTEXELEMENT9 el[32];
     UINT elCount;
+    std::atomic<uint64_t> lastWanted{0};   // the last frame a draw asked for it (see nxVkPipeWorker)
 };
 
 // `cachedOnly`: only from the pipeline cache (VK_EXT_pipeline_creation_cache_control), *needCompile set when the
@@ -2218,6 +2219,9 @@ static std::condition_variable &s_jobCv = *new std::condition_variable;
 static std::vector<NxVkPipeDesc *> &s_jobs = *new std::vector<NxVkPipeDesc *>;
 static std::vector<std::pair<NxVkPipeKey, VkPipeline>> &s_jobDone = *new std::vector<std::pair<NxVkPipeKey, VkPipeline>>;
 static std::atomic<unsigned> s_jobsInFlight{0};
+// Queued descriptions by key, so a draw finding its pipeline still pending marks it wanted again (render thread).
+static std::unordered_map<NxVkPipeKey, NxVkPipeDesc *, NxVkPipeHash> &s_jobByKey =
+    *new std::unordered_map<NxVkPipeKey, NxVkPipeDesc *, NxVkPipeHash>;
 static std::atomic<bool> s_jobsDoneHint{false};
 static bool s_asyncPipes;
 static bool s_pipeCacheDirty;
@@ -2245,8 +2249,20 @@ static void nxVkPipeWorker(void)
         {
             std::unique_lock<std::mutex> l(s_jobMutex);
             s_jobCv.wait(l, [] { return !s_jobs.empty(); });
-            d = s_jobs.back();   // the newest first: what is on screen now
-            s_jobs.pop_back();
+            // What is on screen now first: the one most recently asked for by a draw, the newest among equals. A
+            // pipeline queued early (the sky at the start of a map) was buried under every newer one, and could
+            // stay missing for many seconds on a slow CPU, longer than some players waited.
+            size_t best = s_jobs.size() - 1;
+            uint64_t bestFrame = s_jobs[best]->lastWanted.load(std::memory_order_relaxed);
+            for (size_t i = s_jobs.size() - 1; i-- > 0;) {
+                const uint64_t f = s_jobs[i]->lastWanted.load(std::memory_order_relaxed);
+                if (f > bestFrame) {
+                    bestFrame = f;
+                    best = i;
+                }
+            }
+            d = s_jobs[best];
+            s_jobs.erase(s_jobs.begin() + best);
         }
         const double t0 = nxVkNowMs();
         VkPipeline p = nxVkBuildPipeline(*d);
@@ -2307,15 +2323,25 @@ static void nxVkCollectPipelines(void)
         std::lock_guard<std::mutex> l(s_jobMutex);
         done.swap(s_jobDone);
     }
-    for (auto &d : done)
+    for (auto &d : done) {
         s_pipelines[d.first] = d.second;
+        s_jobByKey.erase(d.first);
+    }
+    if (!done.empty())
+        s_pipeCacheDirty = true;   // saved with the next statistics (nxVkSavePipelineCache)
 }
 
 static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
 {
     auto it = s_pipelines.find(k);
-    if (it != s_pipelines.end())
+    if (it != s_pipelines.end()) {
+        if (it->second == (VkPipeline)(uintptr_t)NXVK_PIPE_PENDING) {
+            auto q = s_jobByKey.find(k);
+            if (q != s_jobByKey.end())
+                q->second->lastWanted.store(s_serial, std::memory_order_relaxed);
+        }
         return it->second;
+    }
     NxVkPipeDesc *d = new NxVkPipeDesc;
     d->key = k;
     d->vsGlsl = s_vs->glsl;
@@ -2350,6 +2376,8 @@ static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
         }
     }
     s_pipelines[k] = (VkPipeline)(uintptr_t)NXVK_PIPE_PENDING;
+    d->lastWanted.store(s_serial, std::memory_order_relaxed);
+    s_jobByKey[k] = d;
     ++s_jobsInFlight;
     {
         std::lock_guard<std::mutex> l(s_jobMutex);
@@ -4322,7 +4350,9 @@ static void nxVkReport(void)
         VKLOG("%u pipelines took over 30 ms to make%s\n", s_slowPipes, s_asyncPipes ? " (on the workers)" : "");
         s_slowPipes = 0;
     }
-    if (s_pipeCacheDirty && !s_jobsInFlight) {
+    // Saved while the workers are still busy too: Android often ends the app without running atexit, and a
+    // session spent building pipelines then left nothing for the next run (the sky took several restarts).
+    if (s_pipeCacheDirty) {
         nxVkSavePipelineCache();
         s_pipeCacheDirty = false;
     }
