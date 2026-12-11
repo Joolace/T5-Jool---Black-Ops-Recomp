@@ -558,7 +558,15 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
                 o << "#define s" << sN << " " << t << "(t_s" << sN << ", p_s" << sN << ")\n";
             }
             o << "layout(location = 0) out vec4 fragColor;\n";
-            o << "#define nxShadow(s, p) vec4(texture(sampler2DShadow(t_##s, nxCmp), (p)))\n";
+            // Vulkan clamps the reference to [0, 1] before comparing against a UNORM depth, so a point past the
+            // far end of the shadow map (the reference above 1) compared as lit wherever the map held 1. D3D9's
+            // lookup (and DXVK's, and nxShadow's step) leave it in shadow: the arms and weapon in first person
+            // came out sunlit under a roof. T5_VK_SHADOW=sw uses the four-fetch nxShadow instead.
+            static const bool sw = [] { const char *e = getenv("T5_VK_SHADOW"); return e && !strcmp(e, "sw"); }();
+            if (sw)
+                o << kShadowFn;
+            else
+                o << "#define nxShadow(s, p) vec4((p).z > 1.0 ? 0.0 : texture(sampler2DShadow(t_##s, nxCmp), (p)))\n";
         } else {
             // A D3DCOLOR element is fetched as B8G8R8A8 and arrives in order: no nxBgraMask. An input with no
             // attribute location reads what an unfed one does in D3D9.
