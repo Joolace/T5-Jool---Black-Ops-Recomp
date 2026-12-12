@@ -1,5 +1,8 @@
 #include "g_scr_main_mp.h"
 #include "g_client_script_cmd_mp.h"
+#include <qcommon/common.h>
+#include <set>
+#include <string>
 #ifdef KISAK_SP
 #include <aim_assist/aim_assist.h>
 #include <bit>
@@ -52,6 +55,19 @@
 #include <sound/snd_bank.h>
 #include <live/live_sessions_win.h>
 
+// T5Jool: which button a script waits for, logged once per name and level (a struggle that ignores the touch
+// buttons shows here what it reads).
+static void T5_LogButtonQuery(const char *what)
+{
+    static std::set<std::string> s_seen;
+    static int s_levelTime = -1;
+    if (level.time < s_levelTime)
+        s_seen.clear();
+    s_levelTime = level.time;
+    if (s_seen.insert(what).second)
+        Com_Printf(15, "[t5] script reads %s\n", what);
+}
+
 static void __cdecl METHOD_NULLSUB(scr_entref_t entref)
 {
 
@@ -60,6 +76,8 @@ static void __cdecl METHOD_NULLSUB(scr_entref_t entref)
 #ifdef KISAK_SP
 #include <qcommon/common.h>
 #include <bgame/bg_mantle.h>
+
+
 
 // ===========================================================================
 // TODO(SP-STUB) -- deliberate no-op stubs for retail-SP PLAYER script methods.
@@ -155,6 +173,7 @@ static void PlayerCmd_AllowProne_SP(scr_entref_t entref)
 {
     PlayerCmd_SetStanceAllowed_SP(entref, SP_PMF_NO_PRONE);
 }
+
 
 static void __cdecl PlayerCmd_SetPlayerViewRateScale_SP(scr_entref_t)
 {
@@ -826,6 +845,7 @@ static void __cdecl PlayerCmd_GetWeaponRenderOptions_SP(scr_entref_t entref)
 }
 static void PlayerCmd_ReloadButtonPressed_SP(scr_entref_t entref)
 {
+    T5_LogButtonQuery("reloadButtonPressed()");
     gentity_s *ent;
     if (entref.classnum)
     {
@@ -1001,6 +1021,7 @@ static void PlayerCmd_EnableTurretDismount_SP(scr_entref_t entref)
 #ifdef KISAK_SP
 static void PlayerCmd_gasButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("gasButtonPressed()");
     gentity_s *ent = GetEntity(entref);
     if (!ent->client)
         Scr_ObjectError(va("entity %i is not a player", entref.entnum), SCRIPTINSTANCE_SERVER);
@@ -1010,6 +1031,7 @@ static void PlayerCmd_gasButtonPressed(scr_entref_t entref)
 
 static void PlayerCmd_sprintButtonPressed_SP(scr_entref_t entref)
 {
+    T5_LogButtonQuery("sprintButtonPressed()");
     gentity_s *ent;
     if (entref.classnum)
     {
@@ -3760,6 +3782,7 @@ void __cdecl PlayerCmd_Revive(scr_entref_t entref)
 
 void __cdecl PlayerCmd_useButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("useButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -3803,6 +3826,7 @@ void __cdecl PlayerCmd_useButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_ChangeSeatButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("ChangeSeatButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -3843,6 +3867,7 @@ void __cdecl PlayerCmd_ChangeSeatButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_attackButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("attackButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -3883,6 +3908,7 @@ void __cdecl PlayerCmd_attackButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_actionSlotOneButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("actionSlotOneButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -3923,6 +3949,7 @@ void __cdecl PlayerCmd_actionSlotOneButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_actionSlotTwoButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("actionSlotTwoButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -3963,6 +3990,7 @@ void __cdecl PlayerCmd_actionSlotTwoButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_actionSlotThreeButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("actionSlotThreeButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -4003,6 +4031,7 @@ void __cdecl PlayerCmd_actionSlotThreeButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_actionSlotFourButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("actionSlotFourButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -4043,6 +4072,7 @@ void __cdecl PlayerCmd_actionSlotFourButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_adsButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("adsButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -4083,6 +4113,7 @@ void __cdecl PlayerCmd_adsButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_throwButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("throwButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -4123,6 +4154,7 @@ void __cdecl PlayerCmd_throwButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_meleeButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("meleeButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -4163,6 +4195,7 @@ void __cdecl PlayerCmd_meleeButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_jumpButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("jumpButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -4203,6 +4236,7 @@ void __cdecl PlayerCmd_jumpButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_fragButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("fragButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -4243,6 +4277,7 @@ void __cdecl PlayerCmd_fragButtonPressed(scr_entref_t entref)
 
 void __cdecl PlayerCmd_secondaryOffhandButtonPressed(scr_entref_t entref)
 {
+    T5_LogButtonQuery("secondaryOffhandButtonPressed()");
     const char *v1; // eax
     gentity_s *pSelf; // [esp+0h] [ebp-4h]
 
@@ -4314,7 +4349,10 @@ void __cdecl PlayerCmd_buttonPressedDEVONLY(scr_entref_t entref)
     button = Scr_GetString(0, SCRIPTINSTANCE_SERVER);
     if ( !button || !*button )
         Scr_ParamError(0, "usage: buttonPressed(<button name>)", SCRIPTINSTANCE_SERVER);
+    T5_LogButtonQuery(va("buttonPressed(\"%s\")", button));
     LocalClientNum = Com_ControllerIndex_GetLocalClientNum(0);
+    if ( CL_IsKeyPressed(LocalClientNum, button) )
+        T5_LogButtonQuery(va("buttonPressed(\"%s\") pressed", button));
     if ( !CL_IsKeyPressed(LocalClientNum, button) )
 LABEL_15:
         Scr_AddInt(0, SCRIPTINSTANCE_SERVER);
