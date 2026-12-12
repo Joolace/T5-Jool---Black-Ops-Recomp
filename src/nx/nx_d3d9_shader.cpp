@@ -269,12 +269,15 @@ void emitInstr(Ctx &c, int op, const Operand *src, int nsrc, const Operand &dst,
         case OP_SGE:   expr = "vec4(greaterThanEqual(" + s(0) + ", " + s(1) + "))"; break;
         // src0>=0 ? src1 : src2, chosen and not blended: a float mix turned an inf in the unchosen operand into NaN.
         case OP_CMP:   expr = "mix(" + s(2) + ", " + s(1) + ", greaterThanEqual(" + s(0) + ", vec4(0.0)))"; break;
-        case OP_RCP:   expr = "vec4(1.0 / (" + s(0) + ").x)"; break;
-        case OP_RSQ:   expr = "vec4(inversesqrt(abs((" + s(0) + ").x)))"; break;   // D3D9: 1/sqrt(|x|)
+        // rcp, rsq and nrm stay finite, as in DXVK (and D3D9 drivers): 1/0 is FLT_MAX, not inf. An inf here
+        // reached vertex positions through a 0 * inf (rain stretched by a zero velocity) and drew streaks across
+        // the screen to the horizon in Cuba; with FLT_MAX the 0 * FLT_MAX is 0 and the particle stays put.
+        case OP_RCP:   expr = "vec4(clamp(1.0 / (" + s(0) + ").x, -3.4028235e38, 3.4028235e38))"; break;
+        case OP_RSQ:   expr = "vec4(min(inversesqrt(abs((" + s(0) + ").x)), 3.4028235e38))"; break;   // D3D9: 1/sqrt(|x|)
         case OP_EXP:   expr = "vec4(exp2((" + s(0) + ").x))"; break;
         case OP_LOG:   expr = "vec4(log2(abs((" + s(0) + ").x)))"; break;
         case OP_POW:   expr = "vec4(pow(abs((" + s(0) + ").x), (" + s(1) + ").x))"; break;
-        case OP_NRM:   expr = "vec4(normalize((" + s(0) + ").xyz), 0.0)"; break;
+        case OP_NRM:   expr = "vec4((" + s(0) + ").xyz * min(inversesqrt(dot((" + s(0) + ").xyz, (" + s(0) + ").xyz)), 3.4028235e38), 0.0)"; break;
         case OP_SINCOS:expr = "vec4(cos((" + s(0) + ").x), sin((" + s(0) + ").x), 0.0, 0.0)"; break;
         case OP_DP3:   expr = nxFloatEmu() ? "vec4(nxDot3(" + s(0) + ", " + s(1) + "))"
                                            : "vec4(dot((" + s(0) + ").xyz, (" + s(1) + ").xyz))"; break;
