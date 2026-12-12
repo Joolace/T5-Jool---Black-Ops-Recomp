@@ -110,6 +110,7 @@ struct Ctx {
     std::set<int> samplers;
     std::map<int, int> samplerDim;   // sampler reg -> D3DSTT: 2=2D, 3=CUBE, 4=VOLUME
     std::map<int, float[4]> defs;
+    bool usedRel = false;                       // c[a0 + N]: read through nxCRel, which knows the defs
     std::map<int, int> idefs;                   // DEFI integer constant reg -> count (.x)
     std::map<int, std::pair<int,int>> idefLoop; // T5Jool: DEFI reg -> (start .y, step .z) for LOOP
     std::set<int> usedTemps;
@@ -151,11 +152,12 @@ std::string regName(Ctx &c, const Operand &o, bool isDest) {
                 if (o.relLoop) {
                     // T5Jool: c[aL + N] inside a loop -- the bloom streaks' and blurs' sixteen taps. This
                     // read a0 (never set in those shaders), so every tap read the same register.
-                    s << c.cArr() << "[clamp(aL + " << o.reg << ", 0, 255)]";
+                    s << "nxCRel(aL + " << o.reg << ")";
                 } else {
                     c.usedA0 = true;
-                    s << c.cArr() << "[clamp(a0." << kComp[o.relComp] << " + " << o.reg << ", 0, 255)]";
+                    s << "nxCRel(a0." << kComp[o.relComp] << " + " << o.reg << ")";
                 }
+                c.usedRel = true;
                 return s.str();
             }
             if (c.defs.count(o.reg)) { std::ostringstream s; s << "c" << o.reg << "_def"; return s.str(); }
@@ -651,6 +653,16 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
         }
         o << "const vec4 c" << d.first << "_def = vec4(" << v[0] << ", " << v[1]
           << ", " << v[2] << ", " << v[3] << ");\n";
+    }
+    // c[a0 + N] reaches the shader's own def constants too, as in D3D9 (and DXVK, which writes them into the
+    // constant buffer): reading the uniform array there gave whatever the game last set in those registers. The
+    // rain in Cuba picks its corner offsets as c[a0 + 56] from defs c56..c59, and its quads were stretched into
+    // streaks across the screen.
+    if (c.usedRel) {
+        o << "vec4 nxCRel(int i) {\n  i = clamp(i, 0, 255);\n";
+        for (auto &d : c.defs)
+            o << "  if (i == " << d.first << ") return c" << d.first << "_def;\n";
+        o << "  return " << c.cArr() << "[i];\n}\n";
     }
     // Depth-prepass invariance: the prepass and the colour pass must compute the same
     // gl_Position.z bit for bit, which D3D9 guarantees and GLSL only does if told.

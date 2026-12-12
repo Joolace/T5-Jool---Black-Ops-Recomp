@@ -15,7 +15,8 @@
 
 ### Fixes
 - **Lag spikes on Vulkan native**: the pipeline cache is saved on a background thread
-- **Mali GPUs (Vulkan native)**: effects no longer streak across the screen (vertex shader outputs that were never written are now 0)
+- **Rain streaks (Vulkan native and OpenGL ES)**: rain and other particle clouds no longer stretch into lines across the screen (Cuba and other rainy maps, on every GPU)
+- **Mali GPUs (Vulkan native)**: vertex shader outputs that were never written are now 0
 - **Project Nova**: the TT-33 flashlight lights the ship again (its light definition is missing in that map)
 
 ## v0.21-alpha
