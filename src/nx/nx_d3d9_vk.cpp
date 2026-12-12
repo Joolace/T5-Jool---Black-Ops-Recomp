@@ -114,7 +114,7 @@ struct NxVkLock {
     X(vkCmdSetStencilReference) X(vkCmdPushConstants) X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) \
     X(vkCmdCopyImageToBuffer) X(vkCmdBlitImage) X(vkCmdCopyImage) X(vkCmdClearAttachments) \
     X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCreateQueryPool) X(vkCmdResetQueryPool) \
-    X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults)
+    X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults) X(vkCmdBeginQuery) X(vkCmdEndQuery)
 #define NXVK_SWAPCHAIN(X) \
     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) \
     X(vkQueuePresentKHR)
@@ -312,6 +312,8 @@ struct NxVkFrame {
     std::vector<VkDescriptorPool> texPools;
     unsigned texPoolCur = 0;
     bool timed = false;        // its two timestamps were written
+    std::vector<struct NxVkQuery *> queries;   // occlusion queries recorded in it, read before its slots reset
+    uint32_t occUsed = 0;                      // occlusion pool slots it has used
 };
 static NxVkFrame s_frames[NXVK_FRAMES];
 static unsigned s_frameIdx;
@@ -324,6 +326,13 @@ static NxVkFrame &nxVkCur() { return s_frames[s_frameIdx]; }
 
 // GPU time of a frame: a timestamp where its command buffer starts and one where it ends (the overlay's GPU line).
 static VkQueryPool s_timePool;
+// Occlusion queries (sun, coronas, flares): a pool of NXVK_OCC_SLOTS slots per frame in flight. They used to
+// report nothing visible, which kept the sun flare and the light coronas hidden on this renderer.
+enum { NXVK_OCC_SLOTS = 512 };
+static VkQueryPool s_occPool;
+static bool s_occPrecise;
+static struct NxVkQuery *s_occActive;   // the occlusion query between its BEGIN and END
+static bool s_occOpen;                  // a pool slot of it is open in the current render pass
 static double s_gpuLastMs;
 static unsigned s_frameDraws, s_framePasses, s_lastDraws, s_lastPasses;
 static VkCommandBuffer nxVkCmd() { return nxVkCur().cmd; }
@@ -720,7 +729,70 @@ struct NxVkShader {
 struct NxVkQuery {
     NxVkObj obj;
     D3DQUERYTYPE type;
+    // Occlusion: the samples of every pool slot it used (a new slot each time a render pass ends with it
+    // open), the frame that recorded them, and their sum once read.
+    std::vector<uint32_t> slots;
+    uint64_t serial = 0;
+    unsigned frame = 0;
+    uint32_t result = 0;
+    int state = 0;   // 0 never issued, 1 begun, 2 ended and pending, 3 result read
 };
+
+// Opens a pool slot for the active occlusion query, inside the current render pass.
+static void nxVkOccOpen(void)
+{
+    NxVkFrame &f = nxVkCur();
+    if (!s_occActive || s_occOpen || !s_occPool || f.occUsed >= NXVK_OCC_SLOTS)
+        return;
+    const uint32_t slot = s_frameIdx * NXVK_OCC_SLOTS + f.occUsed++;
+    vkCmdBeginQuery(nxVkCmd(), s_occPool, slot, s_occPrecise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+    s_occActive->slots.push_back(slot);
+    s_occOpen = true;
+}
+
+static void nxVkOccClose(void)
+{
+    if (s_occOpen) {
+        vkCmdEndQuery(nxVkCmd(), s_occPool, s_occActive->slots.back());
+        s_occOpen = false;
+    }
+}
+
+// The query's frame has finished on the GPU: add up its slots.
+static void nxVkOccRead(NxVkQuery *q)
+{
+    uint64_t sum = 0;
+    for (uint32_t slot : q->slots) {
+        uint32_t n = 0;
+        if (vkGetQueryPoolResults(s_dev, s_occPool, slot, 1, sizeof(n), &n, sizeof(n), VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS)
+            sum += n;
+    }
+    q->result = (uint32_t)std::min<uint64_t>(sum, 0xFFFFFFFFu);
+    q->slots.clear();
+    q->state = 3;
+}
+
+// Before a frame slot is recorded again: read what its queries counted, then reset its pool slots.
+static void nxVkOccFrameBegin(NxVkFrame &f)
+{
+    for (NxVkQuery *q : f.queries)
+        if (q->state == 2 && q->frame == (unsigned)(&f - s_frames))
+            nxVkOccRead(q);
+    f.queries.clear();
+    if (s_occPool && f.occUsed)
+        vkCmdResetQueryPool(f.cmd, s_occPool, (uint32_t)(&f - s_frames) * NXVK_OCC_SLOTS, NXVK_OCC_SLOTS);
+    f.occUsed = 0;
+}
+
+static void nxVkOccForget(NxVkQuery *q)
+{
+    if (s_occActive == q) {
+        nxVkOccClose();
+        s_occActive = nullptr;
+    }
+    for (NxVkFrame &f : s_frames)
+        f.queries.erase(std::remove(f.queries.begin(), f.queries.end(), q), f.queries.end());
+}
 
 struct NxVkSwapChainObj { NxVkObj obj; };
 struct NxVkDevice {
@@ -1391,6 +1463,7 @@ static void nxVkEndPass(void)
     if (!s_pass.active && (s_pass.clearC || s_pass.clearD || s_pass.clearS) && s_rt)
         nxVkBeginPass();   // a clear with no draw after it still has to happen
     if (s_pass.active) {
+        nxVkOccClose();
         vkCmdEndRenderPass(nxVkCmd());
         s_pass.active = false;
         if (s_capState == 1)
@@ -1460,6 +1533,7 @@ static void nxVkBeginPass(void)
     bi.clearValueCount = nullRt ? 1 : dv ? 2 : 1;
     bi.pClearValues = cv2;
     vkCmdBeginRenderPass(nxVkCmd(), &bi, VK_SUBPASS_CONTENTS_INLINE);
+    nxVkOccOpen();
     ct->lastUse = s_serial;
     if (dt)
         dt->lastUse = s_serial;
@@ -2649,6 +2723,7 @@ static bool nxVkInitDevice(void)
     s_featuresOn.samplerAnisotropy = have.samplerAnisotropy;
     s_featuresOn.textureCompressionBC = have.textureCompressionBC;
     s_featuresOn.fillModeNonSolid = have.fillModeNonSolid;
+    s_featuresOn.occlusionQueryPrecise = have.occlusionQueryPrecise;   // sample counts, not just visible or not
     s_featuresOn.independentBlend = VK_FALSE;
     if (getenv("T5_VK_NO_BC"))
         s_featuresOn.textureCompressionBC = VK_FALSE;
@@ -2793,6 +2868,14 @@ static bool nxVkInitFrames(void)
             qi.queryCount = NXVK_FRAMES * 2;
             if (vkCreateQueryPool(s_dev, &qi, nullptr, &s_timePool) != VK_SUCCESS)
                 s_timePool = VK_NULL_HANDLE;
+        }
+        if (!getenv("T5_VK_NOOCCLUSION")) {
+            VkQueryPoolCreateInfo oi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+            oi.queryType = VK_QUERY_TYPE_OCCLUSION;
+            oi.queryCount = NXVK_FRAMES * NXVK_OCC_SLOTS;
+            if (vkCreateQueryPool(s_dev, &oi, nullptr, &s_occPool) != VK_SUCCESS)
+                s_occPool = VK_NULL_HANDLE;
+            s_occPrecise = s_featuresOn.occlusionQueryPrecise;
         }
     }
     s_bufArena.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
@@ -3010,6 +3093,7 @@ static void nxVkBeginFrame(void)
     VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(f.cmd, &bi);
+    nxVkOccFrameBegin(f);
     if (s_timePool) {
         vkCmdResetQueryPool(f.cmd, s_timePool, s_frameIdx * 2, 2);
         vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, s_timePool, s_frameIdx * 2);
@@ -3561,9 +3645,13 @@ ULONG IUnknown9Like::Release()
         free(s);
         break;
     }
-    case K_QUERY:
-        free(o);
+    case K_QUERY: {
+        NxVkQuery *q = (NxVkQuery *)o;
+        nxVkOccForget(q);
+        q->~NxVkQuery();
+        free(q);
         break;
+    }
     default:   // the device, Direct3D, the swap chain: static
         o->refs = 1;
         break;
@@ -3892,6 +3980,9 @@ HRESULT IDirect3DDevice9::CreateQuery(D3DQUERYTYPE type, IDirect3DQuery9 **query
     if (!query)
         return D3D_OK;
     NxVkQuery *q = nxVkNew<NxVkQuery>(K_QUERY);
+    new (q) NxVkQuery();   // it holds a vector: constructed, not just zeroed
+    q->obj.refs = 1;
+    q->obj.kind = K_QUERY;
     q->type = type;
     *query = (IDirect3DQuery9 *)q;
     return D3D_OK;
@@ -5242,11 +5333,61 @@ HRESULT IDirect3DVertexDeclaration9::GetDeclaration(D3DVERTEXELEMENT9 *decl, UIN
     if (n) *n = d->count;
     return D3D_OK;
 }
-HRESULT IDirect3DQuery9::Issue(DWORD) { return D3D_OK; }
-// Queries complete at once: events are signalled, occlusion reports nothing visible (as in the OpenGL ES layer).
-HRESULT IDirect3DQuery9::GetData(void *data, DWORD size, DWORD)
+HRESULT IDirect3DQuery9::Issue(DWORD flags)
 {
     NxVkQuery *q = (NxVkQuery *)this;
+    if (q->type != D3DQUERYTYPE_OCCLUSION || !s_occPool)
+        return D3D_OK;
+    if (flags & D3DISSUE_BEGIN) {
+        if (s_occActive && s_occActive != q) {   // D3D9 has one occlusion query running at a time
+            nxVkOccClose();
+            s_occActive->state = 2;
+            s_occActive->serial = s_serial;
+            s_occActive->frame = s_frameIdx;
+            nxVkCur().queries.push_back(s_occActive);
+        }
+        nxVkOccForget(q);
+        q->slots.clear();
+        q->state = 1;
+        s_occActive = q;
+        if (s_pass.active)
+            nxVkOccOpen();
+    } else if (flags & D3DISSUE_END) {
+        if (s_occActive == q) {
+            nxVkOccClose();
+            s_occActive = nullptr;
+        }
+        if (q->state == 1) {
+            q->state = 2;
+            q->serial = s_serial;
+            q->frame = s_frameIdx;
+            nxVkCur().queries.push_back(q);
+        }
+    }
+    return D3D_OK;
+}
+// Events and timestamps complete at once; occlusion queries count the samples drawn between BEGIN and END.
+HRESULT IDirect3DQuery9::GetData(void *data, DWORD size, DWORD flags)
+{
+    NxVkQuery *q = (NxVkQuery *)this;
+    if (q->type == D3DQUERYTYPE_OCCLUSION && s_occPool) {
+        if (q->state == 1)
+            return S_FALSE;
+        if (q->state == 2) {
+            if (q->serial >= s_serial) {   // still being recorded
+                if (!(flags & D3DGETDATA_FLUSH))
+                    return S_FALSE;
+                nxVkFlushAndWait();        // only the start-up calibration reads a query in its own frame
+            } else if (q->serial > s_completed) {
+                NxVkFrame &f = s_frames[q->frame];
+                vkWaitForFences(s_dev, 1, &f.fence, VK_TRUE, UINT64_MAX);
+            }
+            nxVkOccRead(q);
+        }
+        if (data && size >= sizeof(DWORD))
+            *(DWORD *)data = q->state == 3 ? q->result : 0;
+        return S_OK;
+    }
     if (data && size) {
         memset(data, 0, size);
         if (q->type == D3DQUERYTYPE_EVENT && size >= sizeof(BOOL))
