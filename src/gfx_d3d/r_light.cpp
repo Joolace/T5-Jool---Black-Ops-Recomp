@@ -2,6 +2,7 @@
 #include <qcommon/common.h>
 #include "r_light_load_obj.h"
 #include <database/db_registry.h>
+#include <universal/com_memory.h>
 #include "r_scene.h"
 #include "r_dvars.h"
 #include "r_add_bsp.h"
@@ -114,9 +115,35 @@ void __cdecl R_InitLightDefs()
 }
 
 #ifdef KISAK_SP
+struct NxFlashDefPick { GfxLightDef *exact, *flash; char names[512]; };
+static void __cdecl NxFlashDefVisit(XAssetHeader header, void *data)
+{
+    NxFlashDefPick *pick = (NxFlashDefPick *)data;
+    const GfxLightDef *def = header.lightDef;
+    if (!def || !def->name)
+        return;
+    if (strlen(pick->names) + strlen(def->name) + 2 < sizeof(pick->names)) {
+        strcat(pick->names, " ");
+        strcat(pick->names, def->name);
+    }
+    if (!I_stricmp(def->name, "mrt"))
+        pick->exact = (GfxLightDef *)def;
+    else if (!pick->flash && strstr(def->name, "flash"))
+        pick->flash = (GfxLightDef *)def;
+}
+
 void __cdecl R_InitFlashLightDef_SP()
 {
-    rgp.flashLightDef = R_RegisterLightDef("mrt");
+    // The flashlight's light def ("mrt" in the PC build) is not in every zone: Project Nova has none, so the
+    // TT-33 flashlight got the default def and lit nothing inside the ship. Fall back to a flashlight def that
+    // is loaded, then to the dynamic light's own, instead of asking the database for one that is missing.
+    NxFlashDefPick pick = {};
+    DB_EnumXAssets(ASSET_TYPE_LIGHT_DEF, NxFlashDefVisit, &pick, false);
+    GfxLightDef *def = pick.exact ? pick.exact : pick.flash ? pick.flash : rgp.dlightDef;
+    if (!def || !def->attenuation.image)
+        def = rgp.dlightDef;
+    rgp.flashLightDef = def;
+    Com_Printf(8, "[t5] flashlight light def: %s (loaded:%s)\n", def && def->name ? def->name : "(none)", pick.names);
 }
 
 #endif

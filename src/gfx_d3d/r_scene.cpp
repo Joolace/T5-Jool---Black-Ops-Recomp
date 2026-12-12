@@ -1075,7 +1075,15 @@ void __cdecl R_AddSpotLightToScene(
         light->falloff[1],
         light->projMatrix.m);
 
-    light->def = rgp.flashLightDef;
+    light->def = rgp.flashLightDef ? rgp.flashLightDef : rgp.dlightDef;
+    {
+        static bool s_logged;
+        if (!s_logged) {
+            s_logged = true;
+            Com_Printf(8, "[t5] first spot light: radius %.0f colour %.2f %.2f %.2f def %s\n", radius, r, g, b,
+                       light->def && light->def->name ? light->def->name : "(none)");
+        }
+    }
 
     scene.dynamicSpotLightNearPlaneOffset = spotOffset;
     R_CalcSpotLightPlanes(
