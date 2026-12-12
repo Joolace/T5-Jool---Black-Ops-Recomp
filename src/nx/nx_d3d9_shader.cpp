@@ -40,7 +40,9 @@ namespace {
 enum {  // opcodes (token & 0xFFFF) -- D3DSIO_*
     OP_MOV = 1, OP_ADD = 2, OP_SUB = 3, OP_MAD = 4, OP_MUL = 5, OP_RCP = 6, OP_RSQ = 7,
     OP_DP3 = 8, OP_DP4 = 9, OP_MIN = 10, OP_MAX = 11, OP_SLT = 12, OP_SGE = 13,
-    OP_EXP = 14, OP_LOG = 15, OP_LRP = 18, OP_FRC = 19,
+    OP_EXP = 14, OP_LOG = 15, OP_LIT = 16, OP_DST = 17, OP_LRP = 18, OP_FRC = 19,
+    OP_M4x4 = 20, OP_M4x3 = 21, OP_M3x4 = 22, OP_M3x3 = 23, OP_M3x2 = 24, OP_CRS = 33, OP_SGN = 34,
+    OP_EXPP = 78, OP_LOGP = 79, OP_CND = 80, OP_BREAKP = 96,
     OP_CALL = 25, OP_CALLNZ = 26, OP_LOOP = 27, OP_RET = 28, OP_ENDLOOP = 29, OP_LABEL = 30,
     OP_POW = 32, OP_ABS = 35, OP_NRM = 36, OP_SINCOS = 37,
     OP_REP = 38, OP_ENDREP = 39, OP_IF = 40, OP_IFC = 41, OP_ELSE = 42, OP_ENDIF = 43,
@@ -52,7 +54,7 @@ enum {  // opcodes (token & 0xFFFF) -- D3DSIO_*
 enum {  // register types
     RT_TEMP = 0, RT_INPUT = 1, RT_CONST = 2, RT_TEXTURE = 3, RT_RASTOUT = 4,
     RT_ATTROUT = 5, RT_OUTPUT = 6, RT_COLOROUT = 8, RT_DEPTHOUT = 9, RT_SAMPLER = 10,
-    RT_MISCTYPE = 17,   // ps_3.0 vPos (reg 0 = pixel position) / vFace (reg 1)
+    RT_MISCTYPE = 17, RT_PREDICATE = 19,   // ps_3.0 vPos (reg 0 = pixel position) / vFace (reg 1)
 };
 
 struct Operand { int type, reg, swizzle, writemask, mod, dmod;
@@ -116,6 +118,7 @@ struct Ctx {
     std::set<int> usedTemps;
     bool usedConst = false;
     bool usedA0    = false;   // MOVA / relative addressing: declare ivec4 a0
+    bool usedPred  = false;   // setp / predicated instructions: vec4 p0 (1.0 true, 0.0 false)
     bool usedSink  = false;   // a destination with no GLSL name: write nxSink
     bool usedDepth = false;   // oDepth: nxDepth.x goes to gl_FragDepth
     int  maxConst  = -1;      // highest runtime-constant register referenced (sizes vsc[]/psc[])
@@ -187,6 +190,7 @@ std::string regName(Ctx &c, const Operand &o, bool isDest) {
             break;
         case RT_DEPTHOUT: c.usedDepth = true; return "nxDepth";
         case RT_SAMPLER:  { std::ostringstream s; s << (c.isPixel ? "s" : "sv") << o.reg; return s.str(); }
+        case RT_PREDICATE: c.usedPred = true; return "p0";
         case RT_MISCTYPE: // vPos (pixel position) / vFace (front-facing)
             return o.reg == 1 ? "vec4(gl_FrontFacing ? 1.0 : -1.0)"
                               : "(gl_FragCoord - vec4(0.5, 0.5, 0.0, 0.0))";
@@ -237,7 +241,7 @@ std::string srcExpr(Ctx &c, const Operand &o) {
 
 // Emit one instruction as `dst<mask> = (<expr>)<mask>;`.
 void emitInstr(Ctx &c, int op, const Operand *src, int nsrc, const Operand &dst,
-               std::ostringstream &body, const std::string &ind, int ctrl = 0) {
+               std::ostringstream &body, const std::string &ind, int ctrl = 0, const Operand *pred = nullptr) {
     auto s = [&](int i) { return srcExpr(c, src[i]); };
     // TEXKILL discards the fragment when any of the tested register's xyz < 0; it has
     // no destination, so handle it before the dst<mask>= path below.
@@ -338,6 +342,37 @@ void emitInstr(Ctx &c, int op, const Operand *src, int nsrc, const Operand &dst,
                 expr = "texture(" + regName(c, src[1], false) + ", (" + s(0) + ")" + coords + ")";
             break;
         }
+        // Matrix multiplies: rows are the source register and the ones after it.
+        case OP_M4x4: case OP_M4x3: case OP_M3x4: case OP_M3x3: case OP_M3x2: {
+            const int rows = op == OP_M4x4 || op == OP_M3x4 ? 4 : op == OP_M3x2 ? 2 : 3;
+            const bool three = op != OP_M4x4 && op != OP_M4x3;
+            expr = "vec4(";
+            for (int i = 0; i < 4; ++i) {
+                if (i) expr += ", ";
+                if (i >= rows) { expr += "0.0"; continue; }
+                Operand row = src[1];
+                row.reg += i;
+                expr += three ? "dot((" + s(0) + ").xyz, (" + srcExpr(c, row) + ").xyz)"
+                              : "dot(" + s(0) + ", " + srcExpr(c, row) + ")";
+            }
+            expr += ")";
+            break;
+        }
+        case OP_CRS:   expr = "vec4(cross((" + s(0) + ").xyz, (" + s(1) + ").xyz), 0.0)"; break;
+        case OP_SGN:   expr = "sign(" + s(0) + ")"; break;
+        case OP_DST:   expr = "vec4(1.0, (" + s(0) + ").y * (" + s(1) + ").y, (" + s(0) + ").z, (" + s(1) + ").w)"; break;
+        case OP_LIT:   expr = "vec4(1.0, max((" + s(0) + ").x, 0.0), (" + s(0) + ").x > 0.0 ? pow(max((" + s(0) +
+                              ").y, 0.0), clamp((" + s(0) + ").w, -127.9961, 127.9961)) : 0.0, 1.0)"; break;
+        case OP_EXPP:  expr = "vec4(exp2((" + s(0) + ").x))"; break;
+        case OP_LOGP:  expr = "vec4(log2(abs((" + s(0) + ").x)))"; break;
+        case OP_CND:   expr = "mix(" + s(2) + ", " + s(1) + ", greaterThan(" + s(0) + ", vec4(0.5)))"; break;
+        // setp_<cmp>: the predicate register, per component.
+        case OP_SETP: {
+            static const char *fn[7] = { "greaterThan", "greaterThan", "equal", "greaterThanEqual",
+                                         "lessThan", "notEqual", "lessThanEqual" };
+            expr = std::string("vec4(") + fn[(ctrl >= 1 && ctrl <= 6) ? ctrl : 0] + "(" + s(0) + ", " + s(1) + "))";
+            break;
+        }
         default:
             if (!c.unknownOps++) c.firstUnknownOp = (unsigned)op;
             return;
@@ -345,6 +380,14 @@ void emitInstr(Ctx &c, int op, const Operand *src, int nsrc, const Operand &dst,
     std::string dn = regName(c, dst, true);
     std::string m  = maskStr(dst.writemask);
     if (dst.dmod & 1) expr = "clamp(" + expr + ", 0.0, 1.0)";   // _sat: clamp result to [0,1]
+    if (pred) {
+        // (p0) / (!p0) instr: only the components whose predicate is set are written.
+        std::string p = "p0" + swizStr(pred->swizzle);
+        if (pred->mod == 13) p = "(1.0 - " + p + ")";   // D3DSPSM_NOT
+        c.usedPred = true;
+        body << ind << dn << m << " = mix(" << dn << ", (" << expr << "), greaterThan(" << p << ", vec4(0.5)))" << m << ";\n";
+        return;
+    }
     body << ind << dn << m << " = (" << expr << ")" << m << ";\n";
 }
 
@@ -478,7 +521,7 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
         if (op == OP_DEFI) { Operand reg = decodeParam(tok[0]); c.idefs[reg.reg] = (int)tok[1];
                              c.idefLoop[reg.reg] = std::make_pair((int)tok[2], (int)tok[3]); tok += len; continue; }
         if (op == OP_DEFB || op == OP_LABEL || op == OP_CALL || op == OP_CALLNZ ||
-            op == OP_RET  || op == OP_SETP) {
+            op == OP_RET) {
             if (op != OP_DEFB && !c.unknownOps++) c.firstUnknownOp = (unsigned)op;
             tok += len; continue;
         }
@@ -486,6 +529,10 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
         // Structured control flow. (Dropping IF/ELSE/ENDIF would run both branches.)
         if (op == OP_ELSE)    { if (indent > 1) --indent; body << ind(indent) << "} else {\n"; ++indent; tok += len; continue; }
         if (op == OP_ENDIF || op == OP_ENDREP || op == OP_ENDLOOP) { if (indent > 1) --indent; body << ind(indent) << "}\n"; tok += len; continue; }
+        if (op == OP_BREAKP)  { Operand a = decodeParam(tok[0]); c.usedPred = true;
+                                std::string p = "(p0" + swizStr(a.swizzle) + ").x";
+                                if (a.mod == 13) p = "1.0 - " + p;
+                                body << ind(indent) << "if (" << p << " > 0.5) break;\n"; tok += len; continue; }
         if (op == OP_BREAK)   { body << ind(indent) << "break;\n"; tok += len; continue; }
         if (op == OP_IF)      { Operand a = decodeParam(tok[0]); body << ind(indent) << "if (bool((" << srcExpr(c, a) << ").x)) {\n"; ++indent; tok += len; continue; }
         if (op == OP_IFC)     { Operand a = decodeParam(tok[0]), b = decodeParam(tok[1]); body << ind(indent) << "if (" << cmpStr(ctrl, a, b) << ") {\n"; ++indent; tok += len; continue; }
@@ -510,11 +557,17 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
         // with the relative-addressing bit consumes an extra address token.
         Operand dst;
         int k = decodeParamRel(tok, dst);
+        // A predicated instruction (D3DSHADER_INSTRUCTION_PREDICATED) carries the predicate token right after
+        // its destination; read as a source it shifted every operand by one.
+        const bool predicated = (t & 0x10000000u) != 0;
+        Operand predOp;
+        if (predicated && k < len)
+            predOp = decodeParam(tok[k++]);
         Operand src[4];                      // texldd carries 4 sources (coords, sampler, ddx, ddy)
         int nsrc = 0;
         while (k < len && nsrc < 4) k += decodeParamRel(tok + k, src[nsrc++]);
         tok += len;
-        emitInstr(c, op, src, nsrc, dst, body, ind(indent), ctrl);
+        emitInstr(c, op, src, nsrc, dst, body, ind(indent), ctrl, predicated ? &predOp : nullptr);
     }
 
     std::ostringstream o;
@@ -692,6 +745,7 @@ static char *nxTranslate(const DWORD *tok, NxShaderInfo *info, bool vk)
                 o << "  " << varyingName(ou.second.first, ou.second.second) << " = vec4(0.0);\n";
     if (c.usedA0)    o << "  ivec4 a0 = ivec4(0);\n";
     if (c.usedSink)  o << "  vec4 nxSink = vec4(0.0);\n";
+    if (c.usedPred)  o << "  vec4 p0 = vec4(0.0);\n";
     if (c.usedDepth) o << "  vec4 nxDepth = vec4(gl_FragCoord.z);\n";
     o << body.str();
     if (!c.isPixel) {

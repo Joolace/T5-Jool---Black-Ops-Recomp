@@ -3858,6 +3858,12 @@ static NxVkShader *nxVkShaderCreate(int kind, const DWORD *code)
     NxVkShader *s = nxVkNew<NxVkShader>(kind);
     s->id = s_nextId++;
     s->glsl = NX_TranslateD3D9ShaderVk(code, &s->info);
+    static unsigned s_unknownLogged;
+    if (s->info.unknownOps && s_unknownLogged < 16) {   // an instruction the translator skips: likely wrong output
+        ++s_unknownLogged;
+        VKLOG("%s shader with %u instructions not translated (first opcode %u)\n", kind == K_PS ? "pixel" : "vertex",
+              s->info.unknownOps, s->info.firstUnknownOp);
+    }
     if (s->glsl) {
         s->hash = nxVkFnv(s->glsl, strlen(s->glsl));
         int top = -1;
