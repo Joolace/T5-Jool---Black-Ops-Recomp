@@ -120,6 +120,18 @@ Custom maps (a mod folder with the map's `.ff`, for example `mods/Kowloon/zombie
 offers the mod's map when you play, or from the game: Zombies > Solo > **CUSTOM MAPS**. Maps sold as a Windows `.exe`
 installer must be extracted first (on a PC, or with 7-Zip), then their `mods/<name>/` folder copied over.
 
+### Scripts (Plutonium compatible)
+Loose `.gsc` scripts load with every level, as on Plutonium T5. Put them in the game folder:
+- `scripts/sp/`: Campaign and Zombies
+- `scripts/sp/zom/` (or `scripts/zm/`): Zombies only
+- `scripts/mp/`: Multiplayer
+- a subfolder named after a map (`scripts/sp/zom/zombie_theater/`): that map only
+
+`main()` runs before the level's scripts, `init()` after them. Plutonium's `getFunction`, `replaceFunc`,
+`disableDetourOnce` and `isDedicated` work; `getFunction` needs both names written as text
+(`getFunction( "maps/_utility", "is_coop" )`). Compiled scripts (`.gscbin`) are not supported. Start with the
+`T5_NO_SCRIPTS=1` environment variable to skip them.
+
 ## What's new
 
 See the full [CHANGELOG](CHANGELOG.md). Highlights of **v0.21-alpha**:

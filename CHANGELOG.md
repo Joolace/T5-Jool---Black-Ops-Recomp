@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Scripts
+- **Plutonium-style scripts**: loose `.gsc` files in `scripts/sp/`, `scripts/sp/zom/` (or `scripts/zm/`) and `scripts/mp/` load with every level, with `main()` and `init()` run as on Plutonium T5
+- Plutonium's `getFunction`, `replaceFunc`, `disableDetourOnce` and `isDedicated`
+
+### Fixes
+- **Mali GPUs (Vulkan native)**: effects no longer streak across the screen (vertex shader outputs that were never written are now 0)
+- **Project Nova**: the TT-33 flashlight lights the ship again (its light definition is missing in that map)
+
 ## v0.21-alpha
 *December 2026*
 

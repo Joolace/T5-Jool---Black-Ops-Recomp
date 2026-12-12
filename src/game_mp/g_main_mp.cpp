@@ -1,4 +1,5 @@
 #ifdef T5_POSIX
+#include <t5/t5_pluto.h>
 #include <t5/t5_stats.h>
 #endif
 #include <bit>
@@ -1214,6 +1215,7 @@ void __cdecl    G_InitGame(int levelTime, int randomSeed, int restart, int regis
                 Path_AutoDisconnectPaths();
             }
 
+            T5_Pluto_RunMain();   // T5Jool: main() of the loose scripts, before the gametype and the level
             {
                 PROF_SCOPED("Load Game");
                 if (Pregame_ShouldLoadPregame())
@@ -1237,6 +1239,7 @@ void __cdecl    G_InitGame(int levelTime, int randomSeed, int restart, int regis
                 PROF_SCOPED("Load Level");
                 Scr_LoadLevel();
             }
+            T5_Pluto_RunInit();   // T5Jool: init() of the loose scripts
 
             {
                 PROF_SCOPED("Startup Gametype");

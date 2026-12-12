@@ -1,3 +1,4 @@
+#include <t5/t5_pluto.h>
 #include "cscr_parser.h"
 #ifdef KISAK_MP
 #include <server_mp/sv_bot_mp.h>
@@ -1285,6 +1286,21 @@ char *__cdecl Scr_ReadFile(
 {
     int file; // [esp+34h] [ebp-4h] BYREF
 
+    if (const char *loose = T5_Pluto_ScriptPath(extFilename))   // T5Jool: scripts/ next to the game (Plutonium layout)
+    {
+        if (FILE *f = fopen(loose, "rb"))
+        {
+            fseek(f, 0, SEEK_END);
+            const long len = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            char *sourceBuf = (char *)Hunk_AllocateTempMemoryHigh(len + 1, "Scr_ReadFile");
+            const size_t got = len > 0 ? fread(sourceBuf, 1, (size_t)len, f) : 0;
+            fclose(f);
+            sourceBuf[got] = 0;
+            Scr_AddSourceBufferInternal(inst, extFilename, codePos, sourceBuf, (int)got, 1, archive);
+            return sourceBuf;
+        }
+    }
     if ( fs_gameDirVar && *(_BYTE *)fs_gameDirVar->current.string )
     {
         if ( (FS_FOpenFileRead(extFilename, &file) & 0x80000000) != 0 )

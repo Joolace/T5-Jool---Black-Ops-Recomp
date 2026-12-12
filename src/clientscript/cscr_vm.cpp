@@ -1,3 +1,4 @@
+#include <t5/t5_pluto.h>
 #include "cscr_vm.h"
 #include "cscr_codepos.h"   // nx-port: pointer-sized code positions
 #include "cscr_stringlist.h"
@@ -5859,6 +5860,8 @@ thread_call:
             ++gThreadCount[inst];
 
 function_call:
+            if (g_t5PlutoDetours && inst == SCRIPTINSTANCE_SERVER)   // T5Jool: replaceFunc
+                localFs.pos = T5_Pluto_Detour(localFs.pos);
             gScrVmPub[inst].function_frame->fs.localVarCount = localFs.localVarCount;
             localFs.localVarCount = 0;
             ++gScrVmPub[inst].function_count;
