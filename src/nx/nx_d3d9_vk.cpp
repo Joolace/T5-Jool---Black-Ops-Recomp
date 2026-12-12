@@ -1096,6 +1096,9 @@ static bool nxVkDsStencil(void) { return s_ds && s_ds->owner && s_ds->owner->vf.
 // pass: size, format, draws, the shaders) and the GLSL of every shader the frame used. For bugs like a bloom
 // that lands in the wrong place, to find the pass that goes wrong.
 // ---------------------------------------------------------------------------
+// Hitch log: pipelines made on the render thread in the current frame, and the time they took.
+static double s_frameSyncPipeMs, s_hitchWaitMs;
+static unsigned s_frameSyncPipes, s_hitchUploads, s_hitchQueued;
 extern "C" const char *T5_LogsDir(void) __attribute__((weak));
 extern "C" float T5_GpuBusy(void) __attribute__((weak));
 struct NxVkCapPass {
@@ -1526,6 +1529,7 @@ static void nxVkUploadTexture(NxVkTexture *t)
             vkCmdCopyBufferToImage(cb, sl.buf, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
             t->dirty[i] = 0;
             ++s_stat.uploads;
+            ++s_hitchUploads;
         }
     nxVkBarrierImage(cb, t->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -2406,7 +2410,10 @@ static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
         nxVkLinkVs(d->vsGlsl, d->psGlsl, &linkedVs);
     if (s_cacheControl && nxVkSpirvKnown(linkedVs) && nxVkSpirvKnown(d->psHash)) {
         bool needCompile = false;
+        const double tSync = nxVkNowMs();
         VkPipeline p = nxVkBuildPipeline(*d, true, &needCompile);
+        s_frameSyncPipeMs += nxVkNowMs() - tSync;
+        ++s_frameSyncPipes;
         if (!needCompile) {
             delete d;
             s_pipelines[k] = p;
@@ -2415,6 +2422,7 @@ static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
         }
     }
     s_pipelines[k] = (VkPipeline)(uintptr_t)NXVK_PIPE_PENDING;
+    ++s_hitchQueued;
     d->lastWanted.store(s_serial, std::memory_order_relaxed);
     s_jobByKey[k] = d;
     ++s_jobsInFlight;
@@ -2979,6 +2987,7 @@ static void nxVkBeginFrame(void)
     const double t0 = nxVkNowMs();
     vkWaitForFences(s_dev, 1, &f.fence, VK_TRUE, UINT64_MAX);
     s_stat.waitMs += nxVkNowMs() - t0;
+    s_hitchWaitMs += nxVkNowMs() - t0;
     if (f.serial > s_completed)
         s_completed = f.serial;
     if (f.timed && s_timePool) {
@@ -4383,8 +4392,33 @@ HRESULT IDirect3DDevice9::EvictManagedResources() { return D3D_OK; }
 // ---------------------------------------------------------------------------
 // Present
 // ---------------------------------------------------------------------------
+// A frame that took much longer than the ones around it is logged with what the render thread did in it, to
+// find the small lags in play (T5_VK_HITCH=0 turns it off).
+static void nxVkHitchLog(void)
+{
+    static const bool s_on = [] { const char *e = getenv("T5_VK_HITCH"); return !e || e[0] != '0'; }();
+    static double s_last, s_avg = 16.0;
+    static unsigned s_logged;
+    const double now = nxVkNowMs(), dt = s_last > 0.0 ? now - s_last : 0.0;
+    s_last = now;
+    if (s_on && dt > 0.0 && dt > s_avg * 2.5 && dt > 20.0 && dt < 2000.0 && s_logged < 400) {
+        ++s_logged;
+        VKLOG("hitch: frame %.1f ms (usual %.1f); render thread made %u pipelines in %.1f ms, waited %.1f ms, %u uploads, "
+              "%u new pipelines queued\n", dt, s_avg, s_frameSyncPipes, s_frameSyncPipeMs, s_hitchWaitMs, s_hitchUploads,
+              s_hitchQueued);
+    }
+    if (dt > 0.0 && dt < 200.0)
+        s_avg += (dt - s_avg) * 0.05;
+    s_frameSyncPipeMs = 0.0;
+    s_frameSyncPipes = 0;
+    s_hitchWaitMs = 0.0;
+    s_hitchUploads = 0;
+    s_hitchQueued = 0;
+}
+
 static void nxVkReport(void)
 {
+    nxVkHitchLog();
     ++s_stat.frames;
     static const bool s_verbose = [] { const char *e = getenv("T5_VK_STATS"); return e && e[0] == '1'; }();
     const unsigned every = s_verbose ? 60 : 600;
