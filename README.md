@@ -130,7 +130,7 @@ Loose `.gsc` scripts load with every level, as on Plutonium T5. Put them in the 
 `main()` runs before the level's scripts, `init()` after them. Plutonium's `getFunction`, `replaceFunc`,
 `disableDetourOnce` and `isDedicated` work; `getFunction` needs both names written as text
 (`getFunction( "maps/_utility", "is_coop" )`). Compiled scripts (`.gscbin`) are not supported. Start with the
-`T5_NO_SCRIPTS=1` environment variable to skip them.
+`T5_NO_SCRIPTS=1` environment variable to skip them. Full guide with examples: [docs/SCRIPTS.md](docs/SCRIPTS.md).
 
 ## What's new
 
