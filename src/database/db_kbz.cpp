@@ -771,7 +771,7 @@ static int loadKbzImage(const char *path, KbzStorage &storage)
                path, assetCount, relocCount);
     return 1;
 }
-int DB_TryLoadKbz(const char *zoneName, const char *ffFilename, XZone *zone)
+int DB_TryLoadKbz(const char *zoneName, const char *ffFilename, XZone *zone, bool besideFirst)
 {
     char cand[2][512];
     int nCand = 0;
@@ -782,6 +782,12 @@ int DB_TryLoadKbz(const char *zoneName, const char *ffFilename, XZone *zone)
         size_t len = strlen(dst);
         if (len >= 3 && !strcmp(dst + len - 3, ".ff")) { strcpy(dst + len - 3, ".kbz"); nCand++; }
         else if (len + 5 < 512)                        { strcat(dst, ".kbz"); nCand++; }
+    }
+    if (besideFirst && nCand == 2) {
+        char first[512];
+        memcpy(first, cand[0], sizeof(first));
+        memcpy(cand[0], cand[1], sizeof(first));
+        memcpy(cand[1], first, sizeof(first));
     }
 
     for (int i = 0; i < nCand; ++i) {

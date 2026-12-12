@@ -6,7 +6,15 @@
 - **Plutonium-style scripts**: loose `.gsc` files in `scripts/sp/`, `scripts/sp/zom/` (or `scripts/zm/`) and `scripts/mp/` load with every level, with `main()` and `init()` run as on Plutonium T5
 - Plutonium's `getFunction`, `replaceFunc`, `disableDetourOnce` and `isDedicated`
 
+### Mods and custom maps (from OpenBLOPS-NX)
+- A script error while a map loads no longer ends the map: the error is logged and only that script stops
+- More than 8 reflection probes, brush and collision models the map lacks, notetracks out of order and missing textures give one warning instead of stopping the game
+- Bigger asset pools (models, animations, images, effects, menus...) and 512 MB for fastfiles, for large mods
+- A mod's .kbz is looked for in its own folder first, so a zone that shares its name with a stock one loads the mod's
+- Clearer log when a script calls a function that does not exist
+
 ### Fixes
+- **Lag spikes on Vulkan native**: the pipeline cache is saved on a background thread
 - **Mali GPUs (Vulkan native)**: effects no longer streak across the screen (vertex shader outputs that were never written are now 0)
 - **Project Nova**: the TT-33 flashlight lights the ship again (its light definition is missing in that map)
 

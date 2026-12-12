@@ -49,29 +49,25 @@ extern bool g_minimumFastFileLoaded;                                        // d
 #include <client_mp/cl_scrn_mp.h>
 
 
-#define POOLSIZE_XMODELPIECES      64
-#define POOLSIZE_PHYSPRESET        64
-#define POOLSIZE_PHYSCONSTRAINTS   64
-#define POOLSIZE_DESTRUCTIBLEDEF   64
-#ifdef T5_POSIX
-// T5Jool: custom maps made with LinkerMod (which raises this on PC) ship more animations than the
-// retail 5100: zombie_kow stopped with "Exceeded limit of 5100 'xanim' assets". Only pointers refer
-// to these, so a bigger pool costs a little memory and nothing else.
-#define POOLSIZE_XANIM             10200
-#else
-#define POOLSIZE_XANIM             5100
-#endif
-#ifdef T5_POSIX
-// T5Jool: mods such as Renaissance add hundreds of models on top of a stock map's
-// ("Exceeded limit of 1000 'xmodel' assets"). Models are referred to by pointer.
-#define POOLSIZE_XMODEL            2048
-#else
-#define POOLSIZE_XMODEL            1000
-#endif
+// Mods and custom maps (often built with LinkerMod, which raises these on PC) load
+// their assets on top of a stock map's and went past the retail limits ("Exceeded
+// limit of N '...' assets"): retail had xmodelpieces/physpreset/physconstraints/
+// destructibledef 64, xanim 5100, xmodel 1000, techset 2048, image 4608, lightdef 32,
+// menufile 164, menu 1024, localize 10240, fx 500, rawfile 1024, stringtable 576.
+// These assets are referred to by pointer, so a bigger pool only costs memory
+// (about 7.5 MB on Switch). Not raised: materials (the draw surface keeps a 12-bit
+// sorted index, so 4096 is a hard limit), sounds and weapons (other fixed tables
+// depend on them).
+#define POOLSIZE_XMODELPIECES      256
+#define POOLSIZE_PHYSPRESET        256
+#define POOLSIZE_PHYSCONSTRAINTS   256
+#define POOLSIZE_DESTRUCTIBLEDEF   256
+#define POOLSIZE_XANIM             16384
+#define POOLSIZE_XMODEL            4096
 #define POOLSIZE_MATERIAL          4096
-#define POOLSIZE_TECHSET           2048
+#define POOLSIZE_TECHSET           4096
 //#define POOLSIZE_IMAGE             4224
-#define POOLSIZE_IMAGE             4608
+#define POOLSIZE_IMAGE             9216
 #define POOLSIZE_SOUND             32
 #define POOLSIZE_SOUND_PATCH       16
 #define POOLSIZE_COL_MAP_SP        1
@@ -81,26 +77,20 @@ extern bool g_minimumFastFileLoaded;                                        // d
 #define POOLSIZE_GAME_MAP_MP       1
 #define POOLSIZE_MAP_ENTS          2
 #define POOLSIZE_GFX_MAP           1
-#define POOLSIZE_LIGHTDEF          32
+#define POOLSIZE_LIGHTDEF          128
 #define POOLSIZE_UI_MAP            0
 #define POOLSIZE_FONT              16
 //#define POOLSIZE_MENUFILE          128
-#define POOLSIZE_MENUFILE          164
+#define POOLSIZE_MENUFILE          512
 //#define POOLSIZE_MENU              850
-#define POOLSIZE_MENU              1024
-#define POOLSIZE_LOCALIZE          10240
+#define POOLSIZE_MENU              2048
+#define POOLSIZE_LOCALIZE          20480
 #define POOLSIZE_WEAPON            2048
 #define POOLSIZE_WEAPONDEF         0
 #define POOLSIZE_WEAPONVARIANT     0
 #define POOLSIZE_SNDDRIVERGLOBALS  1
 //#define POOLSIZE_FX                450
-#ifdef T5_POSIX
-// T5Jool: a mod's own effects (mod.ff) stay loaded on every map, so a mod plus a big stock map
-// (Kowloon's mod on Kino der Toten) went past 500. Effects are referred to by pointer only.
-#define POOLSIZE_FX                2000
-#else
-#define POOLSIZE_FX                500
-#endif
+#define POOLSIZE_FX                4096
 #define POOLSIZE_IMPACTFX          4
 #define POOLSIZE_AITYPE            0
 #define POOLSIZE_MPTYPE            0
@@ -108,9 +98,9 @@ extern bool g_minimumFastFileLoaded;                                        // d
 #define POOLSIZE_MPHEAD            0
 #define POOLSIZE_CHARACTER         0
 #define POOLSIZE_XMODELALIAS       0
-#define POOLSIZE_RAWFILE           1024
+#define POOLSIZE_RAWFILE           4096
 //#define POOLSIZE_STRINGTABLE       256
-#define POOLSIZE_STRINGTABLE       576
+#define POOLSIZE_STRINGTABLE       1024
 #define POOLSIZE_PACKINDEX         16
 #define POOLSIZE_XGLOBALS          1
 #define POOLSIZE_DDL               24
@@ -665,13 +655,10 @@ struct// $73C9AB3B505E60D629E435B147795978 // sizeof=0x8011C
 unsigned __int8 g_fileBuf[524288];
 
 unsigned __int16 db_hashTable[0x8000/*32768*/];
-// T5Jool: with the bigger asset pools a mod plus a map can register more than 32768 assets in all.
-// Entries are linked by 16-bit indices (XAssetEntry::nextHash, db_hashTable), so 65536 is the ceiling.
-#ifdef T5_POSIX
+// Asset entries are linked by 16-bit indices (XAssetEntry::nextHash, db_hashTable),
+// so 65536 is the ceiling; the bigger pools above can register more than the
+// retail 32768 when a mod is loaded on top of a map.
 #define DB_ASSET_ENTRY_COUNT 65536
-#else
-#define DB_ASSET_ENTRY_COUNT 32768
-#endif
 XAssetEntryPoolEntry g_assetEntryPool[DB_ASSET_ENTRY_COUNT];
 XZoneName g_zoneNames[33];
 
@@ -4381,13 +4368,14 @@ int __cdecl DB_TryLoadXFileInternal(const char *zoneName, int zoneFlags)
         // loader on the raw .ff would corrupt pointers and crash, so we treat
         // the zone as an (empty) success and let assets be reported missing at
         // lookup -- which pinpoints the next asset type to add to the converter.
-#ifdef T5_POSIX
-        // T5Jool: a mod's zone (and a user map) is opened by DB_ModXFileHandle from its own folder, but
-        // filename still held the base game's zone/<language>/ path, so its .kbz was looked for there
-        if ( zoneDir == FFD_MOD_DIR || zoneDir == FFD_USER_MAP )
+        // DB_ModXFileHandle opens a mod's zone (or a user map's) from its own folder,
+        // but filename still holds the base game's zone/<language>/ path. Point it at
+        // the folder the zone came from, and look for the .kbz there first: a mod's
+        // zone can share its name with a stock zone in kbz/.
+        const bool zoneFromModFolder = zoneDir == FFD_MOD_DIR || zoneDir == FFD_USER_MAP;
+        if ( zoneFromModFolder )   // T5Jool: both from their own folder, as before the merge
             DB_BuildOSPath_FromSource(g_zoneNames[g_zoneIndex].name, zoneDir, 0x100u, filename);
-#endif
-        int nxKbz = DB_TryLoadKbz(g_zoneNames[g_zoneIndex].name, filename, zone);
+        int nxKbz = DB_TryLoadKbz(g_zoneNames[g_zoneIndex].name, filename, zone, zoneFromModFolder);
         CloseHandle(zoneFile); // DB_LoadXFile would have consumed+closed it
         if ( nxKbz == 0 )
             Com_PrintWarning(10, "nx: no .kbz for zone '%s'; skipping raw .ff load\n",

@@ -51,6 +51,7 @@ const dvar_t *cl_dblTapMaxHoldTime;
 const dvar_t *cl_dblTapMaxDelayTime;
 
 
+
 void __cdecl CL_SetStance(int localClientNum, StanceState stance)
 {
     if ( !playersKb[localClientNum][27].active && !playersKb[localClientNum][11].active )

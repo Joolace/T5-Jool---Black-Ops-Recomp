@@ -6,6 +6,9 @@
 #include <win32/win_common.h>
 #include <qcommon/common.h>
 #include <win32/win_mini_dumper.h>
+#ifdef KISAK_NX
+#include <mutex>
+#endif
 
 #ifdef T5_POSIX
 extern "C" void T5_LogAssertBacktrace(void) __attribute__((weak));   // t5_android.cpp (Android only)
