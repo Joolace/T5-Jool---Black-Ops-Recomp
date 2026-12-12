@@ -2243,6 +2243,7 @@ static VkPipeline nxVkBuildPipeline(const NxVkPipeDesc &d, bool cachedOnly = fal
 }
 
 static void nxVkSavePipelineCache(void);
+static std::atomic<bool> s_pipeSaving{false};
 
 // --- Pipelines are made on worker threads (T5_VK_ASYNC=0: at the draw, as before). A draw whose pipeline is
 // not ready yet is skipped, as DXVK's async option does: a few frames without an object the first time it is
@@ -2322,7 +2323,7 @@ static void nxVkStopWorkers(void)
         s_jobsInFlight -= (unsigned)s_jobs.size();
         s_jobs.clear();
     }
-    for (int i = 0; i < 400 && s_jobsInFlight; ++i)
+    for (int i = 0; i < 400 && (s_jobsInFlight || s_pipeSaving); ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (s_pipeCacheDirty)
         nxVkSavePipelineCache();
@@ -2423,6 +2424,21 @@ static VkPipeline nxVkPipeline(const NxVkPipeKey &k)
     }
     s_jobCv.notify_one();
     return (VkPipeline)(uintptr_t)NXVK_PIPE_PENDING;
+}
+
+
+// The pipeline cache grows to tens of MB: written on the render thread it stalled the game for a moment every
+// time new pipelines had been made (the small lags in play). It is written on a thread of its own now; the
+// driver keeps the cache itself thread-safe (it is not created externally synchronized).
+static void nxVkSavePipelineCacheAsync(void)
+{
+    bool idle = false;
+    if (!s_pipeCache || s_cacheDir.empty() || !s_pipeSaving.compare_exchange_strong(idle, true))
+        return;
+    std::thread([] {
+        nxVkSavePipelineCache();
+        s_pipeSaving = false;
+    }).detach();
 }
 
 static void nxVkSavePipelineCache(void)
@@ -4390,9 +4406,9 @@ static void nxVkReport(void)
     }
     // Saved while the workers are still busy too: Android often ends the app without running atexit, and a
     // session spent building pipelines then left nothing for the next run (the sky took several restarts).
-    if (s_pipeCacheDirty) {
-        nxVkSavePipelineCache();
+    if (s_pipeCacheDirty && !s_pipeSaving) {
         s_pipeCacheDirty = false;
+        nxVkSavePipelineCacheAsync();
     }
     memset(&s_stat, 0, sizeof(s_stat));
 }
