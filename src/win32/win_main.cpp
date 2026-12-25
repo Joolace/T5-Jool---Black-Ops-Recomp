@@ -156,16 +156,27 @@ void __cdecl Sys_ArchiveInfo(int checksum)
     Dvar_SetInt((dvar_s *)sys_configSum, checksum);
 }
 
+// T5Jool: an error exit leaves through NX_PrepareExit first. On Android a plain exit() runs every library's
+// static destructors while Android's own UI threads (text layout in minikin, hwui) still use them, and the
+// app then dies with "pthread_mutex_lock called on a destroyed mutex" (SIGABRT) on top of the error.
+extern "C" void NX_PrepareExit(void); // nx_main.cpp
+static void T5_ErrorExit(int code)
+{
+    NX_PrepareExit();
+    exit(code);
+}
+
 void __cdecl    Sys_DirectXFatalError()
 {
     HWND ActiveWindow; // eax
     char *v1; // [esp-Ch] [ebp-Ch]
     char *v2; // [esp-8h] [ebp-8h]
 
+
     if ( Monkey_IsRunning() )
     {
         Monkey_Error("Sys_DirectXFatalError");
-        exit(-1);
+        T5_ErrorExit(-1);
     }
     Sys_EnterCriticalSection(CRITSECT_FATAL_ERROR);
     v2 = Win_LocalizeRef("WIN_DIRECTX_INIT_TITLE");
@@ -174,7 +185,7 @@ void __cdecl    Sys_DirectXFatalError()
     MessageBoxA(ActiveWindow, v1, v2, 0x10u);
     ShellExecuteA(0, "open", "Docs\\TechHelp\\Tech Help\\Information\\DirectX.htm", 0, 0, 3);
     //BLOPS_NULLSUB();
-    exit(-1);
+    T5_ErrorExit(-1);
 }
 
 void __cdecl    Sys_OutOfMemErrorInternal(const char *filename, int line)
@@ -191,7 +202,7 @@ void __cdecl    Sys_OutOfMemErrorInternal(const char *filename, int line)
     {
         v2 = va("Sys_OutOfMemErrorInternal(%s, %d)", filename, line);
         Monkey_Error(v2);
-        exit(-1);
+        T5_ErrorExit(-1);
     }
     Sys_EnterCriticalSection(CRITSECT_FATAL_ERROR);
     Com_Printf(16, "Out of memory: filename '%s', line %d\n", filename, line);
@@ -200,7 +211,7 @@ void __cdecl    Sys_OutOfMemErrorInternal(const char *filename, int line)
     ActiveWindow = GetActiveWindow();
     MessageBoxA(ActiveWindow, v4, v5, 0x10u);
     //BLOPS_NULLSUB();
-    exit(-1);
+    T5_ErrorExit(-1);
 }
 
 void __cdecl Sys_QuitAndStartProcess(const char *exeName)
@@ -248,7 +259,7 @@ void    Sys_Error(char *error, ...)
     if ( Monkey_IsRunning() )
     {
         Monkey_Error(string);
-        exit(0);
+        T5_ErrorExit(0);
     }
 
     FixWindowsDesktop();
@@ -277,7 +288,7 @@ void    Sys_Error(char *error, ...)
         }
     }
     //BLOPS_NULLSUB();
-    exit(0);
+    T5_ErrorExit(0);
 }
 
 #ifdef KISAK_NX
@@ -672,7 +683,7 @@ void    Sys_NoFreeFilesError()
     if ( Monkey_IsRunning() )
     {
         Monkey_Error("Sys_NoFreeFilesError");
-        exit(-1);
+        T5_ErrorExit(-1);
     }
     Sys_EnterCriticalSection(CRITSECT_FATAL_ERROR);
     v2 = Win_LocalizeRef("WIN_DISK_FULL_TITLE");
@@ -680,7 +691,7 @@ void    Sys_NoFreeFilesError()
     ActiveWindow = GetActiveWindow();
     MessageBoxA(ActiveWindow, v1, v2, 0x10u);
     //BLOPS_NULLSUB();
-    exit(-1);
+    T5_ErrorExit(-1);
 }
 
 int __cdecl Sys_IsGameProcess(unsigned int id)

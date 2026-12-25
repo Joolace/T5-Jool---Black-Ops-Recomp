@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- **Android: no extra crash when the game closes on an error.** Error exits now leave the same way as a normal quit, so Android's text layout no longer aborts on a destroyed mutex.
+
 ## v0.24-alpha
 *December 2026*
 
