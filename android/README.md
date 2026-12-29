@@ -22,9 +22,12 @@ tools/android/build.sh      # -> out/T5Jool-alpha.apk   (build.sh install = anch
 
 ## Lanciatore
 
-- **Vulkan driver**: driver di sistema (Qualcomm) o un driver importato da uno zip nel formato di
-  adrenotools (con `meta.json`, es. Turnip). Se il driver personalizzato non si carica il gioco usa
-  quello di sistema e lo scrive nel log.
+- **Vulkan driver**: su Adreno puoi scaricare Turnip da **Settings → Graphics → Download a driver**.
+  Se hai già un pacchetto AdrenoTools, ad esempio uno ZIP scaricato con
+  [Driver Driver](https://github.com/chosen-man/driver-driver/blob/main/docs/start/it.md),
+  tocca **Import a driver** nella stessa schermata
+  e seleziona il file `.zip` con `meta.json` senza estrarlo.
+  Se il driver non si carica, il gioco usa quello di sistema (Qualcomm) e lo scrive nel log.
 - **Resolution**: scala della superficie (il compositore di Android la ingrandisce a tutto schermo).
 - **Quality / FPS limit / Show FPS / DXVK overlay**.
 - **Touch controls**: opacità, dimensione, velocità della mira. Con un controller in uso spariscono.
