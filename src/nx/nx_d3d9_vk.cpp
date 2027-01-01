@@ -1141,7 +1141,7 @@ static void nxVkConvert(unsigned char conv, const BYTE *src, UINT pitch, UINT w,
 }
 
 // T5Jool: DXT blocks -> ETC2 RGBA8 blocks (16 bytes each), for a GPU without BC: a quarter of RGBA8's memory.
-static void nxVkTranscodeEtc2(unsigned char conv, const BYTE *src, UINT pitch, UINT w, UINT h, BYTE *dst)
+static void nxVkEncodeEtc2(unsigned char conv, const BYTE *src, UINT pitch, UINT w, UINT h, BYTE *dst)
 {
     const UINT bb = conv == CONV_DXT1 ? 8 : 16, bw = (w + 3) / 4, bh = (h + 3) / 4;
     auto rows = [&](UINT from, UINT to) {
@@ -1166,6 +1166,61 @@ static void nxVkTranscodeEtc2(unsigned char conv, const BYTE *src, UINT pitch, U
     rows(0, std::min(bh, step));
     for (unsigned k = 1; k < n; ++k)
         helpers[k - 1].join();
+}
+
+// The big levels' ETC2 blocks are kept on disk (<cache>/etc2/<hash>.etc, keyed by the DXT data and its size), so
+// a texture seen before is read back instead of encoded again: no hitch the second time. Small levels encode in
+// well under a millisecond and are not cached. At most 1 GB written per run.
+static uint64_t nxVkEtc2Hash(unsigned char conv, const BYTE *src, size_t bytes, UINT w, UINT h)
+{
+    uint64_t x = 0x9E3779B97F4A7C15ull ^ ((uint64_t)w << 40 | (uint64_t)h << 16 | conv);
+    size_t i = 0;
+    for (; i + 8 <= bytes; i += 8) {
+        uint64_t v;
+        memcpy(&v, src + i, 8);
+        x = (x ^ v) * 0x100000001B3ull;
+        x ^= x >> 29;
+    }
+    for (; i < bytes; ++i)
+        x = (x ^ src[i]) * 0x100000001B3ull;
+    return x ^ bytes;
+}
+
+static void nxVkTranscodeEtc2(unsigned char conv, const BYTE *src, UINT pitch, UINT w, UINT h, BYTE *dst)
+{
+    const UINT bw = (w + 3) / 4, bh = (h + 3) / 4;
+    const size_t out = (size_t)bw * bh * 16, in = (size_t)pitch * bh;
+    static std::atomic<uint64_t> s_written{0};
+    static bool s_dirMade;
+    if (bw * bh < 4096 || s_cacheDir.empty()) {
+        nxVkEncodeEtc2(conv, src, pitch, w, h, dst);
+        return;
+    }
+    char path[512];
+    snprintf(path, sizeof(path), "%s/etc2/%016llx.etc", s_cacheDir.c_str(),
+             (unsigned long long)nxVkEtc2Hash(conv, src, in, w, h));
+    if (FILE *f = fopen(path, "rb")) {
+        const bool ok = fread(dst, 1, out, f) == out && fgetc(f) == EOF;
+        fclose(f);
+        if (ok)
+            return;
+    }
+    nxVkEncodeEtc2(conv, src, pitch, w, h, dst);
+    if (s_written.load() > (1ull << 30))
+        return;
+    if (!s_dirMade) {
+        mkdir((s_cacheDir + "/etc2").c_str(), 0755);
+        s_dirMade = true;
+    }
+    char tmp[560];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    if (FILE *f = fopen(tmp, "wb")) {
+        const bool ok = fwrite(dst, 1, out, f) == out;
+        if (fclose(f) == 0 && ok && rename(tmp, path) == 0)
+            s_written += out;
+        else
+            remove(tmp);
+    }
 }
 
 // ===========================================================================

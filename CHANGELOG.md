@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Performance
-- **Settings > Graphics > Compressed textures (experimental)**, for Mali and older Adreno with Vulkan: the game's textures stay compressed (ETC2) instead of being unpacked to four times their size, so they take a quarter of the memory. Surfaces can look slightly blockier, and a texture can hitch once the first time it shows up.
+- **Settings > Graphics > Compressed textures (experimental)**, for Mali and older Adreno with Vulkan: the game's textures stay compressed (ETC2) instead of being unpacked to four times their size, so they take a quarter of the memory. Surfaces can look slightly blockier. Big textures are kept ready on the phone after the first time, so they don't hitch again.
 - **Settings > Graphics > Ultra low (very old phones)**: the lowest detail on top of the quality, for phones that struggle even with Potato. Simpler models much sooner, flat surfaces without bumps or shine, no sun glare or reflections, fewer bodies, ragdolls and particles. It looks a lot plainer, but runs much lighter.
 - **Big mods and the game load faster on phones with many cores.** Converted game files are now packed in small pieces that load on several cores at once, instead of one long piece on a single core. Files converted by older versions are repacked once, automatically, the next time you press Play ("Making the game files load faster").
 
