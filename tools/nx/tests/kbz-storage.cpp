@@ -101,6 +101,28 @@ static std::vector<uint8_t> packFixture(const std::vector<uint8_t> &data) {
     packed.resize(headerSize + length);
     return packed;
 }
+// T5Jool: "KBZF", independent zstd frames (small frames here so the reader's window wraps many times)
+static std::vector<uint8_t> packFramed(const std::vector<uint8_t> &data, uint32_t frameSize) {
+    const uint32_t frames = uint32_t((data.size() + frameSize - 1) / frameSize);
+    std::vector<uint8_t> packed{'K', 'B', 'Z', 'F'};
+    append<uint64_t>(packed, data.size());
+    append<uint32_t>(packed, frameSize);
+    append<uint32_t>(packed, frames);
+    std::vector<std::vector<uint8_t>> bodies(frames);
+    for (uint32_t f = 0; f < frames; ++f) {
+        const size_t begin = size_t(f) * frameSize, size = std::min<size_t>(frameSize, data.size() - begin);
+        auto *context = ZSTD_createCCtx();
+        ZSTD_CCtx_setParameter(context, ZSTD_c_checksumFlag, 1);
+        bodies[f].resize(ZSTD_compressBound(size));
+        const size_t n = ZSTD_compress2(context, bodies[f].data(), bodies[f].size(), data.data() + begin, size);
+        ZSTD_freeCCtx(context);
+        require(!ZSTD_isError(n), "could not compress frame");
+        bodies[f].resize(n);
+        append<uint32_t>(packed, uint32_t(n));
+    }
+    for (auto &b : bodies) packed.insert(packed.end(), b.begin(), b.end());
+    return packed;
+}
 static size_t previousProgress;
 static void progress(size_t completed, size_t total) {
     require(completed <= total && (!completed || completed >= previousProgress), "invalid read progress");
@@ -158,6 +180,27 @@ int main(int argc, char **argv) {
                 "packed loader allocated a second copy");
         DB_FreeKbzStorage(storage);
         require(!liveBytes, "packed unload leaked memory");
+        {
+            const auto framed = packFramed(unpacked, 4096);
+            write(path, framed);
+            previousProgress = 0;
+            require(DB_ReadKbz(path.string().c_str(), &storage, progress) == 1, "framed zone rejected");
+            require(previousProgress == unpacked.size(), "framed progress did not reach EOF");
+            require(storage->blocks[0][599999] == 0x5a && !storage->blocks[1][31], "framed zone data changed");
+            DB_FreeKbzStorage(storage);
+            for (size_t length : {size_t(20), size_t(framed.size() / 2), framed.size() - 1}) {
+                write(path, {framed.begin(), framed.begin() + length});
+                require(DB_ReadKbz(path.string().c_str(), &storage) == -1, "truncated framed zone accepted");
+            }
+            auto bad = framed; bad[bad.size() - 40] ^= 0xff; write(path, bad);
+            require(DB_ReadKbz(path.string().c_str(), &storage) == -1, "damaged framed zone accepted");
+            for (int i = 0; i < 20; ++i) {   // load/unload cycles with the worker threads
+                write(path, framed);
+                require(DB_ReadKbz(path.string().c_str(), &storage) == 1, "framed reload failed");
+                DB_FreeKbzStorage(storage);
+            }
+            puts("framed (KBZF) zone: OK");
+        }
         for (size_t length : {size_t(4), size_t(12), packed.size() - 1}) {
             write(path, {packed.begin(), packed.begin() + length});
             require(DB_ReadKbz(path.string().c_str(), &storage) == -1 && !storage && !liveBytes,

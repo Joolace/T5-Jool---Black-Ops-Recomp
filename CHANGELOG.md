@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+- **Big mods and the game load faster on phones with many cores.** Converted game files are now packed in small pieces that load on several cores at once, instead of one long piece on a single core. Files converted by older versions are repacked once, automatically, the next time you press Play ("Making the game files load faster").
+
 ## v0.25-alpha
 *December 2026*
 

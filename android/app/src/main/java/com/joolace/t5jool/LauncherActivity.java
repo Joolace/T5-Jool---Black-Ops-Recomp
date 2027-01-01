@@ -2571,7 +2571,10 @@ public class LauncherActivity extends Activity {
                 .show();
             return;
         }
-        if (todo.isEmpty()) {
+        // 0.26: zones packed by older versions as one zstd stream ("KBZZ") load on one core only. They are
+        // repacked once in independent frames ("KBZF") that the game decompresses on several cores.
+        final List<File> repack = oldPackedZones(kbz, game);
+        if (todo.isEmpty() && repack.isEmpty()) {
             then.run();
             return;
         }
@@ -2583,11 +2586,13 @@ public class LauncherActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(16), dp(24), dp(8));
-        TextView status = text("Preparing the game files (" + todo.size() + " zones). This happens once and takes a few minutes.",
+        TextView status = text(todo.isEmpty()
+            ? "Making the game files load faster (" + repack.size() + " files). This happens once."
+            : "Preparing the game files (" + todo.size() + " zones). This happens once and takes a few minutes.",
             14, TEXT, false);
         box.addView(status);
         android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(todo.size());
+        bar.setMax(todo.size() + repack.size());
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
         blp.topMargin = dp(16);
         box.addView(bar, blp);
@@ -2617,6 +2622,23 @@ public class LauncherActivity extends Activity {
                     shrinkZone(ff, out);
                 }
             }
+            for (int n = 0; n < repack.size(); ++n) {
+                File f = repack.get(n);
+                final int done = todo.size() + n;
+                final String name = f.getName();
+                final int count = repack.size(), index = n;
+                runOnUiThread(() -> {
+                    bar.setProgress(done);
+                    status.setText("Making the game files load faster: " + name + " (" + (index + 1) + "/" + count + ")");
+                });
+                File tmp = new File(f.getParentFile(), f.getName() + "." + System.nanoTime() + ".tmp");
+                long time = f.lastModified();
+                // keeps its date: the converted zone must stay newer than its .ff
+                if (runTool(log, lib + "/libt5kbzpack.so", f.getAbsolutePath(), tmp.getAbsolutePath())
+                        && tmp.length() > 0 && tmp.renameTo(f))
+                    f.setLastModified(time);
+                tmp.delete();   // failed or left over: the old file still works
+            }
             try (OutputStream o = new FileOutputStream(new File(kbz, "convert.log"))) {
                 o.write(log.toString().getBytes());
             } catch (Exception ignored) {
@@ -2639,6 +2661,29 @@ public class LauncherActivity extends Activity {
             runOnUiThread(() -> { dlg.dismiss(); toast("Preparing the game files failed: " + e); });
         });
         conv.start();
+    }
+
+    /** Converted zones still packed as one zstd stream (KBZZ), in kbz/ and in the mods' folders. */
+    private List<File> oldPackedZones(File kbz, File game) {
+        List<File> out = new ArrayList<>();
+        List<File> dirs = new ArrayList<>();
+        dirs.add(kbz);
+        for (String m : T5Settings.mods(mSettings.gameDir))
+            dirs.add(new File(new File(game, "mods"), m));
+        for (File dir : dirs) {
+            File[] files = dir.listFiles((d, n) -> n.toLowerCase(Locale.US).endsWith(".kbz"));
+            if (files == null)
+                continue;
+            for (File f : files) {
+                byte[] magic = new byte[4];
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                    if (in.read(magic) == 4 && magic[0] == 'K' && magic[1] == 'B' && magic[2] == 'Z' && magic[3] == 'Z')
+                        out.add(f);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return out;
     }
 
     /** Empties a converted .ff (0 bytes, the file stays: the engine checks it exists). Returns the bytes freed. */
