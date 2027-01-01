@@ -10,8 +10,13 @@
 // multipliers around the block's range. Header-only so a desktop test can check it (tools/nx/tests/etc2.cpp).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string>
+#include <thread>
+#include <sys/stat.h>
 
 namespace nxetc2 {
 
@@ -183,6 +188,81 @@ static inline void encodeRgba(const uint8_t (*px)[4], uint8_t out[16])
 {
     encodeAlpha(px, out);
     encodeColor(px, out + 8);
+}
+
+// A whole texture level: decode(blockPointer, px) turns one source block into 16 RGBA pixels, each block is
+// encoded to 16 bytes of ETC2 at dst (rows of (w+3)/4 blocks). A big level (4096 blocks and more) runs on up
+// to 6 threads and is kept in cacheDir/<hash>.etc when cacheDir is set, so the next time it is read back
+// instead of encoded again (at most 1 GB written per run). The same for the Vulkan and the OpenGL ES renderer.
+inline uint64_t levelHash(const uint8_t *src, size_t bytes, unsigned w, unsigned h, unsigned salt)
+{
+    uint64_t x = 0x9E3779B97F4A7C15ull ^ ((uint64_t)w << 40 | (uint64_t)h << 16 | salt);
+    size_t i = 0;
+    for (; i + 8 <= bytes; i += 8) {
+        uint64_t v;
+        memcpy(&v, src + i, 8);
+        x = (x ^ v) * 0x100000001B3ull;
+        x ^= x >> 29;
+    }
+    for (; i < bytes; ++i)
+        x = (x ^ src[i]) * 0x100000001B3ull;
+    return x ^ bytes;
+}
+
+template<class Decode>
+void transcodeLevel(Decode decode, const uint8_t *src, unsigned pitch, unsigned blockBytes, unsigned w, unsigned h,
+                    uint8_t *dst, const std::string &cacheDir, unsigned salt)
+{
+    const unsigned bw = (w + 3) / 4, bh = (h + 3) / 4;
+    const size_t out = (size_t)bw * bh * 16;
+    const bool big = bw * bh >= 4096;
+    char path[512] = "";
+    if (big && !cacheDir.empty()) {
+        snprintf(path, sizeof(path), "%s/%016llx.etc", cacheDir.c_str(),
+                 (unsigned long long)levelHash(src, (size_t)pitch * bh, w, h, salt));
+        if (FILE *f = fopen(path, "rb")) {
+            const bool ok = fread(dst, 1, out, f) == out && fgetc(f) == EOF;
+            fclose(f);
+            if (ok)
+                return;
+        }
+    }
+    auto rows = [&](unsigned from, unsigned to) {
+        for (unsigned by = from; by < to; ++by)
+            for (unsigned bx = 0; bx < bw; ++bx) {
+                uint8_t px[16][4];
+                decode(src + (size_t)by * pitch + (size_t)bx * blockBytes, px);
+                encodeRgba(px, dst + ((size_t)by * bw + bx) * 16);
+            }
+    };
+    unsigned n = big ? std::thread::hardware_concurrency() : 1;
+    n = n < 1 ? 1 : n > 6 ? 6 : n;
+    if (n == 1 || bh < n) {
+        rows(0, bh);
+    } else {
+        std::thread helpers[5];
+        const unsigned step = (bh + n - 1) / n;
+        for (unsigned k = 1; k < n; ++k) {
+            const unsigned a = k * step < bh ? k * step : bh, b = (k + 1) * step < bh ? (k + 1) * step : bh;
+            helpers[k - 1] = std::thread(rows, a, b);
+        }
+        rows(0, step < bh ? step : bh);
+        for (unsigned k = 1; k < n; ++k)
+            helpers[k - 1].join();
+    }
+    static std::atomic<uint64_t> s_written{0};
+    if (!path[0] || s_written.load() > (1ull << 30))
+        return;
+    mkdir(cacheDir.c_str(), 0755);
+    char tmp[560];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    if (FILE *f = fopen(tmp, "wb")) {
+        const bool ok = fwrite(dst, 1, out, f) == out;
+        if (fclose(f) == 0 && ok && rename(tmp, path) == 0)
+            s_written += out;
+        else
+            remove(tmp);
+    }
 }
 
 } // namespace nxetc2

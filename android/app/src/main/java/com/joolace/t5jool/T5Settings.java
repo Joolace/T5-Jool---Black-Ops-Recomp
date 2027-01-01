@@ -427,7 +427,7 @@ final class T5Settings {
             }
         }
         if (etc2Textures)
-            a.add("--t5-env=T5_VK_ETC2=1");   // 0.26: Vulkan re-encodes DXT textures to ETC2 when the GPU has no BC
+            a.add("--t5-env=T5_VK_ETC2=1");   // 0.26: Vulkan and OpenGL ES re-encode DXT textures to ETC2 when the GPU has no BC
         float scale = renderScale(ctx);
         if (scale < 0.99f) {
             // il gioco disegna a questa scala e DXVK ingrandisce allo schermo con l'upscaler

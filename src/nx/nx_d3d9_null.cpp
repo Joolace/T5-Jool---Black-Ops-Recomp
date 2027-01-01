@@ -47,6 +47,7 @@ static const char *nxProgramCacheDir(void);
 #include <qcommon/threads.h>
 
 #include "nx_d3d9_shader.h"
+#include "nx_etc2.h"
 #include "nx_saltynx.h"
 #include <universal/profile.h>
 
@@ -570,6 +571,27 @@ enum {
 };
 static bool nxGlHasS3tc(void);
 static bool nxGlHasNorm16(void);
+#ifndef GL_COMPRESSED_RGBA8_ETC2_EAC
+#define GL_COMPRESSED_RGBA8_ETC2_EAC 0x9278
+#endif
+#ifdef T5_GL_ANDROID
+// T5Jool: DXT textures re-encoded to ETC2 (core in OpenGL ES 3.0) when there is no S3TC and the launcher's
+// "Compressed textures" is on (T5_VK_ETC2=1): a quarter of the RGBA8 they were decoded to. Big levels are
+// kept in <cache>/gl-etc2 (nx_etc2.h).
+static bool nxGlEtc2Wanted(void)
+{
+    static const bool on = [] { const char *e = getenv("T5_VK_ETC2"); return e && e[0] == '1'; }();
+    return on && !nxGlHasS3tc();
+}
+static const std::string &nxGlEtc2Dir(void)
+{
+    static const std::string dir = [] {
+        const char *base = getenv("DXVK_STATE_CACHE_PATH");
+        return base && base[0] ? std::string(base) + "/gl-etc2" : std::string();
+    }();
+    return dir;
+}
+#endif
 
 #define NX_FMT_4(inter, fmt, ty, r, g, b, a)                    \
     do {                                                        \
@@ -2977,7 +2999,15 @@ static void nxGlUploadLevel(const NxTexture *t, const NxTexFormat *f,
     const void *bits = t->levelBits[face * t->levels + level];
 #ifdef T5_GL_ANDROID
     std::vector<BYTE> converted;
-    if (f->convert) {
+    if (f->convert && f->internalFormat == GL_COMPRESSED_RGBA8_ETC2_EAC) {
+        const unsigned char conv = f->convert;
+        converted.resize((size_t)((w + 3) / 4) * ((h + 3) / 4) * 16);
+        nxetc2::transcodeLevel([conv](const uint8_t *b, uint8_t px[16][4]) { nxDecodeDxtBlock(conv, b, px); },
+                               (const BYTE *)bits, pitch, conv == NX_CONV_DXT1 ? 8 : 16, w, h, converted.data(),
+                               nxGlEtc2Dir(), 0x100u | conv);
+        bits = converted.data();
+        size = (UINT)converted.size();
+    } else if (f->convert) {
         const UINT slices = d ? d : 1;
         const size_t sliceBytes = (size_t)w * h * nxConvBytesPerPixel(f->convert);
         converted.resize(sliceBytes * slices);
@@ -3269,7 +3299,15 @@ static bool nxGlSyncTexture(NxTexture *t)
         nxFormatTally(t->format)->unsupported++;
         return false;
     }
-    if (!f.format && !s_glHasS3tc) {
+#ifdef T5_GL_ANDROID
+    // mipmapped 2D DXT textures of 64x64 and more (the world's): ETC2. Menus and HUD keep RGBA8 (sharp edges).
+    if (f.convert >= NX_CONV_DXT1 && f.convert <= NX_CONV_DXT5 && nxGlEtc2Wanted() && t->levels > 1
+        && t->width >= 64 && t->height >= 64 && t->faces == 1 && t->depth <= 1) {
+        f.internalFormat = GL_COMPRESSED_RGBA8_ETC2_EAC;
+        f.format = 0;
+    }
+#endif
+    if (!f.format && !s_glHasS3tc && f.internalFormat != GL_COMPRESSED_RGBA8_ETC2_EAC) {
         // A DXT image on a driver with no S3TC. There is nothing honest to
         // upload it as, so it is counted and left; the report says how many.
         t->glUnsupported = true;

@@ -1504,8 +1504,8 @@ public class LauncherActivity extends Activity {
             new String[] { "Off", "FXAA" }, mSettings.postAa, which -> mSettings.postAa = which);
         choice("Graphics quality", "Texture detail and effects. Shadows: only on High, unless set below",
             T5Settings.QUALITY_LABELS, mSettings.quality, which -> mSettings.quality = which);
-        toggle("Compressed textures (experimental)", "Vulkan, on GPUs without the PC texture format (Mali, older "
-            + "Adreno): textures stay compressed (ETC2) instead of four times bigger, for less memory and smoother "
+        toggle("Compressed textures (experimental)", "On GPUs without the PC texture format (Mali, older Adreno), "
+            + "with Vulkan or OpenGL: textures stay compressed (ETC2) instead of four times bigger, for less memory and smoother "
             + "frames. Colours on world surfaces get slightly blockier, and a new texture can hitch once when first "
             + "seen", mSettings.etc2Textures, v -> mSettings.etc2Textures = v != 0);
         toggle("Ultra low (very old phones)", "The lowest detail, on top of the quality: simpler models sooner, flat "
