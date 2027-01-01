@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Performance
+- **Settings > Graphics > Ultra low (very old phones)**: the lowest detail on top of the quality, for phones that struggle even with Potato. Simpler models much sooner, flat surfaces without bumps or shine, no sun glare or reflections, fewer bodies, ragdolls and particles. It looks a lot plainer, but runs much lighter.
 - **Big mods and the game load faster on phones with many cores.** Converted game files are now packed in small pieces that load on several cores at once, instead of one long piece on a single core. Files converted by older versions are repacked once, automatically, the next time you press Play ("Making the game files load faster").
 
 ## v0.25-alpha

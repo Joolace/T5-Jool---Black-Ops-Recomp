@@ -53,6 +53,7 @@ final class T5Settings {
     static final String[] SHADOWS_LABELS = { "Auto", "Off", "Low", "Full" };
     /** after conversion each zone .ff is emptied (0 bytes): the engine reads only the .kbz, but checks the .ff exists */
     boolean shrinkZones = false;
+    boolean ultraLow = false;       // 0.26: the lowest detail for very old phones, on top of the quality
     static final String[] LSFG_MULT_LABELS = { "2x", "3x", "4x" };
     static final int[] LSFG_MULT_VALUES = { 2, 3, 4 };
     static final String[] LSFG_FLOW_LABELS = { "100%", "75%", "50%" };
@@ -220,6 +221,7 @@ final class T5Settings {
         s.modelDetail = Math.max(0, Math.min(MODEL_DETAIL_SCALE.length - 1, p.getInt("modelDetail", 0)));
         s.shadows = Math.max(0, Math.min(SHADOWS_LABELS.length - 1, p.getInt("shadows", 0)));
         s.shrinkZones = p.getBoolean("shrinkZones", false);
+        s.ultraLow = p.getBoolean("ultraLow", false);
         s.sharpness = p.getInt("sharpness", 200);
         s.fps = p.getInt("fps", 60);
         s.showFps = p.getBoolean("showFps", false);
@@ -286,6 +288,7 @@ final class T5Settings {
             .putInt("modelDetail", modelDetail)
             .putInt("shadows", shadows)
             .putBoolean("shrinkZones", shrinkZones)
+            .putBoolean("ultraLow", ultraLow)
             .putInt("sharpness", sharpness)
             .putInt("fps", fps)
             .putBoolean("showFps", showFps)
@@ -531,6 +534,21 @@ final class T5Settings {
                 break;
         }
         set(a, "fx_density", EFFECTS_DENSITY[Math.max(0, Math.min(2, effects))]);
+        if (ultraLow) {
+            // 0.26: Ultra low, for very old phones: on top of Potato, the lowest model detail much sooner, flat
+            // normal and specular maps (less to read per pixel), no sun effects, environment reflections or
+            // layered materials, few bodies and ragdolls, fewest particles
+            set(a, "r_picmip", "3"); set(a, "r_picmip_bump", "3"); set(a, "r_picmip_spec", "3");
+            set(a, "r_lodBiasRigid", "600"); set(a, "r_lodBiasSkinned", "400");
+            set(a, "r_lodScaleRigid", "4"); set(a, "r_lodScaleSkinned", "4"); set(a, "r_lodFovCap", "0");
+            set(a, "r_normalMap", "Flat"); set(a, "r_specularRoughnessMap", "Matte Rough");
+            set(a, "r_envMapSpecular", "0"); set(a, "r_useLayeredMaterials", "0"); set(a, "r_drawSun", "0");
+            set(a, "sm_enable", "0"); set(a, "r_dof_enable", "0"); set(a, "r_glow", "0"); set(a, "r_distortion", "0");
+            set(a, "fx_marks", "0"); set(a, "fx_marks_ents", "0"); set(a, "r_dlightLimit", "0");
+            set(a, "r_texFilterAnisoMax", "1"); set(a, "cg_brass", "0");
+            set(a, "ai_corpseCount", "2"); set(a, "ragdoll_max_simulating", "1");
+            set(a, "fx_density", EFFECTS_DENSITY[2]);
+        }
         set(a, "t5_viewDistance", VIEW_DISTANCE_UNITS[Math.max(0, Math.min(VIEW_DISTANCE_UNITS.length - 1, viewDistance))]);
         // 0.21: shadows draw the scene a second time from the sun (nearly twice the draw calls), the
         // heaviest single setting on phones: their own choice, over the quality's

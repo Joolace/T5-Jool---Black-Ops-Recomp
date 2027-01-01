@@ -1504,6 +1504,10 @@ public class LauncherActivity extends Activity {
             new String[] { "Off", "FXAA" }, mSettings.postAa, which -> mSettings.postAa = which);
         choice("Graphics quality", "Texture detail and effects. Shadows: only on High, unless set below",
             T5Settings.QUALITY_LABELS, mSettings.quality, which -> mSettings.quality = which);
+        toggle("Ultra low (very old phones)", "The lowest detail, on top of the quality: simpler models sooner, flat "
+            + "surfaces without bumps or shine, no sun glare or reflections, fewer bodies and particles. It looks much "
+            + "plainer, like the handheld versions of the game, but runs on phones that struggle even with Potato",
+            mSettings.ultraLow, v -> mSettings.ultraLow = v != 0);
         choice("Shadows", "Shadows draw the scene again from the sun and from up to four lights, the biggest "
             + "frame rate cost on phones. Low: the sun's and one light's only. Auto follows the quality (Full with High)",
             T5Settings.SHADOWS_LABELS, mSettings.shadows, which -> mSettings.shadows = which);
