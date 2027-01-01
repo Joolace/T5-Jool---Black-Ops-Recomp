@@ -24,6 +24,7 @@
 #include <d3d9.h>
 
 #include <stdint.h>
+#include "nx_etc2.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -931,11 +932,13 @@ struct NxVkFmt {
     bool clampOut;             // a 16-bit unorm target held as half floats (no renderable UNORM16)
     bool intz;                 // D3D9's INTZ: a depth buffer read as its depth in every channel, not compared
     bool nullRt;               // the NULL render target: a depth-only pass, no colour image at all
+    bool etc2;                 // T5Jool: a DXT texture re-encoded to ETC2 RGBA8 on a GPU without BC
 };
 #define SW_ID { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY }
 #define SW(r, g, b, a) { VK_COMPONENT_SWIZZLE_##r, VK_COMPONENT_SWIZZLE_##g, VK_COMPONENT_SWIZZLE_##b, VK_COMPONENT_SWIZZLE_##a }
 
 static bool s_hasBC;
+static bool s_etc2;   // T5Jool: no BC, ETC2 available and T5_VK_ETC2=1: DXT re-encoded to ETC2 (nx_etc2.h)
 static VkFormat s_fmtD24S8 = VK_FORMAT_D24_UNORM_S8_UINT, s_fmtD24X8 = VK_FORMAT_X8_D24_UNORM_PACK32;
 static bool s_unorm16Target;
 
@@ -953,7 +956,7 @@ static bool nxVkIsDXT(D3DFORMAT f)
 
 static bool nxVkFormat(D3DFORMAT f, NxVkFmt *o)
 {
-    *o = NxVkFmt{ VK_FORMAT_UNDEFINED, SW_ID, CONV_NONE, false, false, false, false, false };
+    *o = NxVkFmt{ VK_FORMAT_UNDEFINED, SW_ID, CONV_NONE, false, false, false, false, false, false };
     auto set = [o](VkFormat vf, VkComponentMapping s = SW_ID) { o->fmt = vf; o->swz = s; return true; };
     switch ((DWORD)f) {
     case D3DFMT_DXT1: if (s_hasBC) return set(VK_FORMAT_BC1_RGBA_UNORM_BLOCK);
@@ -1135,6 +1138,34 @@ static void nxVkConvert(unsigned char conv, const BYTE *src, UINT pitch, UINT w,
             o[3] = conv == CONV_A4R4G4B4 ? (BYTE)(((c >> 12) & 15) * 17) : 255;
         }
     }
+}
+
+// T5Jool: DXT blocks -> ETC2 RGBA8 blocks (16 bytes each), for a GPU without BC: a quarter of RGBA8's memory.
+static void nxVkTranscodeEtc2(unsigned char conv, const BYTE *src, UINT pitch, UINT w, UINT h, BYTE *dst)
+{
+    const UINT bb = conv == CONV_DXT1 ? 8 : 16, bw = (w + 3) / 4, bh = (h + 3) / 4;
+    auto rows = [&](UINT from, UINT to) {
+        for (UINT by = from; by < to; ++by)
+            for (UINT bx = 0; bx < bw; ++bx) {
+                BYTE px[16][4];
+                nxVkDecodeDxtBlock(conv, src + by * pitch + bx * bb, px);
+                nxetc2::encodeRgba(px, dst + ((size_t)by * bw + bx) * 16);
+            }
+    };
+    // a big level on several cores (a 1024x1024 level is 65536 blocks): the upload waits for it
+    unsigned n = bw * bh >= 4096 ? std::thread::hardware_concurrency() : 1;
+    n = n < 1 ? 1 : n > 6 ? 6 : n;
+    if (n == 1 || bh < n) {
+        rows(0, bh);
+        return;
+    }
+    std::thread helpers[5];
+    const UINT step = (bh + n - 1) / n;
+    for (unsigned k = 1; k < n; ++k)
+        helpers[k - 1] = std::thread(rows, std::min(bh, k * step), std::min(bh, (k + 1) * step));
+    rows(0, std::min(bh, step));
+    for (unsigned k = 1; k < n; ++k)
+        helpers[k - 1].join();
 }
 
 // ===========================================================================
@@ -2217,11 +2248,16 @@ static void nxVkUploadTexture(NxVkTexture *t)
             UINT w = nxVkMip(t->width, l), h = nxVkMip(t->height, l), d = nxVkMip(t->depth, l);
             UINT pitch, size;
             nxVkLevelLayout(t->format, w, h, &pitch, &size);
-            VkDeviceSize bytes = t->vf.conv ? (VkDeviceSize)w * h * 4 * d : (VkDeviceSize)size * d;
+            const VkDeviceSize etcBytes = (VkDeviceSize)((w + 3) / 4) * ((h + 3) / 4) * 16;
+            VkDeviceSize bytes = t->vf.etc2 ? etcBytes * d : t->vf.conv ? (VkDeviceSize)w * h * 4 * d : (VkDeviceSize)size * d;
             NxVkRingSlice sl;
             if (!nxVkRingAlloc(bytes, 16, 0, &sl))
                 continue;
-            if (t->vf.conv) {
+            if (t->vf.etc2) {
+                for (UINT z = 0; z < d; ++z)
+                    nxVkTranscodeEtc2(t->vf.conv, (const BYTE *)t->bits[i] + (size_t)z * size, pitch, w, h,
+                                      sl.ptr + (size_t)z * etcBytes);
+            } else if (t->vf.conv) {
                 for (UINT z = 0; z < d; ++z)
                     nxVkConvert(t->vf.conv, (const BYTE *)t->bits[i] + (size_t)z * size, pitch, w, h,
                                 sl.ptr + (size_t)z * w * h * 4);
@@ -2260,6 +2296,13 @@ static NxVkTexture *nxVkTextureCreate(D3DRESOURCETYPE rtype, D3DFORMAT fmt, UINT
     t->usage = usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL);
     t->internal = internal;
     t->supported = nxVkFormat(fmt, &t->vf);
+    // T5Jool: mipmapped DXT textures of 64x64 and more (the world's) as ETC2 instead of RGBA8. The menus' and
+    // the HUD's (no mipmaps, or small) keep RGBA8: ETC2 blurs sharp colour edges a little.
+    if (s_etc2 && t->vf.conv >= CONV_DXT1 && t->vf.conv <= CONV_DXT5 && !t->usage && t->levels > 1
+        && t->width >= 64 && t->height >= 64 && rtype == D3DRTYPE_TEXTURE) {
+        t->vf.etc2 = true;
+        t->vf.fmt = VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+    }
     if (t->vf.depth)
         t->usage |= D3DUSAGE_DEPTHSTENCIL;
     const UINT n = t->faces * t->levels;
@@ -3361,6 +3404,12 @@ static bool nxVkInitDevice(void)
     s_featuresOn.independentBlend = VK_FALSE;
     if (getenv("T5_VK_NO_BC"))
         s_featuresOn.textureCompressionBC = VK_FALSE;
+    // T5Jool: ETC2 for the DXT textures when there is no BC (T5_VK_ETC2=1, the launcher's "Compressed textures")
+    {
+        const char *e = getenv("T5_VK_ETC2");
+        if (!s_featuresOn.textureCompressionBC && have.textureCompressionETC2 && e && *e == '1')
+            s_featuresOn.textureCompressionETC2 = VK_TRUE;
+    }
     const float prio = 1.0f;
     VkDeviceQueueCreateInfo qi = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
     qi.queueFamilyIndex = s_queueFamily;
@@ -3394,6 +3443,8 @@ static bool nxVkInitDevice(void)
         atexit(nxVkCsStop);
 
     s_hasBC = s_featuresOn.textureCompressionBC;
+    s_etc2 = !s_hasBC && s_featuresOn.textureCompressionETC2
+        && nxVkFormatFeature(VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
     if (!nxVkFormatFeature(VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
         s_fmtD24S8 = VK_FORMAT_D32_SFLOAT_S8_UINT;
     if (!nxVkFormatFeature(VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
@@ -3401,7 +3452,7 @@ static bool nxVkInitDevice(void)
     s_unorm16Target = nxVkFormatFeature(VK_FORMAT_R16G16B16A16_UNORM,
                                         VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
     VKLOG("BC textures %s, depth+stencil %s, 16-bit unorm targets %s, anisotropy %s\n",
-          s_hasBC ? "yes" : "no (decoded to RGBA8)",
+          s_hasBC ? "yes" : s_etc2 ? "no (re-encoded to ETC2)" : "no (decoded to RGBA8)",
           s_fmtD24S8 == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8", s_unorm16Target ? "yes" : "no (half floats)",
           s_featuresOn.samplerAnisotropy ? "yes" : "no");
     return true;

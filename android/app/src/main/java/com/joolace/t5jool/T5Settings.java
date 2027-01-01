@@ -53,7 +53,8 @@ final class T5Settings {
     static final String[] SHADOWS_LABELS = { "Auto", "Off", "Low", "Full" };
     /** after conversion each zone .ff is emptied (0 bytes): the engine reads only the .kbz, but checks the .ff exists */
     boolean shrinkZones = false;
-    boolean ultraLow = false;       // 0.26: the lowest detail for very old phones, on top of the quality
+    boolean ultraLow = false;
+    boolean etc2Textures = false;   // 0.26: DXT textures re-encoded to ETC2 on GPUs without BC (Vulkan)       // 0.26: the lowest detail for very old phones, on top of the quality
     static final String[] LSFG_MULT_LABELS = { "2x", "3x", "4x" };
     static final int[] LSFG_MULT_VALUES = { 2, 3, 4 };
     static final String[] LSFG_FLOW_LABELS = { "100%", "75%", "50%" };
@@ -222,6 +223,7 @@ final class T5Settings {
         s.shadows = Math.max(0, Math.min(SHADOWS_LABELS.length - 1, p.getInt("shadows", 0)));
         s.shrinkZones = p.getBoolean("shrinkZones", false);
         s.ultraLow = p.getBoolean("ultraLow", false);
+        s.etc2Textures = p.getBoolean("etc2Textures", false);
         s.sharpness = p.getInt("sharpness", 200);
         s.fps = p.getInt("fps", 60);
         s.showFps = p.getBoolean("showFps", false);
@@ -289,6 +291,7 @@ final class T5Settings {
             .putInt("shadows", shadows)
             .putBoolean("shrinkZones", shrinkZones)
             .putBoolean("ultraLow", ultraLow)
+            .putBoolean("etc2Textures", etc2Textures)
             .putInt("sharpness", sharpness)
             .putInt("fps", fps)
             .putBoolean("showFps", showFps)
@@ -423,6 +426,8 @@ final class T5Settings {
                 a.add("--t5-env=DXVK_HUD=" + items);
             }
         }
+        if (etc2Textures)
+            a.add("--t5-env=T5_VK_ETC2=1");   // 0.26: Vulkan re-encodes DXT textures to ETC2 when the GPU has no BC
         float scale = renderScale(ctx);
         if (scale < 0.99f) {
             // il gioco disegna a questa scala e DXVK ingrandisce allo schermo con l'upscaler
